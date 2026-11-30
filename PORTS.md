@@ -88,7 +88,7 @@ For example, the shipped `enter_p2` jumps to its caller's next instruction throu
 
 ## SH4ZAM and the runtime
 
-The port uses [SH4ZAM at `ff39547`](https://github.com/gyrovorbis/sh4zam/tree/ff395477628e89bb403db16b17c4759cf4f788ac). Make stages the files in `tools/sh4zam/`, taking each from `SH4ZAM=dir` if it matches its pinned hash and downloading it otherwise. GCC and GNU as build the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
+The port uses [SH4ZAM v0.11.0, at `64f92d0`](https://github.com/gyrovorbis/sh4zam/tree/64f92d006918b5f99f231bda4264916bbff6b3e0). Make stages the files in `tools/sh4zam/`, taking each from `SH4ZAM=dir` if it matches its pinned hash and downloading it otherwise. GCC and GNU as build the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
 
 [`ninja_zam.h`](sdk/include/ninja_zam.h) supplies inline helpers for Ninja's matrix stack, transforms, vectors and trigonometry. Each Ninja function with one of these helpers has a callable definition for assembly and for code that takes its address. The helpers keep the shipped operations where the choice of instruction matters: `njCalcVector` uses three `FIPR`s for a matrix in memory. `njInvertMatrix`, `njMultiMatrix` and `njDetMatrix` keep their shipped assembly.
 

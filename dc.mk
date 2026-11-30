@@ -754,9 +754,9 @@ tools/sh-elf/bin/sh-elf-gcc:
 	$(Q)rm -rf tools/sh-elf && mv tools/sh-elf.part tools/sh-elf
 	$(Q)rm -rf tools/sh-elf.src build/toolchain
 
-# Pin the upstream headers, sources and license by their individual hashes.
-# SH4ZAM may name a local checkout. Fetch any file it cannot supply.
-SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/ff395477628e89bb403db16b17c4759cf4f788ac
+# Pin upstream v0.11.0's headers, sources and license by their individual
+# hashes. SH4ZAM may name a local checkout. Fetch any file it cannot supply.
+SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/64f92d006918b5f99f231bda4264916bbff6b3e0
 # $(call copied,FROM,PATH) copies FROM to PATH where FROM holds the hash of
 # PATH's one line in tools/SHA256SUMS, and fails, writing nothing, where it
 # doesn't
