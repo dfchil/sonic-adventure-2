@@ -4,6 +4,11 @@
 #include <sg_xpt.h>
 #include <shinobi.h>
 
+#ifdef NONMATCHING
+#include <string.h>
+
+#include "engine/dc/ultimate/kart_alt.h"
+#endif
 #include "camera/probe.h"
 #include "cart/course.h"
 #include "cart/pads.h"
@@ -92,9 +97,26 @@ Bool cart_time_record_available(void)
 }
 #endif
 
+#ifdef NONMATCHING
+/* Battle's race voices (kart_alt.h), each racer's counters */
+static struct kart_alt_voices race_voices[CART_RACERS];
+
+static void race_voice(struct cart_vehicle *kart, int which)
+{
+    int voice = kart_alt_voice_id(kart->start.model, kart_alt_slot(kart->start.model), which);
+
+    if (voice >= 0) {
+        voice_play_priority_2(voice);
+    }
+}
+#endif
+
 void cart_clock_start(void)
 {
     struct task *task;
+#ifdef NONMATCHING
+    memset(race_voices, 0, sizeof(race_voices));
+#endif
     task = task_create(TASK_WORK, 2, clock_step, "startGoalExec");
     task->draw = clock_draw;
     task->destructor = clock_destroy;
@@ -260,11 +282,19 @@ static void clock_step(struct task *task)
                             }
                         }
                     } else if (cart_setup.course_mode >= CART_BEGINNER) {
+#ifdef NONMATCHING
+                        /* the record as it was, for the hidden kart's bit */
+                        struct save_kart_record before =
+                            save_data.kart_records[game_state.kart_course];
+#endif
                         save_data.kart_records[game_state.kart_course].emblem =
                             1;
                         save_record_kart_time(0, cart_race.time.minute,
                                               cart_race.time.second,
                                               cart_race.time.hundredths);
+#ifdef NONMATCHING
+                        kart_alt_record(game_state.kart_course, &before);
+#endif
                         if ((game_state.card_warning = save_check(0)) == 0) {
                             save_write();
                         }
@@ -432,8 +462,31 @@ static void clock_step(struct task *task)
     }
     for (i = 0; i < count; i++) {
         kart = cart_racers[order[i]]->motion.p;
+#ifdef NONMATCHING
+        {
+            int old = kart->place;
+            int voice;
+
+            kart->place = count - i;
+            voice = kart_alt_voice_step(&race_voices[order[i]], old, kart->place,
+                                        kart->start.player_controlled && !cart_clock_held &&
+                                            !cart_finished,
+                                        game_state.steps);
+            if (voice > 0) {
+                race_voice(kart, voice);
+            }
+        }
+#else
         kart->place = count - i;
+#endif
         if (kart->lap >= CART_LAPS) {
+#ifdef NONMATCHING
+            /* the goal's voice, on the pass that finishes the race */
+            if (!cart_finished &&
+                (!game_state.two_players || kart->start.player_controlled)) {
+                race_voice(kart, 0);
+            }
+#endif
             if (game_state.two_players) {
                 if (kart->start.player_controlled) {
                     cart_finished = 1;

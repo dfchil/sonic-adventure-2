@@ -225,3 +225,32 @@ int main(void)
     assert(!blocks);
     return 0;
 }
+
+/* Battle's goods (engine/dc/ultimate/goods.h): none here */
+NJS_TEXLIST *goods_texlist(void)
+{
+    return NULL;
+}
+
+NJS_CNK_OBJECT *goods_tree(int seed_kind, int which)
+{
+    (void)seed_kind;
+    (void)which;
+    return NULL;
+}
+
+NJS_CNK_OBJECT *goods_seed(int seed_kind)
+{
+    (void)seed_kind;
+    return NULL;
+}
+
+NJS_CNK_OBJECT *goods_object(int index)
+{
+    (void)index;
+    return NULL;
+}
+
+void goods_set_texture(void)
+{
+}

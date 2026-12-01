@@ -6,6 +6,9 @@
 #include <shinobi.h>
 #include <string.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/battle_stage.h"
+#endif
 #include "sound/adx.h"
 #include "system/flags.h"
 #include "system/game_state.h"
@@ -896,6 +899,10 @@ void jingle_play(const char *name)
 
 void music_play_or_defer(const char *name)
 {
+#ifdef NONMATCHING
+    /* a Battle 2P stage plays its own track (battle_stage.h) */
+    name = battle_stage_music(name);
+#endif
     if (sequence_mini_event_due()) {
 #ifdef NONMATCHING
         /* this side defers no name music_deferred can't hold, which strcpy

@@ -6,6 +6,9 @@
 #include <shinobi.h>
 #include <stdlib.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/kart_alt.h"
+#endif
 #include "camera/camera.h"
 #include "camera/helpers.h"
 #include "camera/probe.h"
@@ -432,7 +435,13 @@ static void racer_draw(struct task *task)
     njRotateX(NULL, kart->body_tilt.x + kart->air_tilt.x);
     njRotateY(NULL, kart->body_tilt.y + kart->air_tilt.y);
     if (kart->start.model >= CART_MODEL_SONIC &&
-        kart->start.model <= CART_MODEL_ROUGE) {
+        kart->start.model <= CART_MODEL_ROUGE
+#ifdef NONMATCHING
+        /* a hidden kart turns no wheels (Rouge's has none), as Battle's
+         * fn_80_1B58 */
+        && !kart_alt_slot(kart->start.model)
+#endif
+    ) {
         wheel = kart->object->child;
         wheel->evalflags &= ~NJD_EVAL_UNIT_ANG;
         wheel->ang[0] = kart->wheel;
@@ -454,6 +463,12 @@ static void racer_draw(struct task *task)
     case CART_ROUGE:
         break;
     default:
+#ifdef NONMATCHING
+        /* nor lights */
+        if (kart_alt_slot(kart->start.model)) {
+            break;
+        }
+#endif
         draw_lights(task);
         break;
     }
@@ -1830,6 +1845,17 @@ Bool cart_driver_sound(struct task *task, int sound)
     if (kart->start.player_controlled &&
         kart->start.model < CART_MODEL_DOWNLOAD) {
         cart_leader_tunnel_sound();
+#ifdef NONMATCHING
+        /* a hidden kart's own pair, -1 playing nothing (Battle's
+         * fn_80_5B90) */
+        if (kart_alt_slot(kart->start.model)) {
+            if (kart_alt_sound(kart->start.model - CART_MODEL_SONIC, sound) >= 0) {
+                sound_play(kart_alt_sound(kart->start.model - CART_MODEL_SONIC, sound), NULL,
+                           0, 0);
+            }
+            return TRUE;
+        }
+#endif
         sound_play(driver_sounds[kart->start.model][sound], NULL, 0, 0);
         return TRUE;
     }

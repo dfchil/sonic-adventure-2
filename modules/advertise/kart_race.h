@@ -29,4 +29,9 @@ Bool kart_race_step(void);
  * the step goes on at the course list after a wait */
 void kart_race_resume(void);
 
+#ifdef NONMATCHING
+/* whether the player's pick is its driver's hidden kart (kart_alt.h) */
+Bool kart_race_hidden_pick(int player);
+#endif
+
 #endif

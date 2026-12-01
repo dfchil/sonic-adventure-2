@@ -10,6 +10,11 @@
 #include "system/flags.h"
 #include "system/game_state.h"
 #include "system/task.h"
+#include "engine/dc/ultimate/toggles.h"
+
+/* The storage framework is tested separately; this fixture checks load timing. */
+static int toggles_loads;
+void ultimate_toggles_save_loaded(void) { ++toggles_loads; }
 
 /* the port's two calls from make dc's side of save.c, which keep its 16:9 and
  * 60 fps in the save. both stay off here */
@@ -312,7 +317,7 @@ static struct save_data before;
 static Uint8 flags_before[GAME_FLAGS], bits_before[GAME_BITS];
 static int check_reads(void)
 {
-    int status, i;
+    int status, i, loads;
     Uint8 dest[16];
     {
         BUS_BACKUPFILEHEADER parsed, saved;
@@ -327,7 +332,9 @@ static int check_reads(void)
         assert(!memcmp(&parsed, &saved, sizeof(parsed)));
         assert(buAnalyzeBackupFileImageSized(&parsed, input_file, needed) == 0);
     }
+    loads = toggles_loads;
     assert(save_read(0) == SAVE_READ_OK);
+    assert(toggles_loads == loads + 1);
     {
         int keep;
         for (keep = 0; keep < 8; keep++) {
@@ -341,6 +348,7 @@ static int check_reads(void)
         }
         assert(save_read(0) == SAVE_READ_OK);
     }
+    loads = toggles_loads;
     before = save_data;
     memcpy(flags_before, game_flags, sizeof(game_flags));
     memcpy(bits_before, game_bits, sizeof(game_bits));
@@ -358,6 +366,7 @@ static int check_reads(void)
             checksum_fault = 1;
         }
         status = save_read(0);
+        assert(toggles_loads == loads);
         assert(status == (i == 3   ? SAVE_READ_NOT_STARTED
                           : i == 4 ? SAVE_READ_BAD_CHECKSUM
                                    : SAVE_READ_FAILED));
@@ -370,6 +379,7 @@ static int check_reads(void)
     }
     crc_fault = 1;
     assert(save_read(0) == SAVE_READ_BAD_FORMAT);
+    assert(toggles_loads == loads);
     assert(card_load_result(0) == BUD_ERR_BUPFILE_CRC);
     assert(!memcmp(&before, &save_data, sizeof(before)));
     crc_fault = 0;

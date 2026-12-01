@@ -351,6 +351,24 @@ def link_image(image, terminal, resident, output, toolchain, chao=None):
         linked.replace(output)
 
 
+def write_imports(image, terminal, resident, output, chao=None):
+    """the addresses the overlay's link takes from the resident (and the
+    Chao parent), one 'name address' a line, into output, which is rewritten
+    only where they changed: make relinks an overlay when an address it
+    takes moves, and not for every resident change"""
+    main = Elf(resident, ET_EXEC)
+    parent = Elf(chao, ET_EXEC) if chao is not None else None
+    obj = Elf(terminal, ET_REL)
+    owned = chao_banks(obj) if image == 'chao' else {}
+    bound = imports(image, obj, main, parent, owned)
+    text = f'entry {main.entry:#010x}\n' + ''.join(f'{n} {v:#010x}\n' for n, v in sorted(bound.items()))
+    if not output.is_file() or output.read_text() != text:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = output.with_name(output.name + '.new')
+        temporary.write_text(text)
+        temporary.replace(output)
+
+
 def main():
     parser = argparse.ArgumentParser(prog='dc_overlay', description=__doc__)
     parser.add_argument('image')
@@ -359,9 +377,15 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--toolchain', required=True, type=Path)
     parser.add_argument('--chao', type=Path)
+    parser.add_argument('--imports', action='store_true',
+                        help='write OUTPUT as the addresses the link takes, not the link')
     args = parser.parse_args()
     try:
-        link_image(**vars(args))
+        if args.imports:
+            write_imports(args.image, args.terminal, args.resident, args.output, args.chao)
+        else:
+            del args.imports
+            link_image(**vars(args))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         fail(error)
 

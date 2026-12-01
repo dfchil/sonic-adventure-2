@@ -38,6 +38,9 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/goods.h"
+#endif
 
 /* EGG_HATCH_POP opens the egg by egg_hatch_motion_206 while its Chao pops
  * out by CHAO_ANIM_UMARERU_PON. EGG_HATCH_LOOK opens it by
@@ -134,7 +137,10 @@ static struct task *egg_hatch(struct task *egg)
 
 #ifdef NONMATCHING
     /* this side makes the Chao before it lets go of the egg. where
-     * chao_create fails, the egg stays registered and its save as it was */
+     * chao_create fails, the egg stays registered and its save as it was.
+     * the egg keeps its kind for the shell it drops */
+    ((struct egg_state *)egg->extra.p)->shell_kind =
+        work->save != NULL ? GOODS_EGG_KIND(work->save) : 0;
     chao = chao_create(&work->gene, NULL, NULL, &work->base.pos,
                        work->base.ang.y, work->save);
     if (chao == NULL) {
@@ -505,8 +511,10 @@ static void egg_crack(struct task *egg)
 /* this side's hatch steps. each tries again the next step where egg_hatch or
  * the shell's drop fails. the matching side sets a behavior on egg_hatch's
  * null. it goes on from a shell that didn't drop */
-static int drop_shell(struct task_work *work, NJS_VECTOR velocity)
+static int drop_shell(struct task *egg, NJS_VECTOR velocity)
 {
+    struct task_work *work = egg->work;
+    struct egg_state *state = egg->extra.p;
     NJS_POINT3 position = work->pos;
     position.y += SHELL_DROP_HEIGHT;
     velocity.y += SHELL_LIFT;
@@ -514,7 +522,8 @@ static int drop_shell(struct task_work *work, NJS_VECTOR velocity)
         SHELL_SCATTER - (rand() * ((2.0F * SHELL_SCATTER) * RAND_SCALE));
     velocity.z +=
         SHELL_SCATTER - (rand() * ((2.0F * SHELL_SCATTER) * RAND_SCALE));
-    return garden_drop_headgear(GARDEN_HEADGEAR_SHELL, &position,
+    /* a bought egg drops its coloured shell (goods.h) */
+    return garden_drop_headgear(GOODS_SHELL_HAT(state->shell_kind), &position,
                                 (int)RANDOM_TURN(), &velocity) != NULL;
 }
 
@@ -523,7 +532,7 @@ static void finish_hatch(struct task *egg)
     struct egg_state *state = egg->extra.p;
     NJS_VECTOR velocity = {0.0F, 0.0F, 0.0F};
     if ((state->frame += MOTION_STEP) > SHELL_DROP_FRAME) {
-        if (!drop_shell(egg->work, velocity)) {
+        if (!drop_shell(egg, velocity)) {
             state->frame = SHELL_DROP_FRAME;
             return;
         }
@@ -683,7 +692,7 @@ static void egg_break(struct task *egg)
          * the next step tries the drop again, and nothing else */
         /* fall through */
     case SHELL_PENDING:
-        if (!drop_shell(work, mover->spd)) {
+        if (!drop_shell(egg, mover->spd)) {
             work->submode = SHELL_PENDING;
             return;
         }
@@ -774,6 +783,16 @@ static void egg_step(struct task *egg)
     }
 }
 
+#ifdef NONMATCHING
+#define EGG_DRAW_MOTION(object, motion, frame)                                 \
+    (simple ? njCnkSimpleDrawMotion((object), (motion), (frame))              \
+            : njCnkEasyDrawMotion((object), (motion), (frame)))
+#define EGG_DRAW_OBJECT(object)                                                \
+    (simple ? njCnkSimpleDrawObject(object) : njCnkEasyDrawObject(object))
+#else
+#define EGG_DRAW_MOTION njCnkEasyDrawMotion
+#define EGG_DRAW_OBJECT njCnkEasyDrawObject
+#endif
 static void egg_draw(struct task *egg)
 {
     struct egg_state *state = egg->extra.p;
@@ -781,9 +800,25 @@ static void egg_draw(struct task *egg)
     Float width = state->wobble * state->size;
     Float height = (2.0F - state->wobble) * state->size;
     struct garden_entry *entry;
+#ifdef NONMATCHING
+    /* a coloured egg draws simply: the easy draws leave the material's
+     * colour out (goods.h) */
+    Bool simple = FALSE;
+#endif
 
     if (garden_visible_at_height(egg, 3.0F, 2.5F)) {
         njSetTexture(&egg_texlist);
+#ifdef NONMATCHING
+        /* a bought egg's Battle look (goods.h); one model or another
+         * draws below, so all three take it */
+        if (CHAO_WORK(egg)->save != NULL && GOODS_EGG_KIND(CHAO_WORK(egg)->save) != 0) {
+            int kind = GOODS_EGG_KIND(CHAO_WORK(egg)->save);
+            goods_egg_look_begin(kind, egg_whole_model, NULL, &egg_texlist);
+            goods_egg_look_more(kind, egg_open_model, NULL);
+            goods_egg_look_more(kind, egg_shell_bottom, NULL);
+            simple = TRUE;
+        }
+#endif
         njPushMatrix(NULL);
         njTranslateV(NULL, &work->pos);
         if (work->flags & WORK_HELD_BY_PLAYER) {
@@ -796,23 +831,23 @@ static void egg_draw(struct task *egg)
         njScale(NULL, width, height, width);
         switch (work->mode) {
         case EGG_CRACK:
-            njCnkEasyDrawMotion(egg_whole_model, egg_shake_motion,
+            EGG_DRAW_MOTION(egg_whole_model, egg_shake_motion,
                                 state->frame);
             break;
         case EGG_HATCH_POP:
-            njCnkEasyDrawMotion(egg_open_model, &egg_hatch_motion_206,
+            EGG_DRAW_MOTION(egg_open_model, &egg_hatch_motion_206,
                                 state->frame);
             break;
         case EGG_HATCH_LOOK:
-            njCnkEasyDrawMotion(egg_open_model, &egg_hatch_motion_205,
+            EGG_DRAW_MOTION(egg_open_model, &egg_hatch_motion_205,
                                 state->frame);
             break;
         case EGG_BREAK:
         case EGG_EMPTY:
-            njCnkEasyDrawObject(egg_shell_bottom);
+            EGG_DRAW_OBJECT(egg_shell_bottom);
             break;
         default:
-            njCnkEasyDrawObject(egg_whole_model);
+            EGG_DRAW_OBJECT(egg_whole_model);
             break;
         }
         draw_control_clear(SHELL_SHADOW);
@@ -830,6 +865,9 @@ static void egg_draw(struct task *egg)
             }
         }
         njPopMatrix(1);
+#ifdef NONMATCHING
+        goods_egg_look_end();
+#endif
     }
 }
 
@@ -925,6 +963,9 @@ struct task *chao_create_egg_with_profile(struct chao_gene *gene,
 #endif
     state->origin = origin;
     state->unk_0c = 0;
+#ifdef NONMATCHING
+    state->shell_kind = 0;
+#endif
     state->shakes_left = SHAKES_NEEDED;
     state->rest_frames =
         ((int)(rand() * (REST_SECONDS_SPAN * RAND_SCALE)) + REST_SECONDS) *
@@ -983,6 +1024,13 @@ struct task *chao_create_egg_with_profile(struct chao_gene *gene,
     }
     if (save != NULL) {
         work->save = save;
+#ifdef NONMATCHING
+        /* a laid, reborn or sent egg is plain: Battle colours only the eggs
+         * it sells (its egg kind, goods.h) */
+        if (origin != EGG_RESIDENT) {
+            GOODS_EGG_KIND(save) = 0;
+        }
+#endif
         garden_pack_egg(egg, save);
     }
     /* @hack spelling: the flags reached through egg->work, where work holds

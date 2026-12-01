@@ -32,6 +32,9 @@
 #include "chao/world.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 
 #define TICKED_COOLDOWNS 16
 #define NO_INTENTION 0
@@ -320,6 +323,16 @@ static void score_death(struct task *chao, Float *best)
 {
     struct chao_parameters *parameters = &CHAO_WORK(chao)->profile.parameters;
 
+#ifdef NONMATCHING
+    /* the ULTIMATE page's CHAO LIFE: NEVER DIE lifts a Chao saved at life 0
+     * and never chooses death */
+    if (ultimate_toggle_value(TOGGLE_CHAO_DEATH) == CHAO_DEATH_NEVER) {
+        if (parameters->life == 0) {
+            chao_add_life(chao, 1);
+        }
+        return;
+    }
+#endif
     /* @hack spelling: <= 0 on the unsigned life, where == 0 would do */
     if (*best < 1.0F && parameters->life <= 0) {
         if (chao_settled(chao)) {

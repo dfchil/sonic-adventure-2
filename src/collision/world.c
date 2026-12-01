@@ -12,6 +12,9 @@
 #include <shinobi.h>
 #include <string.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/battle_stage.h"
+#endif
 #include "camera/camera.h"
 #include "collision/collision.h"
 #include "collision/polygon.h"
@@ -303,6 +306,10 @@ int world_land_start(struct land_table *land)
      * in place would do */
     struct task_work *work;
 
+#ifdef NONMATCHING
+    /* a Battle 2P stage's land in place of its base stage's */
+    land = battle_stage_land(land);
+#endif
     world_land_stop();
     task = task_create(TASK_WORK, WORLD_LAND_LEVEL, world_land_step,
                        "LandManager");
@@ -608,6 +615,9 @@ Uint32 world_build_land(struct land_table *land, Uint32 buf)
     Uint32 next;
     int left;
 
+#ifdef NONMATCHING
+    land = battle_stage_land(land);
+#endif
     if (game_state.split_screen == 1) {
         NJS_POINT2 tiles[2];
 
@@ -641,7 +651,12 @@ Uint32 world_build_land(struct land_table *land, Uint32 buf)
             /* @bug logic: compares next with DEMO_AREA as numbers, so the
              * bound never holds for a buf in the RAM's alias at H'0C000000,
              * which four Chao binaries pass (CMP/HS R1,R8 at 0x8c02aa76) */
+#ifdef NONMATCHING
+            /* a Battle 2P stage's land lies below DEMO_AREA */
+            if (next >= (Uint32)battle_stage_build_end()) {
+#else
             if (next >= (Uint32)DEMO_AREA) {
+#endif
                 break;
             }
             if (entry->flags & LAND_NO_FOG) {
@@ -740,7 +755,11 @@ Uint32 world_build_land_at_origin(struct land_table *land, Uint32 buf)
                 /* @bug logic: the bound never holds for a buf in the RAM's
                  * alias at H'0C000000, as in world_build_land (CMP/HS R1,R9 at
                  * 0x8c02acb6) */
+#ifdef NONMATCHING
+                if (next >= (Uint32)battle_stage_build_end()) {
+#else
                 if (next >= (Uint32)DEMO_AREA) {
+#endif
                     break;
                 }
                 if (entry->flags & LAND_NO_FOG) {

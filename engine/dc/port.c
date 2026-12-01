@@ -6,6 +6,7 @@
 #include <sg_xpt.h>
 #include <shinobi.h>
 
+#include "engine/dc/online/online.h"
 #include "engine/dc/port.h"
 #include "system/game_state.h"
 #include "system/pad.h"
@@ -16,6 +17,30 @@
 
 int port_toggles[TOGGLES];
 int port_chosen[TOGGLES];
+
+#ifdef PORT_DEV
+/* the test hook make dc builds under PORT_DEV=1 alone: while active, a
+ * debugger's buttons, stick and triggers replace the first pad's, so a
+ * headless emulator can play. press and release follow from on */
+volatile struct port_inject port_inject;
+volatile struct port_inject port_inject_b;
+
+static void inject_pad(PDS_PERIPHERAL *pad, volatile struct port_inject *from, Uint32 *last)
+{
+    Uint32 on = from->on;
+
+    pad->old = *last;
+    pad->on = on;
+    pad->off = ~on;
+    pad->press = on & ~*last;
+    pad->release = *last & ~on;
+    pad->x1 = from->x1;
+    pad->y1 = from->y1;
+    pad->l = from->l;
+    pad->r = from->r;
+    *last = on;
+}
+#endif
 
 /* TRUE from the chord's press until L, R and the d-pad are all up, and the
  * first pad's buttons as port_pad last read them */
@@ -30,6 +55,17 @@ void port_pad(void)
     Uint32 fresh;
     int i;
 
+#ifdef PORT_DEV
+    static Uint32 last_a;
+    static Uint32 last_b;
+
+    if (port_inject.active) {
+        inject_pad(pad, &port_inject, &last_a);
+    }
+    if (port_inject_b.active) {
+        inject_pad((PDS_PERIPHERAL *)pdGetPeripheral(PDD_PORT_B0), &port_inject_b, &last_b);
+    }
+#endif
     fresh = pad->on & ~chord_old;
     chord_old = pad->on;
     if ((pad->on & CHORD) == CHORD && (fresh & PAD_DIRECTIONS)) {
@@ -45,6 +81,10 @@ void port_pad(void)
             port_chosen[i] = TRUE;
             readout_note(i);
         }
+        /* left starts or ends online play (PORTS.md#online) */
+        if (fresh & PDD_DGT_KL) {
+            online_toggle();
+        }
     } else if (!(pad->on & (CHORD | PAD_DIRECTIONS))) {
         chord_latched = FALSE;
     }
@@ -53,6 +93,8 @@ void port_pad(void)
         pad->press &= ~(CHORD | PAD_DIRECTIONS);
         pad->l = pad->r = TRIGGER_UP;
     }
+    online_frame();
+    readout_status(online_status());
 }
 
 int port_blank_rate(void)

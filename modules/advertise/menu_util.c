@@ -10,6 +10,9 @@
 #include "system/game_state.h"
 #include "system/sequence.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles_simple.h"
+#endif
 
 #define COLOR_STEP (1.0F / 30)
 
@@ -92,6 +95,9 @@ void menu_play_taiken_event(void)
 
 void menu_play_sequence(int sequence)
 {
+#ifdef NONMATCHING
+    ultimate_story_total_reset(); /* TOGGLE_STORY_TIMER: a run from its start */
+#endif
     sequence_start(sequence);
     game_state.next_mode = GAME_MODE_SEQUENCE;
 }
@@ -99,6 +105,11 @@ void menu_play_sequence(int sequence)
 void menu_start_sequence_at(int sequence, int step)
 {
     menu_kept_sequence_step = game_flags[FLAG_SEQUENCE_STEP];
+#ifdef NONMATCHING
+    if (step == 0) {
+        ultimate_story_total_reset(); /* TOGGLE_STORY_TIMER */
+    }
+#endif
     sequence_start(sequence);
     game_flags[FLAG_SEQUENCE_STEP] = step;
     if (step > 0) {

@@ -355,6 +355,15 @@ static struct chao_node *copy_node(NJS_CNK_OBJECT *source, NJS_CNK_OBJECT *base,
                 return NULL;
             }
             njMemCopy2(polygons, cursor, words);
+#ifdef NONMATCHING
+            /* this side writes the shiny pass into the room left for it,
+             * past the end chunk: nothing in the image calls
+             * chao_append_shiny_pass, so a Chao made shiny drew on from the
+             * end chunk enable_shiny_pass turns null into the calloc's zeros
+             * and past them (seen hanging in njCnkSimplePlist). the end chunk
+             * keeps the pass from drawing until then */
+            chao_append_shiny_pass(polygons, words);
+#endif
             mesh->material.chunk.plist = polygons;
             mesh->material.polygon_halfwords = words;
         } else {

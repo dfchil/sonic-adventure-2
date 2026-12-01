@@ -231,6 +231,10 @@ enum versus_select_look {
     VERSUS_SELECT_LOOK_NORMAL,
     VERSUS_SELECT_LOOK_ALT, /* the character's other look */
     VERSUS_SELECT_LOOK_COSTUME /* COSTUME_PSO of player/player.h */
+#ifdef NONMATCHING
+    ,
+    VERSUS_SELECT_LOOK_BATTLE /* COSTUME_BATTLE, after the costume */
+#endif
 };
 /* the bits of looks_open that open a look. the costume opens once
  * game_flags holds FLAG_RANKED of the character's group. the other look
@@ -238,6 +242,10 @@ enum versus_select_look {
  * opens while game_state.theme is THEME_COSTUME_H or THEME_COSTUME_X */
 #define VERSUS_SELECT_LOOK_OPEN_COSTUME 0x1
 #define VERSUS_SELECT_LOOK_OPEN_ALT 0x2
+#ifdef NONMATCHING
+/* Battle's costume, open as the costume is, where the disc has its files */
+#define VERSUS_SELECT_LOOK_OPEN_BATTLE 0x4
+#endif
 /* the versus select's games. the first VERSUS_SELECT_PAIRS are pairs of
  * characters. the random game and the game that opens the list of stages
  * follow them. VERSUS_SELECT_LAST_STAGE is the list's last stage, which the

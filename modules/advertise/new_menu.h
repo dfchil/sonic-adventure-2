@@ -21,6 +21,10 @@ enum new_menu_top_button {
     NEW_MENU_TOP_EXTRAS, /* "Extra menus": NEW_MENU_EXTRAS */
     NEW_MENU_TOP_OPTIONS, /* "Change options" */
     NEW_MENU_TOP_INTERNET, /* "Connect to Internet" */
+#ifdef NONMATCHING
+    /* the port's online lobby (engine/dc/online/lobby.h) */
+    NEW_MENU_TOP_ONLINE,
+#endif
     NEW_MENU_TOP_BUTTONS
 };
 enum new_menu_single_button {

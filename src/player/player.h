@@ -493,6 +493,11 @@ struct player_target {
 #define COSTUME_PSO 1
 #define COSTUME_H 2
 #define COSTUME_X 3
+#ifdef NONMATCHING
+/* Battle's costume (ULTIMATE.md): SONIC1 and SHADOW1, as BT_SONIC1MDL.PRS
+ * and BT_SONIC1TEX.PRS */
+#define COSTUME_BATTLE 4
+#endif
 
 /* a player's record, which is its task's extra. the bytes no source reads
  * yet are left as padding, and the record's size is unknown: never take

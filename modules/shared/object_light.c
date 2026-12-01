@@ -6,6 +6,9 @@
 #include <string.h>
 
 #include "draw/light.h"
+#if defined(NONMATCHING) && defined(DREAMCAST)
+#include "engine/dc/ultimate/battle_stage.h"
+#endif
 #include "player/player.h"
 #include "shared/object_light.h"
 #include "system/areas.h"
@@ -358,6 +361,10 @@ Bool lights_load(const char *name)
     Sint32 size;
 
 #ifdef NONMATCHING
+#ifdef DREAMCAST
+    /* a Battle 2P stage's own lights in place of its base stage's */
+    name = battle_stage_light(name);
+#endif
     /* this side reads at most a sector, and takes the file only where it holds
      * lights whole. the matching side copies whatever size the read gives */
     size = loader_read_file_checked(name, WORK_AREA, GDD_FS_SCTSIZE);

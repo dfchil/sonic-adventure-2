@@ -63,6 +63,24 @@ extern Uint8 stage_model_build_area[];
  * world_build_land stops before a model that would reach it */
 #define DEMO_AREA ((Uint8 *)0x8cb00000)
 
+#ifdef NONMATCHING
+/* the Ultimate Edition's resident area: its added engine code and data
+ * (engine/dc/ultimate, engine/dc/online), linked with the resident but kept
+ * out of 1ST_READ.BIN (config/1st_read/image.ld). ultimate_load reads it
+ * from ULTIMATE.BIN at boot. it lies past the network SDK's BSS, which
+ * starts the 4 MB at main memory's end, and the heap starts past it
+ * (sbinit.c). the memory map:
+ *   0x8c010000 1ST_READ.BIN, its BSS to 0x8c300000
+ *   0x8c300000 WORK_AREA, 2 MB
+ *   0x8c500000 the overlays, then their models, to DEMO_AREA
+ *   0x8cb00000 DEMO_AREA, the message and camera areas
+ *   0x8cc00000 the network SDK's BSS (ONLINE_NET), 256 KB
+ *   0x8cc40000 ULTIMATE_AREA, 256 KB
+ *   0x8cc80000 the heap, to 0x8d000000 */
+#define ULTIMATE_AREA ((Uint8 *)0x8cc40000)
+#define ULTIMATE_AREA_END ((Uint8 *)0x8cc80000)
+#endif
+
 /* a mini event's messages, script and requests, in 48, 12 and 4 KB. these
  * areas and the camera areas lie end to end, up to CAMLIN_AREA_END */
 #define MESSAGE_AREA ((Uint8 *)0x0cbd0000)

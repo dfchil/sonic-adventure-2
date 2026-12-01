@@ -104,7 +104,7 @@ class HeadgearSources(unittest.TestCase):
             (scratch / 'chao').mkdir()
             (scratch / 'chao/egg.c').write_text(source)
             compile_host(binary, '-std=c89', '-O2', '-Dinline=__inline__', '-D_builtin_fabsf=__builtin_fabsf',
-                         '-I', scratch, '-Isrc', '-Imodules', 'tests/chao/headgear_sources.c', '-lm')
+                         '-I', scratch, '-I.', '-Isrc', '-Imodules', 'tests/chao/headgear_sources.c', '-lm')
             subprocess.run([binary], check=True)
 
 
@@ -115,7 +115,7 @@ class ChaoMatrixStack(unittest.TestCase):
         chao = Path('modules/chao')
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / 'chao-matrices'
-            compile_host(program, '-std=c89', '-Dinline=__inline__', '-O2', '-Imodules', '-Isrc',
+            compile_host(program, '-std=c89', '-Dinline=__inline__', '-O2', '-I.', '-Imodules', '-Isrc',
                          chao / 'actor.c', chao / 'body_pose.c', chao / 'body_pose_work.c', chao / 'body_draw.c',
                          'tests/chao/matrix_stack.c')
             subprocess.run([program], check=True)
@@ -214,7 +214,7 @@ class GardenRegistry(unittest.TestCase):
             program = work / 'garden'
             compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc', '-Imodules',
                          '-I', work / 'modules', *(f'modules/chao/{member}.c' for member in members),
-                         'tests/chao/registry.c', '-lm')
+                         'engine/dc/ultimate/battle_save.c', 'tests/chao/registry.c', '-lm')
             subprocess.run([program], check=True)
 
 
@@ -228,8 +228,9 @@ class GardenFile(unittest.TestCase):
             subprocess.run([sys.executable, 'tools/body_data.py', 'chao', save, work, '--stub'],
                            cwd=ROOT, check=True)
             program = work / 'garden-file'
-            compile_host(program, '-std=c89', '-O2', '-Isrc', '-Imodules', '-I', work / 'modules', save,
-                         'modules/chao/save_buffers.c', 'modules/chao/resident_slots.c', 'tests/chao/save_file.c')
+            compile_host(program, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', '-I', work / 'modules', save,
+                         'modules/chao/save_buffers.c', 'modules/chao/resident_slots.c',
+                         'engine/dc/ultimate/battle_save.c', 'tests/chao/save_file.c')
             subprocess.run([program], check=True)
 
 

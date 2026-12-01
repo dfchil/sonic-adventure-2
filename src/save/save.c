@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 /* the save and the download files. the save keeps the game's progress,
  * records and awards in a main file on a memory card */
 #include <ninja.h>
@@ -12,6 +15,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/emblems.h"
+#include "engine/dc/ultimate/ring_bank.h"
+#endif
 #include "hud/hud.h"
 #include "player/player.h"
 #include "save/card.h"
@@ -236,6 +243,10 @@ int save_write(void)
 {
     int i;
     Uint8 *bytes;
+#ifdef NONMATCHING
+    /* Persist a just-improved best's taint before the VMU copy is made. */
+    ultimate_toggles_saving();
+#endif
 
     switch (game_flags[FLAG_SEQUENCE]) {
     case SEQUENCE_HERO:
@@ -400,6 +411,9 @@ int save_read(int keep)
     if (game_state.winner_posed == 0) {
         game_state.emblems = save_data.emblems;
     }
+#ifdef NONMATCHING
+    ultimate_toggles_save_loaded();
+#endif
     return SAVE_READ_OK;
 }
 
@@ -933,6 +947,10 @@ int save_record_stage(Sint32 score)
     int id;
     int value;
 
+#ifdef NONMATCHING
+    /* Battle's ring bank takes a cleared stage's rings (ULTIMATE.md) */
+    ring_bank_add(game_state.rings[0]);
+#endif
     id = stage_current_id();
     if (id < SAVE_STAGES) {
         switch (id) {
@@ -1138,6 +1156,70 @@ static int cart_all_ranked(int character)
     return 1;
 }
 
+#ifdef NONMATCHING
+/* Battle's count (fn_80057C4C): the 29 emblem stages' and the cart stages'
+ * missions as the Dreamcast's; of the Chao races only Battle's five
+ * (Beginner, Jewel and Challenge all, Dark, Hero: chao_emblems 1, 4, 7, 8,
+ * 9); Karate's four levels; the kart records; the twelve awards and
+ * Battle's thirteenth, every mission of Cannon's Core at SAVE_RANK_TOP
+ * (its stage 34's, the relay's shared records) */
+static void ultimate_count_emblems(void)
+{
+    static const Uint8 battle_race_emblems[] = {1, 4, 7, 8, 9};
+    Uint32 i;
+    int j;
+    Bool all_top = TRUE;
+
+    save_data.emblems = 0;
+    for (i = 0; i < sizeof(emblem_stages) / sizeof(emblem_stages[0]); i++) {
+        for (j = 0; j < MISSIONS; j++) {
+            if (save_data.stages[emblem_stages[i]].ranks[j]) {
+                save_data.emblems++;
+            }
+        }
+    }
+    for (j = 0; j < MISSIONS; j++) {
+        if (save_data.cart_stage[SAVE_CART_OTHERS].ranks[j]) {
+            save_data.emblems++;
+        }
+        if (save_data.cart_stage[SAVE_CART_ROUGE].ranks[j]) {
+            save_data.emblems++;
+        }
+    }
+    for (i = 0; i < sizeof(battle_race_emblems); i++) {
+        if (save_data.chao_emblems[battle_race_emblems[i]]) {
+            save_data.emblems++;
+        }
+    }
+    for (j = 0; j < ULTIMATE_KARATE_LEVELS; j++) {
+        if (ultimate_karate_emblem(j)) {
+            save_data.emblems++;
+        }
+    }
+    for (j = 0; j < SAVE_KART_RECORDS; j++) {
+        if (save_data.kart_records[j].emblem) {
+            save_data.emblems++;
+        }
+    }
+    for (j = 0; j < SAVE_AWARDS; j++) {
+        if (save_data.awards[j]) {
+            save_data.emblems++;
+        }
+    }
+    for (j = 0; j < MISSIONS; j++) {
+        if (save_data.stages[STAGE_SHARED_RECORDS].ranks[j] != SAVE_RANK_TOP) {
+            all_top = FALSE;
+        }
+    }
+    if (all_top) {
+        ultimate_set_award(TRUE);
+    }
+    if (ultimate_award()) {
+        save_data.emblems++;
+    }
+}
+#endif
+
 void save_award(void)
 {
     int i;
@@ -1308,6 +1390,10 @@ void save_award(void)
         }
     }
 
+#ifdef NONMATCHING
+    /* Battle's split of the 180 (ULTIMATE.md, step 9; its fn_80057C4C) */
+    ultimate_count_emblems();
+#else
     save_data.emblems = 0;
     /* @hack type: i compared as a Uint32 with the table's length, where a
      * signed test would do */
@@ -1344,6 +1430,7 @@ void save_award(void)
             save_data.emblems++;
         }
     }
+#endif
     if (save_data.emblems == SAVE_EMBLEMS && !flag_get(FLAG_ALL_EMBLEMS)) {
         flag_set(FLAG_ALL_EMBLEMS);
         game_state.unlock_pending = 1;
@@ -1362,6 +1449,9 @@ void save_keep(void)
 void save_restore(void)
 {
     save_data = kept_save;
+#ifdef NONMATCHING
+    ultimate_toggles_save_loaded();
+#endif
 }
 
 void save_copy(struct save_data *from, struct save_data *to)
@@ -1510,6 +1600,9 @@ void save_clear(void)
         save_data.download_best_times[j].minute = NEW_MINUTES(0);
     }
     game_state.emblems = save_data.emblems;
+#ifdef NONMATCHING
+    ultimate_toggles_save_loaded();
+#endif
 }
 
 Sint32 save_check_sockets(void)

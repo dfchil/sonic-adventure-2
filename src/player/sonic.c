@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 /* Sonic and Shadow, and Amy and Metal Sonic in their places in a two-player
  * game. this holds their makers, and their task's step, draw and actions */
 #include <mathf.h>
@@ -485,7 +488,14 @@ void sonic_create(int slot)
     }
 #endif
     work->collision->shapes->radius = record->consts.radius;
+#ifdef NONMATCHING
+    /* TOGGLE_COSTUME: in 1P the stage start's latch sets costume[] */
+    if ((game_state.two_players == 0 &&
+         ultimate_toggle_value(TOGGLE_COSTUME) == 0) ||
+        game_state.costume[slot] == 0) {
+#else
     if (game_state.two_players == 0 || game_state.costume[slot] == 0) {
+#endif
         sonic->by_character.sonic.texlist = texture_load_pvm_alloc("SONICTEX");
         sonic->by_character.sonic.model_file = model_file_read("SONICMDL.PRS");
     } else if (game_state.costume[slot] == COSTUME_PSO) {
@@ -494,6 +504,12 @@ void sonic_create(int slot)
         sonic->by_character.sonic.model_file =
             model_file_read("PSOSONICMDL.PRS");
         record->costume = COSTUME_PSO;
+#ifdef NONMATCHING
+    } else if (game_state.costume[slot] == COSTUME_BATTLE) {
+        sonic->by_character.sonic.texlist = texture_load_pvm_alloc("BT_SONIC1TEX");
+        sonic->by_character.sonic.model_file = model_file_read("BT_SONIC1MDL.PRS");
+        record->costume = COSTUME_BATTLE;
+#endif
     } else if (game_state.costume[slot] == COSTUME_H) {
         sonic->by_character.sonic.texlist = texture_load_pvm_alloc("HSONICTEX");
         sonic->by_character.sonic.model_file = model_file_read("HSONICMDL.PRS");
@@ -654,7 +670,14 @@ void shadow_create(int slot)
     }
 #endif
     work->collision->shapes->radius = record->consts.radius;
+#ifdef NONMATCHING
+    /* TOGGLE_COSTUME: in 1P the stage start's latch sets costume[] */
+    if ((game_state.two_players == 0 &&
+         ultimate_toggle_value(TOGGLE_COSTUME) == 0) ||
+        game_state.costume[slot] == 0) {
+#else
     if (game_state.two_players == 0 || game_state.costume[slot] == 0) {
+#endif
         sonic->by_character.sonic.texlist = texture_load_pvm_alloc("TERIOSTEX");
         sonic->by_character.sonic.model_file = model_file_read("TERIOSMDL.PRS");
     } else if (game_state.costume[slot] == COSTUME_PSO) {
@@ -663,6 +686,12 @@ void shadow_create(int slot)
         sonic->by_character.sonic.model_file =
             model_file_read("PSOSHADOWMDL.PRS");
         record->costume = COSTUME_PSO;
+#ifdef NONMATCHING
+    } else if (game_state.costume[slot] == COSTUME_BATTLE) {
+        sonic->by_character.sonic.texlist = texture_load_pvm_alloc("BT_SHADOW1TEX");
+        sonic->by_character.sonic.model_file = model_file_read("BT_SHADOW1MDL.PRS");
+        record->costume = COSTUME_BATTLE;
+#endif
     } else if (game_state.costume[slot] == COSTUME_H) {
         sonic->by_character.sonic.texlist =
             texture_load_pvm_alloc("HSHADOWTEX");
@@ -5115,7 +5144,14 @@ static void sonic_shadows(struct task_work *work, struct player *record,
     if (model == SONIC_BODY) {
         njTranslateEx(&record->unk_218);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#ifdef NONMATCHING
+        /* Battle's costume has no head shadow */
+        if (model_table[SONIC_HEAD_SHADOW].object != NULL) {
+            njCnkModDrawObject(model_table[SONIC_HEAD_SHADOW].object);
+        }
+#else
         njCnkModDrawObject(model_table[SONIC_HEAD_SHADOW].object);
+#endif
         matrix_load_parent();
         njTranslateEx(&record->unk_1e8);
         njTranslate(NULL, 0.0F, -SONIC_HAND_SHADOW_DROP, 0.0F);
@@ -5160,7 +5196,13 @@ static void shadow_shadows(struct task_work *work, struct player *record,
     if (model == SHADOW_BODY) {
         njTranslateEx(&record->unk_218);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#ifdef NONMATCHING
+        if (model_table[SHADOW_HEAD_SHADOW].object != NULL) {
+            njCnkModDrawObject(model_table[SHADOW_HEAD_SHADOW].object);
+        }
+#else
         njCnkModDrawObject(model_table[SHADOW_HEAD_SHADOW].object);
+#endif
         matrix_load_parent();
         njTranslateEx(&record->unk_1e8);
         njRotateY(NULL, HALF_TURN - work->ang.y);

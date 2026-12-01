@@ -194,6 +194,17 @@ Uint32 syTmrGetCount(void)
     return fixture_count;
 }
 
+/* the heap the memory page reads: its free bytes and its biggest free
+ * block, as the test sets them */
+Uint32 fixture_heap_free;
+Uint32 fixture_heap_block;
+
+void syMallocStat(Uint32 *wholeFreeSize, Uint32 *biggestFreeBlockSize)
+{
+    *wholeFreeSize = fixture_heap_free;
+    *biggestFreeBlockSize = fixture_heap_block;
+}
+
 Uint32 syTmrDiffCount(Uint32 count1, Uint32 count2)
 {
     return count2 - count1;
@@ -294,4 +305,22 @@ Float njSin(Angle angle)
 Float njCos(Angle angle)
 {
     return (Float)cos(angle * 3.14159265358979323846 / 0x8000);
+}
+
+/* the online session port_pad steps each frame (engine/dc/online/online.h),
+ * which these tests never start */
+int fixture_online_toggles;
+
+void online_frame(void)
+{
+}
+
+void online_toggle(void)
+{
+    fixture_online_toggles++;
+}
+
+const char *online_status(void)
+{
+    return NULL;
 }

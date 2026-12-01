@@ -8,6 +8,14 @@
 int garden_previous = CHAO_AREA_NONE;
 int garden_current = CHAO_AREA_NONE;
 int garden_next = CHAO_AREA_NONE;
+/* the online session's note of the area (engine/dc/online/online.h) */
+Sint32 online_garden_area = -1;
+/* the Black Market's delivery into a garden (engine/dc/ultimate/market.h),
+ * which this test of the areas' admission has no part in */
+void market_deliver_start(int area)
+{
+    (void)area;
+}
 struct task *garden_player_control;
 struct task_work *player_work[PLAYER_SLOTS];
 Sint8 pad_action_held[GAME_PLAYERS], pad_action_pressed[GAME_PLAYERS];
@@ -160,4 +168,34 @@ int main(void)
     assert(try_area(&area));
     assert(reads == i && garden_previous == CHAO_AREA_RACE_ENTRY);
     return 0;
+}
+
+/* Battle's hats and motions (engine/dc/ultimate/hats.h, chao_motions.h),
+ * which this test of the areas' admission has no part in */
+Bool hats_ready(void)
+{
+    return TRUE;
+}
+
+void hats_load(void)
+{
+}
+
+int chao_motions_count(void)
+{
+    return 0;
+}
+
+void chao_motions_load(void)
+{
+}
+
+/* Battle's goods (engine/dc/ultimate/goods.h): none here */
+Bool goods_ready(void)
+{
+    return TRUE;
+}
+
+void goods_load(void)
+{
 }

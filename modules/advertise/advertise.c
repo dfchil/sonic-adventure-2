@@ -1,5 +1,11 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 /* ADVERTISE.PRS's init and exit, which its head names. the program runs the
  * fake title or the menus */
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/theme_bg.h"
+#endif
 #include "advertise/advertise.h"
 #include "advertise/fake_title.h"
 #include "advertise/menus.h"
@@ -33,6 +39,9 @@ static struct menu_set *dat_8c55cd84[2] = {&fake_title_set.set, &menus_set};
 
 void advertise_init(void)
 {
+#ifdef NONMATCHING
+    ultimate_toggles_menu_entered();
+#endif
     frame_pacing_init(FRAME_BLANKS, FRAME_STEPS);
     task_init();
     sound_task_create(NULL);
@@ -71,6 +80,9 @@ void advertise_init(void)
 
 void advertise_exit(void)
 {
+#ifdef NONMATCHING
+    theme_bg_release();
+#endif
     messenger_messages_free();
     card_exit();
     lcd_stop();

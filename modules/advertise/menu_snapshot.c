@@ -16,12 +16,22 @@
 #include "advertise/tv_setting.h"
 #include "advertise/versus_select.h"
 #include "main.h"
+#ifdef NONMATCHING
+#include "engine/dc/online/online.h"
+#endif
 #include "system/game_state.h"
 
 static Sint32 snapshot_size = sizeof(struct menu_snapshot);
 
 void menus_resume(void)
 {
+#ifdef NONMATCHING
+    /* a game the lobby's room started comes back to the room, however it
+     * ended, while the session is still in it */
+    if (online_room_game()) {
+        menu_resume_target = MENU_RESUME_ONLINE;
+    }
+#endif
     if (game_state.display_pending) {
         tv_setting_open();
     } else {
@@ -48,6 +58,11 @@ void menus_resume(void)
         case MENU_RESUME_VERSUS:
             new_menu_screen_resume();
             break;
+#ifdef NONMATCHING
+        case MENU_RESUME_ONLINE:
+            new_menu_screen_resume_online();
+            break;
+#endif
         default:
             title_screen_start();
             menu_control.mode = MENU_MODE_TITLE;

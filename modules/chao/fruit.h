@@ -27,7 +27,17 @@ enum garden_fruit {
     GARDEN_FRUIT_CALM = 18,
     GARDEN_FRUIT_ROUND = 19,
     GARDEN_FRUIT_TRIANGLE = 20,
-    GARDEN_FRUIT_SQUARE = 21
+    GARDEN_FRUIT_SQUARE = 21,
+#ifdef NONMATCHING
+    /* Battle's fruits the Dreamcast has not, on its models (goods.h) */
+    GARDEN_FRUIT_STRONG = 22,
+    GARDEN_FRUIT_TASTY = 23,
+    GARDEN_FRUIT_MUSHROOM = 24,
+    GARDEN_FRUIT_MUSHROOM_2 = 25, /* Battle's second Mushroom row */
+    GARDEN_FRUIT_MINT_CANDY = 26,
+    GARDEN_FRUIT_GRAPES = 27,
+    GARDEN_FRUIT_BATTLE_END = 28
+#endif
 };
 
 /* garden_bounce_on_floor for a fruit */

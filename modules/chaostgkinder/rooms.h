@@ -20,6 +20,11 @@ enum kinder_room_id {
     KINDER_CONNECT,
     KINDER_EDITOR,
     KINDER_ACCOUNT,
+#ifdef NONMATCHING
+    /* Battle's Fortune-Telling House (engine/dc/ultimate/kinder_ultimate.h),
+     * which Battle numbers 8, the Dreamcast's KINDER_CONNECT */
+    KINDER_FORTUNE,
+#endif
     KINDER_ROOMS
 };
 
@@ -40,6 +45,11 @@ void kinder_book_prompt_step(struct task *task);
 void kinder_editor_init(struct task *task);
 void kinder_account_init(struct task *task);
 void kinder_principal_room_init(struct task *task);
+#ifdef NONMATCHING
+/* Battle's rooms in the Ultimate Edition (engine/dc/ultimate) */
+void kinder_fortune_init(struct task *task);
+void kinder_market_init(struct task *task);
+#endif
 /* fade out, enter room by entrance, and fade back in. entrance indexes the
  * room's own entrances, and must not be negative. a request made before the
  * last one's room loads is dropped. a room with no such entrance loads
@@ -54,6 +64,12 @@ enum kinder_corridor_entrance {
     CORRIDOR_FROM_HEALTH_CENTER = 3,
     CORRIDOR_FROM_LIBRARY = 4,
     CORRIDOR_FROM_PRINCIPAL = 5
+#ifdef NONMATCHING
+    ,
+    /* Battle's rooms, by the slots of their doors */
+    CORRIDOR_FROM_BLACK_MARKET = 1,
+    CORRIDOR_FROM_FORTUNE = 4
+#endif
 };
 /* leave for the lobby on the next step, without a fade */
 void kinder_request_lobby(void);

@@ -1,5 +1,8 @@
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/chao_motions.h"
+#endif
 #include "chao/motion.h"
 #include "chao/work.h"
 #include "draw/motion.h"
@@ -13,7 +16,12 @@ void chao_motion_init(struct task *chao)
 {
     struct chao_work *work = (struct chao_work *)chao->work;
 
+#ifdef NONMATCHING
+    /* Battle's longer table where the disc holds it (ULTIMATE.md) */
+    motion_init(&work->motion, chao_motions_table());
+#else
     motion_init(&work->motion, chao_motion_table);
+#endif
 }
 
 void chao_motion_step(struct task *chao)

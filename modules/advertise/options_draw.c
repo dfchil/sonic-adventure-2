@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles_page.h"
+#endif
 /* the options' panel. each wheel turns the short way round until its chosen
  * entry is at the front. an entry draws largest there */
 #include <ninja.h>
@@ -121,6 +124,9 @@ static struct options_item_face item_faces[OPTIONS_ITEMS] = {
     {37, 23},
     {41, 25},
     {45, 27},
+#ifdef NONMATCHING
+    {-1, -1},
+#endif
     {43, 28},
 };
 /* clang-format on */
@@ -430,6 +436,9 @@ static void options_theme_wheel_draw(void)
 
 static void options_draw_step(struct task *task)
 {
+#ifdef NONMATCHING
+    ultimate_page_animate();
+#endif
     options_work.moving = FALSE;
     if (!options_work.shown) {
         options_work.backdrop.shown = FALSE;
@@ -539,6 +548,71 @@ static void options_draw_step(struct task *task)
         options_work.themes.moving | options_work.items.moving;
 }
 
+#ifdef NONMATCHING
+static void options_ultimate_draw(void)
+{
+    const struct ultimate_page_view *v = ultimate_page_view();
+    NJS_POINT3 pos;
+    Uint32 color;
+    int i, t;
+    if (v->fade <= 0) return;
+    menu_fade_begin(v->fade);
+    pos.x = 100; pos.y = 90; pos.z = -4;
+    color = ((Uint32)(255 * v->fade) << 24) | 0xffffff;
+    message_sprite_draw_text_color("ULTIMATE", &pos, 1.0F, &color);
+    for (i = v->top; i < v->count && i < v->top + 6; ++i) {
+        t = v->rows[i];
+        pos.x = 320; pos.y = 150 + (i - v->top) * 40; pos.z = -5;
+        {
+            NJS_SPRITE row;
+            row.tlist = &texlist; row.tanim = cells;
+            row.sx = 2.2F; row.sy = 1.0F;
+            row.p = pos; row.ang = 0;
+            njDrawSprite2D(&row, i == v->cursor ? LIT_BACK_CELL : DIM_BACK_CELL,
+                           pos.z, MENU_SPRITE_ATTR);
+        }
+        color = ((Uint32)(255 * v->fade) << 24) |
+            (ultimate_toggle_host(t) ? 0x808080 : i == v->cursor ? 0xffffff : 0xa0a0a0);
+        pos.x = 155; pos.y -= 8; pos.z += 1;
+        message_sprite_draw_text_color(ultimate_toggle_label(t), &pos, 0.75F, &color);
+        pos.x = 365;
+        message_sprite_draw_text_color(ultimate_toggle_word(t, ultimate_toggle_live(t)), &pos, 0.65F, &color);
+        if (ultimate_toggle_host(t)) {
+            pos.x = 465;
+            message_sprite_draw_text_color("(HOST)", &pos, 0.5F, &color);
+        }
+        if (i == v->cursor) {
+            pos.x = 140; pos.y += 8;
+            options_sprite_draw(ARROW_CELL, 0.6F, &pos, MENU_SPRITE_ATTR);
+            pos.x = 500;
+            options_sprite_draw(ARROW_CELL, 0.6F, &pos, MENU_SPRITE_ATTR | NJD_SPRITE_HFLIP);
+        }
+    }
+    if (v->top > 0 || v->top + 6 < v->count) {
+        NJS_SPRITE arrow;
+        arrow.tlist = &texlist; arrow.tanim = cells;
+        arrow.sx = arrow.sy = 0.6F;
+        arrow.p.x = 320;
+        if (v->top > 0) {
+            arrow.p.y = 122; arrow.ang = 0x4000;
+            njDrawSprite2D(&arrow, ARROW_CELL, -4, MENU_SPRITE_ATTR);
+        }
+        if (v->top + 6 < v->count) {
+            arrow.p.y = 382; arrow.ang = -0x4000;
+            njDrawSprite2D(&arrow, ARROW_CELL, -4, MENU_SPRITE_ATTR);
+        }
+    }
+    if (v->count) {
+        pos.x = 0; pos.y = 400; pos.z = -100;
+        color = ((Uint32)(255 * v->fade) << 24) | 0xffffff;
+        t = v->rows[v->cursor];
+        message_sprite_draw_text_color(ultimate_toggle_host(t) ? "\aThe room's host sets this." :
+            ultimate_toggle_help(t), &pos, 0.85F, &color);
+    }
+    menu_tint_end();
+}
+#endif
+
 static void options_draw(struct task *task)
 {
     Sint32 text_cursor;
@@ -594,6 +668,11 @@ static void options_draw(struct task *task)
                 if (options_work.help_shown) {
                     NJS_POINT3 at = ITEM_HELP_POS;
 
+#ifdef NONMATCHING
+                    if (i == OPTIONS_ITEM_ULTIMATE)
+                        message_sprite_draw_text("\aTurn the Ultimate Edition's extras on or off.", &at, 0.85F);
+                    else
+#endif
                     message_sprite_draw(item_faces[i].help, &at, 1.0F);
                 }
             } else {
@@ -603,6 +682,14 @@ static void options_draw(struct task *task)
             pos.z += ICON_LIFT;
             njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
             njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_ONE);
+#ifdef NONMATCHING
+            if (i == OPTIONS_ITEM_ULTIMATE) {
+                Uint32 color = options_work.items.bright && options_work.item == i ? 0xffffffff : 0xff808080;
+                pos.x -= 42.0F * options_view.items[i].scale;
+                pos.y -= 8.0F * options_view.items[i].scale;
+                message_sprite_draw_text_color("ULTIMATE", &pos, 0.75F * options_view.items[i].scale, &color);
+            } else
+#endif
             options_sprite_draw(item_faces[i].icon, options_view.items[i].scale,
                                 &pos, MENU_SPRITE_ATTR);
             njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
@@ -770,6 +857,9 @@ static void options_draw(struct task *task)
         options_arrows_draw();
         menu_tint_end();
     }
+#ifdef NONMATCHING
+    options_ultimate_draw();
+#endif
     if (options_view.themes_fade) {
         options_theme_wheel_draw();
     }
@@ -826,6 +916,9 @@ static void options_draw_reset(void)
         *byte++ = 0;
     }
     options_view = view_start;
+#ifdef NONMATCHING
+    ultimate_page_reset();
+#endif
     options_work.loaded = loaded;
 }
 

@@ -26,3 +26,14 @@ int main(void)
     }
     return 0;
 }
+
+/* no Battle 2P stage plays here (engine/dc/ultimate/battle_stage.h) */
+int battle_stage_current(void)
+{
+    return 0;
+}
+
+int battle_stage_file_number(int stage)
+{
+    return stage;
+}

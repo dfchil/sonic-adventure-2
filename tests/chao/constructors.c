@@ -54,6 +54,14 @@ struct task_work *player_work[PLAYER_SLOTS];
 struct player *player_records[PLAYER_SLOTS];
 NJS_MATRIX _nj_unit_matrix_;
 
+#include "engine/dc/ultimate/toggles.h"
+
+/* the ULTIMATE page's CHAO LIFE, NORMAL */
+Sint32 ultimate_toggle_value(enum ultimate_toggle t)
+{
+    return 0;
+}
+
 void *syMalloc(Uint32 size)
 {
     void *block;
@@ -606,4 +614,17 @@ int main(void)
     stock_retries(ITEM_CHAOS_DRIVE + CHAOS_DRIVE_PURPLE);
     drive_without_trails();
     return 0;
+}
+
+/* Battle's stats balloon (engine/dc/ultimate/chao_balloon.h), which these
+ * tests of the Chao's own steps have no part in */
+struct task;
+void chao_balloon_watch(struct task *chao)
+{
+    (void)chao;
+}
+
+void chao_balloon_forget(struct task *chao)
+{
+    (void)chao;
 }

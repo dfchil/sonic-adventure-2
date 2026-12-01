@@ -3,6 +3,9 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/hats.h"
+#endif
 #include "chao/palette.h"
 #include "chao/body.h"
 #ifdef NONMATCHING
@@ -26,6 +29,9 @@
 #include "system/angle.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/goods.h"
+#endif
 
 #define MODIFIER_SHADOW (NJD_CONTROL_3D_SHADOW | NJD_CONTROL_3D_TRANS_MODIFIER)
 /* chao_eyelid_angle's angle for an open eye, whose lid isn't drawn */
@@ -47,9 +53,17 @@ extern NJS_CNK_OBJECT *chao_costume_models[];
 static Sint16 drawing_node;
 static Bool easy_draw;
 
+#ifdef NONMATCHING
+/* Battle's jewels draw on its maps (goods.h) */
+#define BODY_TEXTURE(shape)                                                    \
+    (((shape)->flags & CHAO_SHAPE_BATTLE_JEWEL) ? goods_jewel_texlist()        \
+     : ((shape)->flags & CHAO_SHAPE_JEWEL)      ? &chao_env_texlist            \
+                                                : &chao_body_texlist)
+#else
 #define BODY_TEXTURE(shape)                                                    \
     (((shape)->flags & CHAO_SHAPE_JEWEL) ? &chao_env_texlist                   \
                                          : &chao_body_texlist)
+#endif
 /* the nodes a hat hides: the eyes, the lids, the mouth and the head's other
  * features */
 #define HAT_HIDES_NODE(n)                                                      \
@@ -108,6 +122,20 @@ static void draw_node(struct task *chao, struct chao_node *node)
         njPopMatrixEx();
     }
     if (drawing_node == CHAO_NODE_HEAD && parameters->hat) {
+#ifdef NONMATCHING
+        /* Battle's hats, kinds 4 on (ULTIMATE.md) */
+        if (hats_draw_worn(parameters->hat)) {
+            goto drawn;
+        }
+        if (GOODS_SHELL_HAT_KIND(parameters->hat) != 0) {
+            /* a bought egg's coloured shell (goods.h) */
+            goods_egg_look_begin(GOODS_SHELL_HAT_KIND(parameters->hat), &chao_hat_3, NULL,
+                                 &chao_body_texlist);
+            njCnkSimpleDrawObject(&chao_hat_3);
+            goods_egg_look_end();
+            goto drawn;
+        }
+#endif
         bind(&chao_body_texlist);
         /* @hack spelling: the hat read again through the work, where
          * parameters->hat would do */
@@ -123,8 +151,21 @@ static void draw_node(struct task *chao, struct chao_node *node)
             njCnkEasyDrawObject(&chao_hat_3);
             break;
         }
+#ifdef NONMATCHING
+    drawn:;
+#endif
     } else if (drawing_node == CHAO_NODE_TRUNK && parameters->costume &&
                parameters->type < CHAO_CHAOS) {
+#ifdef NONMATCHING
+        /* Battle colours the costume as the body: its jewels and monotone
+         * (fn_59_3080), as an egg of that look draws them (goods.h) */
+        if (goods_chao_look_kind(parameters->color, parameters->texture) != 0) {
+            goods_egg_look_begin(goods_chao_look_kind(parameters->color, parameters->texture),
+                                 chao_costume_models[parameters->type], NULL, &chao_body_texlist);
+            njCnkSimpleDrawObject(chao_costume_models[parameters->type]);
+            goods_egg_look_end();
+        } else {
+#endif
         bind(&chao_body_texlist);
         chao_bind_palette(chao, work->base.tick);
         draw_control_set(NJD_CONTROL_3D_CONSTANT_MATERIAL);
@@ -137,6 +178,9 @@ static void draw_node(struct task *chao, struct chao_node *node)
         njCnkSimpleDrawObject(chao_costume_models[parameters->type]);
         draw_control_clear(NJD_CONTROL_3D_CONSTANT_MATERIAL);
         constant_material_set(0.0F, 0.0F, 0.0F, 0.0F);
+#ifdef NONMATCHING
+        }
+#endif
 #ifdef NONMATCHING
         /* this side draws no medal past chao_medal_models, nor one without a
          * model, which the matching side draws through */

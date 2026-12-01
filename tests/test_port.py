@@ -126,13 +126,37 @@ class Port(unittest.TestCase):
 
     def test_up_steps_the_readout_through_its_pages(self):
         notes = []
-        for _ in range(3):
+        for _ in range(4):
             self.scan(L | R)
             self.scan(L | R | UP)
             self.scan(0)
             self.port.fixture_frame(1)
             notes.append((self.toggles[READOUT], self.prints()[-1]))
-        self.assertEqual(notes, [(1, 'READOUT FPS'), (1, 'READOUT TIMES'), (0, 'READOUT OFF')])
+        self.assertEqual(notes, [(1, 'READOUT FPS'), (1, 'READOUT TIMES'), (1, 'READOUT MEMORY'),
+                                 (0, 'READOUT OFF')])
+
+    def test_the_memory_page_keeps_the_heaps_lows(self):
+        free = self.value(ctypes.c_uint32, 'fixture_heap_free')
+        block = self.value(ctypes.c_uint32, 'fixture_heap_block')
+        free.value, block.value = 3000 * 1024, 2000 * 1024
+        for _ in range(3):
+            self.scan(L | R)
+            self.scan(L | R | UP)
+            self.scan(0)
+        self.port.fixture_frame(1)
+        # a load's frame, a second late, still samples: the lows come from it
+        free.value, block.value = 1200 * 1024, 900 * 1024
+        self.port.fixture_frame(60)
+        free.value, block.value = 2500 * 1024, 1800 * 1024
+        self.port.fixture_frame(1)
+        self.assertEqual(self.prints()[:2], ['HEAP 2500K  LOW 1200K', 'BLOCK 1800K  LOW  900K'])
+        # the lows start again when the page next opens
+        for _ in range(4):
+            self.scan(L | R)
+            self.scan(L | R | UP)
+            self.scan(0)
+        self.port.fixture_frame(1)
+        self.assertEqual(self.prints()[:2], ['HEAP 2500K  LOW 2500K', 'BLOCK 1800K  LOW 1800K'])
 
     def test_the_readout_counts_pictures_against_blanks(self):
         self.scan(L | R)

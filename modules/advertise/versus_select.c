@@ -17,12 +17,17 @@
 #include "advertise/versus_select_draw.h"
 #include "main.h"
 #include "player/player.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/battle_stage.h"
+#include "engine/dc/ultimate/battle_versus.h"
+#endif
 #include "save/save.h"
 #include "sound/adx.h"
 #include "sound/sound.h"
 #include "sound/voice_set.h"
 #include "stage/stage.h"
 #include "system/flags.h"
+#include "system/loader.h"
 #include "system/game_state.h"
 #include "system/pad.h"
 #include "system/port.h"
@@ -62,6 +67,13 @@ enum {
     STEP_RESUME_GAMES,
     /* wait it out, then go on at the list of stages */
     STEP_RESUME_STAGES
+#ifdef NONMATCHING
+    ,
+    /* Battle's list of stages in place of the Dreamcast's
+     * (engine/dc/ultimate/battle_versus.h), and its stage chosen */
+    STEP_BATTLE_STAGES,
+    STEP_BATTLE_STAGE_CHOSEN
+#endif
 };
 
 /* The random game and the list of stages have no character pair. */
@@ -121,6 +133,12 @@ static void versus_select_find_looks(const Sint8 *pair);
 static void versus_select_close_looks(void);
 static void versus_select_clear_looks(void);
 static void versus_select_next_look(int team);
+#ifdef NONMATCHING
+static void play_battle_stage(void);
+static void open_battle_stages(struct versus_select_work *work);
+/* the type whose looks are open, or -1 */
+static int battle_type_shown = -1;
+#endif
 
 /* the buttons of mask that either pad has pressed */
 #define EITHER_PRESSED(mask)                                                   \
@@ -135,7 +153,13 @@ void versus_select_start(void)
 
     menu_textures_select(MENU_TEXTURES_VERSUS_SELECT);
     menu_control.step = STEP_OPEN;
+#ifdef NONMATCHING
+    /* Battle's 2P menu track (its advertiseD's fn_90_1DAE8), where the
+     * disc has it */
+    music_play_name(loader_file_size("BTL_SEL.ADX") > 0 ? "btl_sel.adx" : "advsng_2.adx");
+#else
     music_play_name("advsng_2.adx");
+#endif
     /* @hack type: the work through menu_works_array, here and at each use
      * below, where menu_works would do */
     menu_works_array->work_04->english_names =
@@ -312,6 +336,15 @@ Bool versus_select_step(void)
                 menu_works_array->work_04->shown = FALSE;
                 menu_works_array->work_04->list.bright = 0;
             } else {
+#ifdef NONMATCHING
+                /* Battle's list of stages, where its art is on the disc */
+                if (battle_versus_load()) {
+                    open_battle_stages(work);
+                    sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
+                    menu_works_array->work_04->games_help_shown = FALSE;
+                    break;
+                }
+#endif
                 work->stages.shown = TRUE;
                 menu_control.step = STEP_STAGES_OPENING;
                 sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
@@ -466,9 +499,55 @@ Bool versus_select_step(void)
         break;
     case STEP_RESUME_STAGES:
         if (versus_select_resume_wait-- < 0) {
+#ifdef NONMATCHING
+            if (battle_versus_load()) {
+                open_battle_stages(work);
+                break;
+            }
+#endif
             menu_control.step = STEP_STAGES_OPENING;
         }
         break;
+#ifdef NONMATCHING
+    case STEP_BATTLE_STAGES:
+        /* the type's two characters' looks: open them anew for a new type,
+         * and each pad's Y changes its team's */
+        if (battle_versus_type() != battle_type_shown) {
+            battle_type_shown = battle_versus_type();
+            versus_select_find_looks(battle_type_pairs[battle_type_shown]);
+            versus_select_clear_looks();
+        }
+        if (pad_press_repeat[0] & PDD_DGT_TY) {
+            versus_select_next_look(work->swapped);
+        }
+        if (pad_press_repeat[1] & PDD_DGT_TY) {
+            versus_select_next_look(!work->swapped);
+        }
+        switch (battle_versus_step()) {
+        case BATTLE_VERSUS_BACK:
+            battle_versus_show(FALSE);
+            work->list.shown = TRUE;
+            menu_control.step = STEP_LIST_OPENING;
+            break;
+        case BATTLE_VERSUS_CHOSEN:
+            resume = MENU_RESUME_VERSUS_STAGES;
+            menu_snapshot_save();
+            menu_resume_target = resume;
+            menu_works_array->work_07->shown = TRUE;
+            title_screen_hide();
+            menu_control.step = STEP_BATTLE_STAGE_CHOSEN;
+            break;
+        }
+        break;
+    case STEP_BATTLE_STAGE_CHOSEN:
+        if (menu_works_array->work_07->fading != FALSE) {
+            break;
+        }
+        battle_versus_show(FALSE);
+        play_battle_stage();
+        sequence_start(SEQUENCE_NONE);
+        return TRUE;
+#endif
     }
     return FALSE;
 }
@@ -476,10 +555,124 @@ Bool versus_select_step(void)
 /* set up one of pair's random games to play, or one of any pair's for
  * ANY_PAIR. game_state.steps picks it. while swapped is TRUE, player 0
  * takes team 1's character */
+#ifdef NONMATCHING
+/* Battle's new 2P stages that the random game of a pair may pick, beside its
+ * Dreamcast games (engine/dc/ultimate/battle_stage.h): Battle's stage, then
+ * its characters and split screen as a versus_game's */
+struct battle_game {
+    Sint32 battle;
+    struct versus_game game;
+};
+static const struct battle_game sonic_battle_games[] = {
+    {57, {0, PLAYER_SONIC, PLAYER_SHADOW, 1}}, /* Metal Harbor 2P */
+    {52, {0, PLAYER_SONIC, PLAYER_SHADOW, 1}}, /* Downtown Race */
+    {54, {0, PLAYER_SONIC, PLAYER_SHADOW, 1}}, /* Grind Race */
+};
+static const struct battle_game knuckles_battle_games[] = {
+    {46, {0, PLAYER_KNUCKLES, PLAYER_ROUGE, 1}}, /* Dry Lagoon 2P */
+    {49, {0, PLAYER_KNUCKLES, PLAYER_ROUGE, 1}}, /* Pool Quest */
+    {50, {0, PLAYER_KNUCKLES, PLAYER_ROUGE, 1}}, /* Planet Quest */
+    {59, {0, PLAYER_KNUCKLES, PLAYER_ROUGE, 1}}, /* Death Chamber 2P */
+};
+/* Battle shares the screen for the mechs (battle_2p_map.md, 1.2) */
+static const struct battle_game tails_battle_games[] = {
+    {47, {0, PLAYER_TAILS_MECH, PLAYER_EGGMAN_MECH, 0}}, /* Pyramid Race */
+    {48, {0, PLAYER_TAILS_MECH, PLAYER_EGGMAN_MECH, 0}}, /* Hidden Base 2P */
+    {51, {0, PLAYER_TAILS_MECH, PLAYER_EGGMAN_MECH, 0}}, /* Deck Race */
+    {55, {0, PLAYER_TAILS_MECH, PLAYER_EGGMAN_MECH, 0}}, /* Lost Colony 2P */
+    {56, {0, PLAYER_TAILS_MECH, PLAYER_EGGMAN_MECH, 0}}, /* Eternal Engine 2P */
+    {58, {0, PLAYER_TAILS_MECH, PLAYER_EGGMAN_MECH, 0}}, /* Iron Gate 2P */
+};
+#define GAMES(list) (int)(sizeof(list) / sizeof(list[0]))
+
+/* play one of a pair's Battle games in place of its Dreamcast games, a
+ * share alike with each; TRUE where one starts */
+static Bool play_battle_random(const struct battle_game *list, int count, Bool swapped)
+{
+    int game = game_state.steps % (PAIR_GAMES + count);
+    struct versus_game battle;
+
+    if (game < PAIR_GAMES) {
+        return FALSE;
+    }
+    battle = list[game - PAIR_GAMES].game;
+    battle.stage = battle_stage_choose(list[game - PAIR_GAMES].battle);
+    if (battle.stage < 0) {
+        return FALSE;
+    }
+    stage_set_current(battle.stage);
+    stage_set_character(swapped ? 1 : 0, battle.character_0);
+    stage_set_character(swapped ? 0 : 1, battle.character_1);
+    versus_select_set_costumes();
+    game_state.split_screen = battle.split_screen;
+    game_state.two_players = TWO_PLAYERS_3_POINTS;
+    game_state.demo = 0;
+    game_state.next_mode = GAME_MODE_STAGE;
+    return TRUE;
+}
+#endif
+
+#ifdef NONMATCHING
+/* hide the lists and the teams, and show Battle's list of stages */
+static void open_battle_stages(struct versus_select_work *work)
+{
+    work->list.shown = FALSE;
+    work->list.bright = 0;
+    work->stages.shown = FALSE;
+    work->title.shown = FALSE;
+    work->sides_shown = FALSE;
+    work->sides_help_shown = FALSE;
+    work->stages_help_shown = FALSE;
+    battle_versus_show(TRUE);
+    battle_type_shown = -1;
+    menu_control.step = STEP_BATTLE_STAGES;
+}
+
+/* the characters each type of Battle's list plays, the hero's first */
+const Sint8 battle_type_pairs[3][2] = {
+    {PLAYER_SONIC, PLAYER_SHADOW},
+    {PLAYER_KNUCKLES, PLAYER_ROUGE},
+    {PLAYER_TAILS_MECH, PLAYER_EGGMAN_MECH},
+};
+
+/* play Battle's list's chosen stage: its type's two characters, by the
+ * teams (the hero's team first), Battle's own stages as variants of
+ * theirs, split screen but for the mechs (battle_2p_map.md, 1.2) */
+static void play_battle_stage(void)
+{
+    int stage, type, base;
+    Bool swapped = versus_select_work.swapped;
+
+    battle_versus_chosen(&stage, &type);
+    base = battle_stage_choose(stage);
+    stage_set_current(base >= 0 ? base : stage);
+    stage_set_character(swapped ? 1 : 0, battle_type_pairs[type][0]);
+    stage_set_character(swapped ? 0 : 1, battle_type_pairs[type][1]);
+    versus_select_set_costumes();
+    game_state.split_screen = type != BATTLE_VERSUS_SHOOT;
+    /* Battle's NUMBER OF BATTLES: one, or the best of three */
+    game_state.two_players =
+        battle_versus_battles() == 3 ? TWO_PLAYERS_3_POINTS : TWO_PLAYERS_1_POINT;
+    game_state.demo = 0;
+    game_state.next_mode = GAME_MODE_STAGE;
+}
+#endif
+
 static void versus_select_play_random(int pair, Bool swapped)
 {
     int game;
 
+#ifdef NONMATCHING
+    /* the pair's Battle games beside its Dreamcast ones (battle_stage.h) */
+    if ((pair == SONIC_PAIR &&
+         play_battle_random(sonic_battle_games, GAMES(sonic_battle_games), swapped)) ||
+        (pair == KNUCKLES_PAIR &&
+         play_battle_random(knuckles_battle_games, GAMES(knuckles_battle_games), swapped)) ||
+        (pair == TAILS_PAIR &&
+         play_battle_random(tails_battle_games, GAMES(tails_battle_games), swapped))) {
+        return;
+    }
+#endif
     switch (pair) {
     case SONIC_PAIR:
         game = game_state.steps % PAIR_GAMES;
@@ -565,6 +758,12 @@ static void versus_select_set_costumes(void)
                 game_state.costume[0] = COSTUME_PSO;
                 game_state.alt_character[0] = FALSE;
                 break;
+#ifdef NONMATCHING
+            case VERSUS_SELECT_LOOK_BATTLE:
+                game_state.costume[0] = COSTUME_BATTLE;
+                game_state.alt_character[0] = FALSE;
+                break;
+#endif
             default:
                 game_state.costume[0] = COSTUME_NONE;
                 game_state.alt_character[0] = FALSE;
@@ -579,6 +778,12 @@ static void versus_select_set_costumes(void)
                 game_state.costume[1] = COSTUME_PSO;
                 game_state.alt_character[1] = FALSE;
                 break;
+#ifdef NONMATCHING
+            case VERSUS_SELECT_LOOK_BATTLE:
+                game_state.costume[1] = COSTUME_BATTLE;
+                game_state.alt_character[1] = FALSE;
+                break;
+#endif
             default:
                 game_state.costume[1] = COSTUME_NONE;
                 game_state.alt_character[1] = FALSE;
@@ -594,6 +799,12 @@ static void versus_select_set_costumes(void)
                 game_state.costume[0] = COSTUME_PSO;
                 game_state.alt_character[0] = FALSE;
                 break;
+#ifdef NONMATCHING
+            case VERSUS_SELECT_LOOK_BATTLE:
+                game_state.costume[0] = COSTUME_BATTLE;
+                game_state.alt_character[0] = FALSE;
+                break;
+#endif
             default:
                 game_state.costume[0] = COSTUME_NONE;
                 game_state.alt_character[0] = FALSE;
@@ -608,6 +819,12 @@ static void versus_select_set_costumes(void)
                 game_state.costume[1] = COSTUME_PSO;
                 game_state.alt_character[1] = FALSE;
                 break;
+#ifdef NONMATCHING
+            case VERSUS_SELECT_LOOK_BATTLE:
+                game_state.costume[1] = COSTUME_BATTLE;
+                game_state.alt_character[1] = FALSE;
+                break;
+#endif
             default:
                 game_state.costume[1] = COSTUME_NONE;
                 game_state.alt_character[1] = FALSE;
@@ -638,6 +855,11 @@ static void versus_select_find_looks(const Sint8 *pair)
             if (game_flags[FLAG_RANKED(GROUP_SONIC)]) {
                 versus_select_work.looks_open[team] |=
                     VERSUS_SELECT_LOOK_OPEN_COSTUME;
+#ifdef NONMATCHING
+                if (loader_file_size("BT_SONIC1MDL.PRS") > 0) {
+                    versus_select_work.looks_open[team] |= VERSUS_SELECT_LOOK_OPEN_BATTLE;
+                }
+#endif
             }
             if (save_data.awards[SAVE_AWARD_SONIC_TOP]) {
                 versus_select_work.looks_open[team] |=
@@ -648,6 +870,11 @@ static void versus_select_find_looks(const Sint8 *pair)
             if (game_flags[FLAG_RANKED(GROUP_SHADOW)]) {
                 versus_select_work.looks_open[team] |=
                     VERSUS_SELECT_LOOK_OPEN_COSTUME;
+#ifdef NONMATCHING
+                if (loader_file_size("BT_SHADOW1MDL.PRS") > 0) {
+                    versus_select_work.looks_open[team] |= VERSUS_SELECT_LOOK_OPEN_BATTLE;
+                }
+#endif
             }
             if (save_data.awards[SAVE_AWARD_SHADOW_TOP]) {
                 versus_select_work.looks_open[team] |=
@@ -670,6 +897,11 @@ static void versus_select_find_looks(const Sint8 *pair)
             if (game_flags[FLAG_RANKED(GROUP_EGGMAN)]) {
                 versus_select_work.looks_open[team] |=
                     VERSUS_SELECT_LOOK_OPEN_COSTUME;
+#ifdef NONMATCHING
+                if (loader_file_size("BT_EWALK2MDL.PRS") > 0) {
+                    versus_select_work.looks_open[team] |= VERSUS_SELECT_LOOK_OPEN_BATTLE;
+                }
+#endif
             }
             if (save_data.awards[SAVE_AWARD_EGGMAN_TOP]) {
                 versus_select_work.looks_open[team] |=
@@ -739,9 +971,23 @@ static void versus_select_next_look(int team)
         }
         break;
     case VERSUS_SELECT_LOOK_COSTUME:
+#ifdef NONMATCHING
+        /* Battle's costume after the Dreamcast's */
+        if (versus_select_work.looks_open[team] & VERSUS_SELECT_LOOK_OPEN_BATTLE) {
+            versus_select_work.looks[team] = VERSUS_SELECT_LOOK_BATTLE;
+            sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
+            break;
+        }
+#endif
         versus_select_work.looks[team] = VERSUS_SELECT_LOOK_NORMAL;
         sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
         break;
+#ifdef NONMATCHING
+    case VERSUS_SELECT_LOOK_BATTLE:
+        versus_select_work.looks[team] = VERSUS_SELECT_LOOK_NORMAL;
+        sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
+        break;
+#endif
     default:
         versus_select_work.looks[team] = VERSUS_SELECT_LOOK_NORMAL;
         break;

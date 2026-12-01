@@ -37,5 +37,10 @@ Bool versus_select_step(void);
  * menu_resume_target names. any value but MENU_RESUME_VERSUS_GAMES and
  * MENU_RESUME_VERSUS_STAGES starts nothing */
 void versus_select_resume(void);
+#ifdef NONMATCHING
+/* the characters each type of Battle's list of stages plays
+ * (engine/dc/ultimate/battle_versus.h), the hero's first */
+extern const Sint8 battle_type_pairs[3][2];
+#endif
 
 #endif

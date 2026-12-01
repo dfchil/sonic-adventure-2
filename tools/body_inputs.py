@@ -1,5 +1,6 @@
 """Write make's initializer inputs for all selected translation units in one scan."""
 import argparse
+import os
 from pathlib import Path
 
 from body_data import declares_automatic, include_root, source_inputs
@@ -38,9 +39,45 @@ def write_rules(output, sources):
         save(output, data)
 
 
+def scanned(output, sources):
+    """whether output still holds the scan of sources: its stamp, written
+    after the last scan, is newer than the sources, the placements, these
+    tools and every header the scan listed (it names generated includes but
+    reads none). A new include changes a file the scan read, so it scans
+    again"""
+    stamp = output.with_name(output.name + '.scanned')
+    try:
+        since = stamp.stat().st_mtime_ns
+        listed = output.read_text().splitlines()
+    except OSError:
+        return False
+    inputs = [*sources, *Path('config').glob('*/splits.txt'), Path(__file__),
+              Path(__file__).with_name('body_data.py'), Path(__file__).with_name('config.py'),
+              *(Path(word) for line in listed if line.startswith('body_headers.')
+                for word in line.split(' := ', 1)[1].split())]
+    # the sources the scan covered must be these
+    covered = {line.split(' := ')[0][len('body_image.'):]
+               for line in output.read_text().splitlines() if line.startswith('body_image.')}
+    if covered != {str(source) for source in sources}:
+        return False
+    try:
+        return all(path.stat().st_mtime_ns <= since for path in inputs)
+    except OSError:
+        return False
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(prog='body_inputs', description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('sources', type=Path, nargs='+')
     args = parser.parse_args()
-    write_rules(args.output, args.sources)
+    if not scanned(args.output, args.sources):
+        stamp = args.output.with_name(args.output.name + '.scanned')
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        # the stamp's time is the scan's start: a file edited during the
+        # scan is newer, and scans again
+        with open(stamp, 'w'):
+            pass
+        start = stamp.stat().st_mtime_ns
+        write_rules(args.output, args.sources)
+        os.utime(stamp, ns=(start, start))

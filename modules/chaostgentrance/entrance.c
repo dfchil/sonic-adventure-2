@@ -10,6 +10,11 @@
 #include "chao/residents.h"
 #include "chaostgentrance/entrance.h"
 #include "chaostgentrance/land.h"
+#ifdef NONMATCHING
+#include "chao/garden.h"
+#include "engine/dc/ultimate/karate.h"
+#include "engine/dc/ultimate/stadium.h"
+#endif
 #include "collision/world.h"
 #include "draw/light.h"
 #include "player/player.h"
@@ -123,6 +128,17 @@ static void entrance_stop(struct task *task)
 
 void chaostgentrance_step(struct task *task)
 {
+#ifdef NONMATCHING
+    /* from the Neutral Garden's cave, Battle's Stadium first (ULTIMATE.md, step 7) */
+    if (chao_current_area() == CHAO_AREA_ENTRANCE && karate_wanted() &&
+        karate_open(task, (Uint32)CHAO_LAND_BUFFER(entrance_land_buffer))) {
+        return;
+    }
+    if (chao_current_area() == CHAO_AREA_ENTRANCE && stadium_wanted() &&
+        stadium_open(task, (Uint32)CHAO_LAND_BUFFER(entrance_land_buffer))) {
+        return;
+    }
+#endif
     music_stop();
     world_land_start(&entrance_land);
     texture_load_pvm("AL_ENT_COMMON_TEX", &entrance_common_texlist);

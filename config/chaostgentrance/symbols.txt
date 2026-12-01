@@ -1,3 +1,4 @@
+0x0c5007ea chao_current_area
 0x0c5007f0 chao_previous_area
 0x0c5007f6 chao_change_area
 0x0c500e40 chao_set_behavior
@@ -43,6 +44,7 @@
 0x0c52aefe chao_walk_to_point_behavior
 0x0c52b14e chao_turn_in_place_behavior
 0x0c53f282 chao_create
+0x0c541720 sparkle_create
 0x0c5fb984 challenge_races
 0x0c5fba74 dark_land_races
 0x0c5fbac4 hero_land_races

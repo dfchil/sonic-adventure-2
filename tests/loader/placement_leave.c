@@ -56,3 +56,14 @@ int main(void)
     assert(!point_near_either(origin, 12.0F, 12.0F, 11.0F, 400.0F, NULL));
     return 0;
 }
+
+/* no Battle 2P stage plays here (engine/dc/ultimate/battle_stage.h) */
+int battle_stage_current(void)
+{
+    return 0;
+}
+
+int battle_stage_file_number(int stage)
+{
+    return stage;
+}

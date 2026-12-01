@@ -3,6 +3,9 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/chao_growth.h"
+#endif
 #include "chao/bounce.h"
 #include "chao/carry.h"
 #include "chao/egg.h"
@@ -24,6 +27,9 @@
 #include "system/angle.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/goods.h"
+#endif
 
 /* a fruit's ang.x: its kind, a garden_fruit. its ang.z: the bites left */
 #define FRUIT_KIND(work) ((work)->ang.x)
@@ -70,11 +76,18 @@ static void feed_chao(struct task *chao, int kind)
             &CHAO_WORK(chao)->profile.parameters;
         if (parameters->type == CHAO_CHILD) {
             chao_add_evolution(chao, chao_tuning.child_fruit_evolution);
+#ifdef NONMATCHING
+            /* Battle's levels give the stamina instead (chao_growth.h) */
+            if (!chao_growth_active())
+#endif
             chao_add_skill(chao, CHAO_STAMINA, chao_tuning.child_fruit_stamina);
             chao_add_life(chao, chao_tuning.fruit_life);
             chao_add_lifespan(chao, chao_tuning.fruit_lifespan);
         } else {
             chao_add_evolution(chao, chao_tuning.adult_fruit_evolution);
+#ifdef NONMATCHING
+            if (!chao_growth_active())
+#endif
             chao_add_skill(chao, CHAO_STAMINA, chao_tuning.adult_fruit_stamina);
             chao_add_life(chao, chao_tuning.fruit_life);
         }
@@ -230,6 +243,10 @@ static void fruit_carried(struct task *fruit)
                 struct task *chao = entry->task;
                 int kind = FRUIT_KIND(work);
                 feed_chao(chao, kind);
+#ifdef NONMATCHING
+                /* Battle's levels: a quarter of the fruit's row a bite */
+                chao_growth_fruit(chao, kind, FRUIT_BITES(work) == 1);
+#endif
             }
             work->timer = 0;
             FRUIT_BITES(work)--;
@@ -248,6 +265,11 @@ static void fruit_carried(struct task *fruit)
                     struct task *chao = entry->task;
                     switch (FRUIT_KIND(work)) {
                     case GARDEN_FRUIT_CHAO:
+#ifdef NONMATCHING
+                        if (chao_growth_active()) {
+                            break;
+                        }
+#endif
                         chao_add_skill(chao, CHAO_SWIM, CHAO_FRUIT_SKILL);
                         chao_add_skill(chao, CHAO_FLY, CHAO_FRUIT_SKILL);
                         chao_add_skill(chao, CHAO_RUN, CHAO_FRUIT_SKILL);
@@ -270,6 +292,11 @@ static void fruit_carried(struct task *fruit)
                         chao_emotion_add(chao, CHAO_SLEEPY_HEAD, -TEMPER_STEP);
                         break;
                     case GARDEN_FRUIT_SMART:
+#ifdef NONMATCHING
+                        if (chao_growth_active()) {
+                            break;
+                        }
+#endif
                         chao_add_skill(chao, CHAO_INTELLIGENCE, SMART_SKILL);
                         break;
                     case GARDEN_FRUIT_CALM:
@@ -325,6 +352,22 @@ static void fruit_step(struct task *fruit)
     collision_register(fruit);
 }
 
+#ifdef NONMATCHING
+/* Battle's fruit kind's model (goods.h), or NULL */
+static NJS_CNK_OBJECT *battle_fruit(int kind)
+{
+    switch (kind) {
+    case GARDEN_FRUIT_STRONG: return goods_object(GOODS_FRUIT_STRONG);
+    case GARDEN_FRUIT_TASTY: return goods_object(GOODS_FRUIT_TASTY);
+    case GARDEN_FRUIT_MUSHROOM:
+    case GARDEN_FRUIT_MUSHROOM_2: return goods_object(GOODS_FRUIT_MUSHROOM);
+    case GARDEN_FRUIT_MINT_CANDY: return goods_object(GOODS_FRUIT_MINT_CANDY);
+    case GARDEN_FRUIT_GRAPES: return goods_object(GOODS_FRUIT_GRAPES);
+    default: return NULL;
+    }
+}
+#endif
+
 static void fruit_draw(struct task *fruit)
 {
     struct task_work *work = fruit->work;
@@ -334,6 +377,16 @@ static void fruit_draw(struct task *fruit)
         if (FRUIT_KIND(work) == GARDEN_FRUIT_SQUARE) {
             scale *= 0.8F;
         }
+#ifdef NONMATCHING
+        if (FRUIT_KIND(work) >= GARDEN_FRUIT_TYPES) {
+            /* Battle's own fruits, which it draws at 0.8 */
+            if (battle_fruit(FRUIT_KIND(work)) == NULL) {
+                return;
+            }
+            scale *= 0.8F;
+            goods_set_texture();
+        } else
+#endif
         switch (FRUIT_KIND(work)) {
         case GARDEN_FRUIT_NEUTRAL:
             njSetTexture(&neutral_garden_texlist);
@@ -365,6 +418,11 @@ static void fruit_draw(struct task *fruit)
             if (FRUIT_KIND(work) == 1) {
                 njRotateX(NULL, HALF_TURN);
             }
+#ifdef NONMATCHING
+            if (FRUIT_KIND(work) >= GARDEN_FRUIT_TYPES) {
+                njCnkEasyDrawObject(battle_fruit(FRUIT_KIND(work)));
+            } else
+#endif
             njCnkEasyDrawObject(garden_fruit_models[FRUIT_KIND(work)]);
             draw_control_clear(DRAW_CONTROL_SHADOW);
             njPopMatrixEx();

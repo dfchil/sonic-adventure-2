@@ -23,6 +23,9 @@
 #include "chao/tuning.h"
 #include "chao/work.h"
 #include "chao/world.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 #include "draw/lines.h"
 #include "object/animal.h"
 #include "sound/adx.h"
@@ -430,6 +433,13 @@ int chao_evolve_behavior(struct task *chao)
 static Bool can_reincarnate(struct task *chao)
 {
     struct chao_parameters *parameters = &CHAO_WORK(chao)->profile.parameters;
+#ifdef NONMATCHING
+    /* the ULTIMATE page's CHAO LIFE: ALWAYS REBORN reincarnates every death.
+     * under NEVER DIE only a Chao already dying gets here, and it is reborn */
+    if (ultimate_toggle_value(TOGGLE_CHAO_DEATH) != CHAO_DEATH_NORMAL) {
+        return TRUE;
+    }
+#endif
     if (parameters->affection > chao_tuning.rebirth_affection) {
         if (chao_emotion_get(chao, CHAO_STRESS) <
             chao_tuning.rebirth_stress_limit) {

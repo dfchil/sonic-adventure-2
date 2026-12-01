@@ -312,7 +312,8 @@ class Host(unittest.TestCase):
 GOALS = {'all', 'check', 'relink', 'shift', 'offsets', 'test', 'lint', 'format', 'review', 'stub-includes',
          'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'accept'}
 VARIABLES = {'V', 'CC', 'WIBO', 'R08', 'R11', 'R13', 'R26', 'R32', 'SH_ELF', 'SH4ZAM', 'SOURCE', 'GDI', 'DISC_FILES',
-             'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT'}
+             'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT', 'PORT_DEV', 'ONLINE_HOST',
+             'BATTLE'}
 
 
 def written(root):

@@ -21,6 +21,22 @@ extern int port_chosen[TOGGLES];
  * game sees none of them. frame_wait_step calls it after its serve of the
  * pads, and frame_begin for frame_wait's */
 void port_pad(void);
+
+#ifdef PORT_DEV
+/* make dc's test hook under PORT_DEV=1 (PORTS.md#test-hooks): while active
+ * is nonzero, port_pad gives the first pad these buttons, under the server's
+ * active logic, its first stick's axes and its triggers. a debugger writes
+ * it; the shipping build has none */
+struct port_inject {
+    Uint32 active;
+    Uint32 on;
+    Sint16 x1, y1;
+    Uint16 l, r;
+};
+extern volatile struct port_inject port_inject;
+/* the same for the second pad (port B), for 2P menus */
+extern volatile struct port_inject port_inject_b;
+#endif
 /* the save keeps 16:9 and 60 fps in SAVE_WIDE and SAVE_FAST of
  * save_data.status, whose other bits the game sets and these two it never
  * reads. port_store writes the two toggles there as a save is stored.
@@ -95,8 +111,16 @@ void port_blank(void);
 #define PAL_BLANKS 50
 int port_blank_rate(void);
 
-/* the readout's pages, which the chord steps through in this order */
-enum readout_page { READOUT_OFF, READOUT_FPS, READOUT_TIMES, READOUTS };
+/* the readout's pages, which the chord steps through in this order. MEMORY
+ * shows the heap's free bytes and its biggest free block, now and at their
+ * lowest since the page opened */
+enum readout_page {
+    READOUT_OFF,
+    READOUT_FPS,
+    READOUT_TIMES,
+    READOUT_MEMORY,
+    READOUTS
+};
 /* step the readout to its next page. it returns TRUE where a page then
  * shows */
 int readout_step(void);

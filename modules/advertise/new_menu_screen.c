@@ -21,6 +21,9 @@
 #include "advertise/tutorial.h"
 #include "advertise/versus_select.h"
 #include "advertise/world_ranking_menu.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/lboard.h"
+#endif
 #include "main.h"
 #include "player/player.h"
 #include "save/save.h"
@@ -32,6 +35,9 @@
 #include "system/pad.h"
 #include "system/sequence.h"
 #include "system/text.h"
+#ifdef NONMATCHING
+#include "engine/dc/online/lobby.h"
+#endif
 
 struct new_menu_work new_menu_work;
 
@@ -81,7 +87,12 @@ enum {
     STEP_EXTRAS,
     STEP_EXTRAS_CHOSEN,
     STEP_OPTIONS, /* start the options once the buttons have swung out */
-    STEP_INTERNET /* leave the game once the buttons have swung out */
+    STEP_INTERNET, /* leave the game once the buttons have swung out */
+#ifdef NONMATCHING
+    STEP_ONLINE_SWING, /* open the lobby once the buttons have swung out */
+    STEP_ONLINE,       /* the lobby runs */
+    STEP_LEADERBOARD   /* the leaderboards' screen runs (lboard.h) */
+#endif
 };
 
 static NJS_POINT3 help_pos = {0.0F, 400.0F, -12.0F};
@@ -135,7 +146,14 @@ void new_menu_screen_start(void)
     } else {
         menu_works.work_05->versus.refused[NEW_MENU_VERSUS_CHAO_RACE] = TRUE;
     }
+#ifdef NONMATCHING
+    /* WORLD RANKING opens the PC/360 leaderboards where the disc holds their
+     * art; the menu sends the save's bests (the PC's upload at the menu) */
+    menu_works.work_05->extras.refused[NEW_MENU_EXTRAS_RANKING] = !lboard_available();
+    lboard_menu_entered();
+#else
     menu_works.work_05->extras.refused[NEW_MENU_EXTRAS_RANKING] = TRUE;
+#endif
 }
 
 void new_menu_screen_hide(void)
@@ -224,7 +242,34 @@ Bool new_menu_screen_step(void)
         case NEW_MENU_TOP_INTERNET:
             message_sprite_draw(HELP_INTERNET, &help_pos, 1.0F);
             break;
+#ifdef NONMATCHING
+        case NEW_MENU_TOP_ONLINE:
+            message_sprite_draw_text("\tPlay together online.", &help_pos,
+                                     1.0F);
+            break;
+#endif
         }
+#ifdef NONMATCHING
+        /* the cursor walks the buttons as they stand on the screen, where
+         * ONLINE sits above HOME PAGE (new_menu.c's top_layout) */
+        if (pad_press_repeat[0] & (PDD_DGT_KU | PDD_DGT_KD)) {
+            static const Sint8 top_rows[NEW_MENU_TOP_BUTTONS] = {
+                NEW_MENU_TOP_SINGLE, NEW_MENU_TOP_VERSUS,
+                NEW_MENU_TOP_EXTRAS, NEW_MENU_TOP_OPTIONS,
+                NEW_MENU_TOP_ONLINE, NEW_MENU_TOP_INTERNET};
+            Int row = 0;
+
+            while (row < NEW_MENU_TOP_BUTTONS - 1 &&
+                   top_rows[row] != menu_works.work_05->top.cursor) {
+                row++;
+            }
+            if (pad_press_repeat[0] & PDD_DGT_KU ? row > 0
+                                                 : row < NEW_MENU_TOP_BUTTONS - 1) {
+                row += pad_press_repeat[0] & PDD_DGT_KU ? -1 : 1;
+                menu_works.work_05->top.cursor = top_rows[row];
+                sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
+            }
+#else
         if (pad_press_repeat[0] & PDD_DGT_KU) {
             menu_works.work_05->top.cursor--;
             if (menu_works.work_05->top.cursor < 0) {
@@ -239,6 +284,7 @@ Bool new_menu_screen_step(void)
             } else {
                 sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
             }
+#endif
             /* @hack type: the pad's masks cast to int, where their own
              * Uint32 would do */
         } else if ((int)pad_press_repeat[0] & (int)pad_choose_buttons) {
@@ -305,6 +351,15 @@ Bool new_menu_screen_step(void)
                     sound_play(MENU_SOUND_REFUSED, NULL, 0, 0);
                 }
                 break;
+#ifdef NONMATCHING
+            case NEW_MENU_TOP_ONLINE:
+                sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
+                menu_works.work_05->top.shown = FALSE;
+                menu_works.work_05->top.lit = FALSE;
+                menu_works.work_17->shown = FALSE;
+                menu_control.step = STEP_ONLINE_SWING;
+                break;
+#endif
             }
         } else if (pad_press_repeat[0] & pad_cancel_buttons) {
             sound_play(MENU_SOUND_BACK, NULL, 0, 0);
@@ -606,8 +661,15 @@ Bool new_menu_screen_step(void)
         }
         switch (menu_works.work_05->extras.cursor) {
         case NEW_MENU_EXTRAS_RANKING:
+#ifdef NONMATCHING
+            /* the leaderboards, in place of the Dreamcast's world ranking
+             * (kept, unused) */
+            lboard_enter(FALSE);
+            menu_control.step = STEP_LEADERBOARD;
+#else
             world_ranking_menu_start();
             menu_control.mode = MENU_MODE_WORLD_RANKING;
+#endif
             break;
         case NEW_MENU_EXTRAS_TUTORIAL:
             tutorial_start();
@@ -642,6 +704,54 @@ Bool new_menu_screen_step(void)
         game_state.next_mode = GAME_MODE_TO_MENU;
         menus_leave_game = TRUE;
         return TRUE;
+#ifdef NONMATCHING
+    case STEP_ONLINE_SWING:
+        if (menu_works.work_05->swinging) {
+            break;
+        }
+        lobby_begin();
+        menu_control.step = STEP_ONLINE;
+        break;
+    case STEP_LEADERBOARD:
+        if (!lboard_frame()) {
+            new_menu_screen_start();
+            new_menu_screen_reopen(NEW_MENU_REOPEN_EXTRAS);
+        }
+        break;
+    case STEP_ONLINE:
+        switch (lobby_step()) {
+        case LOBBY_BACK:
+            menu_control.step = STEP_TOP_SWING;
+            menu_works.work_05->top.shown = TRUE;
+            break;
+        case LOBBY_PLAY:
+            /* the stage ends back in the lobby */
+            menu_snapshot_save();
+            menu_resume_target = MENU_RESUME_ONLINE;
+            return TRUE;
+        case LOBBY_STORY:
+            /* the story, and the stage select below, end back in the room
+             * (online_room_game) */
+            menu_snapshot_save();
+            menu_works.work_05->shown = FALSE;
+            menu_works.work_05->unk_04 = FALSE;
+            title_screen_hide();
+            story_select_start();
+            menu_control.mode = MENU_MODE_STORY_SELECT;
+            break;
+        case LOBBY_STAGES:
+            menu_snapshot_save();
+            menu_works.work_05->shown = FALSE;
+            menu_works.work_05->unk_04 = FALSE;
+            title_screen_hide();
+            stage_map_menu_start();
+            menu_control.mode = MENU_MODE_STAGE_MAP;
+            break;
+        default:
+            break;
+        }
+        break;
+#endif
     }
     return FALSE;
 }
@@ -698,6 +808,19 @@ static Bool new_menu_screen_has_choice(struct new_menu_group *group,
     }
     return FALSE;
 }
+
+#ifdef NONMATCHING
+void new_menu_screen_resume_online(void)
+{
+    menu_snapshot_restore();
+    new_menu_screen_start();
+    menu_control.mode = MENU_MODE_NEW_MENU;
+    menu_works.work_05->shown = TRUE;
+    menu_works.work_05->unk_04 = TRUE;
+    lobby_begin();
+    menu_control.step = STEP_ONLINE;
+}
+#endif
 
 void new_menu_screen_resume(void)
 {

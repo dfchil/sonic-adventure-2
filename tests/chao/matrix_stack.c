@@ -457,3 +457,48 @@ int main(void)
     special_models();
     return 0;
 }
+
+/* Battle's stats balloon (engine/dc/ultimate/chao_balloon.h), which these
+ * tests of the Chao's own steps have no part in */
+struct task;
+void chao_balloon_watch(struct task *chao)
+{
+    (void)chao;
+}
+
+void chao_balloon_forget(struct task *chao)
+{
+    (void)chao;
+}
+
+/* Battle's hats (engine/dc/ultimate/hats.h): none here */
+Bool hats_draw_worn(int kind)
+{
+    (void)kind;
+    return FALSE;
+}
+
+/* Battle's jewel maps (engine/dc/ultimate/goods.h): none here */
+NJS_TEXLIST *goods_jewel_texlist(void)
+{
+    return NULL;
+}
+
+/* a bought egg's look on its shell hat (engine/dc/ultimate/goods.h): none
+ * here */
+void goods_egg_look_begin(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model,
+                          NJS_TEXLIST *texlist)
+{
+    (void)egg_kind, (void)object, (void)model;
+    njSetTexture(texlist);
+}
+
+void goods_egg_look_end(void)
+{
+}
+
+int goods_chao_look_kind(int color, int texture)
+{
+    (void)color, (void)texture;
+    return 0;
+}

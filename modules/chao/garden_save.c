@@ -8,12 +8,16 @@
 #ifdef NONMATCHING
 /* GARDEN_SEED_TYPES, by which this side's check of a garden bounds a tree's
  * kind */
+#include "engine/dc/ultimate/goods.h"
 #include "chao/orchard_art.h"
 #endif
 #include "chao/tree.h"
 #include "chao/world_card.h"
 #include "chao/garden.h"
 #include "chao/garden_save.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/chao_growth.h"
+#endif
 #include "chao/identity.h"
 #include "chao/race.h"
 #include "chao/race_record.h"
@@ -170,7 +174,11 @@ Bool garden_file_stage(struct garden_card_request *request, const void *payload,
     struct garden_tree_save *tree;
     int garden, slot, lesson;
 
-    if (size != sizeof(garden_file_image.garden) + sizeof(garden_saved_chao) ||
+    /* a Dreamcast file ends after the Chao; the port's own carries the
+     * Battle block after them (engine/dc/ultimate/battle_save.h) */
+    if ((size != sizeof(garden_file_image.garden) + sizeof(garden_saved_chao) &&
+         size != sizeof(garden_file_image.garden) + sizeof(garden_file_image.chao) +
+                     sizeof(garden_file_image.battle)) ||
         request->size < 0 || size > (Uint32)request->size) {
         return FALSE;
     }
@@ -200,7 +208,9 @@ Bool garden_file_stage(struct garden_card_request *request, const void *payload,
                 tree->stage == TREE_STAGE_PERMANENT) {
                 continue;
             }
-            if (tree->kind > GARDEN_SEED_TYPES ||
+            /* or Battle's five trees after it (goods.h) */
+            if ((tree->kind > GARDEN_SEED_TYPES &&
+                 !GOODS_SEED_IS_BATTLE(tree->kind - 1)) ||
                 tree->stage > TREE_STAGE_MATURE) {
                 return FALSE;
             }
@@ -253,6 +263,13 @@ int garden_file_unpack(void)
               sizeof(garden_saved_world));
     njMemCopy(garden_saved_chao, garden_file_image.chao,
               sizeof(garden_saved_chao));
+#ifdef NONMATCHING
+    /* a Dreamcast file's read left the block zero, which starts it empty */
+    garden_battle_unpack(garden_file_image.battle,
+                         sizeof(garden_file_image.battle));
+    /* Battle's Chao levels, where the disc holds their tables */
+    chao_growth_load();
+#endif
     return result; /* NOLINT(clang-diagnostic-uninitialized) */
 }
 
@@ -280,8 +297,16 @@ void garden_file_write(void)
               sizeof(garden_saved_world));
     njMemCopy(garden_file_image.chao, garden_saved_chao, chao_size);
     garden_card_request.data = &garden_file_image;
+#ifdef NONMATCHING
+    memcpy(garden_file_image.battle, &garden_battle_world,
+           sizeof(garden_file_image.battle));
+    garden_card_request.size = sizeof(garden_file_image.garden) +
+                               sizeof(garden_file_image.chao) +
+                               sizeof(garden_file_image.battle);
+#else
     garden_card_request.size =
         sizeof(garden_file_image.garden) + sizeof(garden_saved_chao);
+#endif
     result = garden_card_write(&garden_card_request);
 }
 
@@ -401,6 +426,9 @@ void garden_file_init(void)
     garden_seed_trees();
     garden_seed_races();
     garden_seed_eggs();
+#ifdef NONMATCHING
+    garden_battle_init();
+#endif
 }
 
 struct garden_save *garden_save_record(void)

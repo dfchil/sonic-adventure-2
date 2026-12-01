@@ -131,12 +131,24 @@ void garden_pack_chao(struct task *chao, struct chao_save *save)
     struct chao_gene *gene;
 
     if (chao != NULL && save != NULL) {
+#ifdef NONMATCHING
+        /* the port keeps Battle's Karate record and growth in the record's
+         * tail, past the profile and the gene: they outlive the packing,
+         * which clears the rest (ULTIMATE.md, step 3) */
+        Uint8 tail[sizeof(save->record.saved.karate) +
+                   sizeof(save->record.saved.unk_3c0)];
+
+        memcpy(tail, save->record.saved.karate, sizeof(tail));
+#endif
         work = (struct chao_work *)chao->work;
         memset(save, 0, sizeof(*save));
         profile = &save->record.live;
         gene = &save->record.saved.gene;
         *profile = work->profile;
         *gene = work->gene;
+#ifdef NONMATCHING
+        memcpy(save->record.saved.karate, tail, sizeof(tail));
+#endif
     }
 }
 
@@ -191,6 +203,14 @@ struct chao_save *garden_unused_chao(void)
     for (slot = 0; slot < slots; slot++) {
         parameters = &garden_saved_chao[slot].record.saved.parameters;
         if (parameters->type == CHAO_NONE) {
+#ifdef NONMATCHING
+            /* a new Chao starts with no Karate record and no egg kind: the
+             * port's tail (residents.h) keeps a gone Chao's otherwise */
+            memset(garden_saved_chao[slot].record.saved.karate, 0,
+                   sizeof(garden_saved_chao[slot].record.saved.karate));
+            memset(garden_saved_chao[slot].record.saved.unk_3c0, 0,
+                   sizeof(garden_saved_chao[slot].record.saved.unk_3c0));
+#endif
             return &garden_saved_chao[slot];
         }
     }

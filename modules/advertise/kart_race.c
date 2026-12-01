@@ -21,6 +21,9 @@
 #include "system/game_state.h"
 #include "system/pad.h"
 #include "system/sequence.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/kart_alt.h"
+#endif
 
 /* hide the panel. nothing calls kart_race_hide, and no header declares it.
  * it is external only because SHC leaves out a static function that nothing
@@ -81,6 +84,35 @@ static Bool kart_race_pad_lost;
 static Sint32 kart_race_resume_wait;
 /* Per-player confirmation of the selected driver. */
 static Bool kart_race_ready[PLAYERS];
+#ifdef NONMATCHING
+/* Battle's hidden karts (kart_alt.h): each player's, and the driver it was
+ * chosen on, so that a move to another driver clears it */
+static Bool kart_race_hidden[PLAYERS];
+static Sint32 kart_race_hidden_driver[PLAYERS];
+
+Bool kart_race_hidden_pick(int player)
+{
+    return player >= 0 && player < PLAYERS && kart_race_hidden[player];
+}
+
+/* Y switches the player's pick to its hidden kart and back, where it is
+ * open (Battle's D-pad Up: the owner's choice, as the versus select's look
+ * key) */
+static void kart_race_hidden_step(int player)
+{
+    Sint32 driver = menu_works.work_13->picks[player].driver;
+
+    if (kart_race_hidden[player] && kart_race_hidden_driver[player] != driver) {
+        kart_race_hidden[player] = FALSE;
+    }
+    if (!kart_race_ready[player] && (pad_press_repeat[player] & PDD_DGT_TY) &&
+        kart_alt_open(driver)) {
+        kart_race_hidden[player] = !kart_race_hidden[player];
+        kart_race_hidden_driver[player] = driver;
+        sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
+    }
+}
+#endif
 
 /* by driver, the character stage_set_character takes */
 static Sint32 driver_characters[KART_RACE_DRIVERS] = {
@@ -128,6 +160,10 @@ Bool kart_race_step(void)
          * entry_count read and set through the name kart_race_work
          * throughout kart_race_step, where menu_works.work_13 would do */
         kart_race_work.download_backdrop = FALSE;
+#ifdef NONMATCHING
+        kart_race_hidden[FIRST_PLAYER] = FALSE;
+        kart_race_hidden[SECOND_PLAYER] = FALSE;
+#endif
         break;
     case STEP_DRIVERS_IN:
         if (menu_works.work_13->fading) {
@@ -156,6 +192,12 @@ Bool kart_race_step(void)
         }
         break;
     case STEP_DRIVERS:
+#ifdef NONMATCHING
+        kart_race_hidden_step(FIRST_PLAYER);
+        if (menu_works.work_13->two_players) {
+            kart_race_hidden_step(SECOND_PLAYER);
+        }
+#endif
         if (!kart_race_ready[FIRST_PLAYER]) {
             if (pad_press_repeat[FIRST_PLAYER] & KART_CANCEL_BUTTONS) {
                 menu_works.work_13->shown = FALSE;
@@ -431,6 +473,13 @@ Bool kart_race_step(void)
         game_state.mission = MISSION_FIRST;
         game_state.next_mode = GAME_MODE_STAGE;
         game_state.kart_course = menu_works.work_13->course;
+#ifdef NONMATCHING
+        KART_ALT_BITS = (Uint8)((kart_race_hidden[FIRST_PLAYER] ? 1 : 0) |
+                                (menu_works.work_13->two_players &&
+                                         kart_race_hidden[SECOND_PLAYER]
+                                     ? 2
+                                     : 0));
+#endif
         if (menu_works.work_13->course == KART_RACE_DOWNLOADED) {
             download_chosen = kart_race_downloads[menu_works.work_13->entry];
             save_download_set_drive(download_chosen.drive);

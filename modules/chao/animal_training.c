@@ -3,6 +3,9 @@
 #include <sg_xpt.h>
 #include <stdlib.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/chao_growth.h"
+#endif
 #include "chao/animal_training.h"
 #include "chao/behavior.h"
 #include "chao/carry.h"
@@ -345,6 +348,11 @@ static int absorb_training_item(struct task *chao)
                     }
                     break;
                 }
+#ifdef NONMATCHING
+                /* Battle's levels instead, where the disc holds Battle's
+                 * tables (engine/dc/ultimate/chao_growth.h) */
+                if (!chao_growth_active()) {
+#endif
                 chao_add_skill(chao, CHAO_SWIM, reward->swim);
                 chao_add_skill(chao, CHAO_FLY, reward->fly);
                 chao_add_skill(chao, CHAO_RUN, reward->run);
@@ -387,6 +395,11 @@ static int absorb_training_item(struct task *chao)
                 default:
                     break;
                 }
+#ifdef NONMATCHING
+                } else {
+                    chao_growth_animal(chao, kind);
+                }
+#endif
             }
             garden_separate_partners(chao);
         }

@@ -21,6 +21,9 @@
 #include "stage/stage.h"
 #include "system/game_state.h"
 #include "system/texture.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/kart_alt.h"
+#endif
 
 /* the voices each story race plays as its course loads */
 #define TAILS_START_VOICE 0x700
@@ -46,6 +49,67 @@ static Sint32 character_models[] = {CART_MODEL_SONIC,    CART_MODEL_SHADOW,
                                     CART_MODEL_TAILS,    CART_MODEL_EGGMAN,
                                     CART_MODEL_KNUCKLES, CART_MODEL_ROUGE,
                                     CART_MODEL_TAILS,    CART_MODEL_EGGMAN};
+
+#ifdef NONMATCHING
+/* Battle's hidden karts (kart_alt.h): the slots a player's hidden kart
+ * took this race, and what they held */
+static struct cart_model kept_models[CART_PLAYERS];
+static struct cart_tuning kept_tunings[CART_PLAYERS];
+static Sint32 kept_slots[CART_PLAYERS] = {-1, -1};
+
+static void hidden_karts_start(void)
+{
+    Sint32 slot;
+    int player;
+    int players = game_state.two_players ? 2 : 1;
+
+    switch (cart_setup.course_mode) {
+    case CART_BEGINNER:
+    case CART_STANDARD:
+    case CART_EXPERT:
+        break;
+    case CART_DOWNLOAD:
+        if (game_state.kart_character_karts == 1) {
+            break;
+        }
+        return;
+    default:
+        return;
+    }
+    if (KART_ALT_BITS == 0 || !kart_alt_load(FALSE)) {
+        return;
+    }
+    for (player = 0; player < players; player++) {
+        if (!(KART_ALT_BITS & (1 << player))) {
+            continue;
+        }
+        slot = character_models[stage_character(player)];
+        kept_slots[player] = slot;
+        kept_models[player] = cart_setup.models[slot];
+        kept_tunings[player] = cart_tunings[slot];
+        cart_setup.models[slot].object = kart_alt_object(slot - CART_MODEL_SONIC);
+        cart_setup.models[slot].second = cart_setup.models[slot].object;
+        cart_setup.models[slot].textures = kart_alt_textures();
+        cart_tunings[slot] = *kart_alt_tuning(slot - CART_MODEL_SONIC);
+        kart_alt_set_slot(slot, TRUE);
+    }
+}
+
+/* the race's slots back as the Dreamcast's, the hidden karts released */
+static void hidden_karts_end(void)
+{
+    int player;
+
+    for (player = 0; player < CART_PLAYERS; player++) {
+        if (kept_slots[player] >= 0) {
+            cart_setup.models[kept_slots[player]] = kept_models[player];
+            cart_tunings[kept_slots[player]] = kept_tunings[player];
+            kept_slots[player] = -1;
+        }
+    }
+    kart_alt_release();
+}
+#endif
 
 void cart_load_course(void)
 {
@@ -78,6 +142,9 @@ void cart_load_course(void)
     }
 #endif
     cart_load_model_textures();
+#ifdef NONMATCHING
+    hidden_karts_start();
+#endif
     cart_build_course(cart_setup.pieces, cart_setup.piece_count);
     cart_set_pad_delay(0);
     njLoadTexturePvmFile("bgCart.pvm", &cart_floor_textures);
@@ -116,6 +183,9 @@ void cart_unload_course(int mode)
         cart_release_chase_textures();
     }
     camera_stop();
+#ifdef NONMATCHING
+    hidden_karts_end();
+#endif
     cart_release_models();
     cart_release_model_textures();
     njReleaseTexture(&cart_floor_textures);

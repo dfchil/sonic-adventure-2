@@ -3,6 +3,9 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/theme_bg.h"
+#endif
 #include "advertise/menu_draw.h"
 #include "advertise/menu_util.h"
 #include "draw/lines.h"
@@ -159,6 +162,15 @@ static void menu_backdrop_draw_at(Int first, NJS_TEXLIST *texlist,
     NJS_SPRITE sprite;
     Int i;
 
+#ifdef NONMATCHING
+    /* Battle's picture of the theme, where the backdrop takes the theme's
+     * tint (engine/dc/ultimate/theme_bg.h) */
+    if ((flags & MENU_BACKDROP_TINT) && theme_bg_texlist() != NULL) {
+        texlist = theme_bg_texlist();
+        first = 0;
+        flags &= ~MENU_BACKDROP_TINT;
+    }
+#endif
     for (i = 0; i < TILES; i++) {
         if (i < BIG_TILES) {
             cell.sx = BIG_SIZE;
@@ -236,6 +248,13 @@ static void menu_backdrop_textures_draw(Int first, NJS_TEXLIST *texlist,
     Int i;
     Int j;
 
+#ifdef NONMATCHING
+    if ((flags & MENU_BACKDROP_TINT) && theme_bg_texlist() != NULL) {
+        texlist = theme_bg_texlist();
+        first = 0;
+        flags &= ~MENU_BACKDROP_TINT;
+    }
+#endif
     for (i = 0; i < TILES; i++) {
         for (j = 0; j < TILE_VERTICES; j++) {
             tile_quads[i][j].z = -1.0F / pos->z;

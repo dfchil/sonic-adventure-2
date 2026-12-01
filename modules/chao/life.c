@@ -15,6 +15,9 @@
 #include "player/player.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 
 #define CHILD_SKILL_TOP 150
 #define CHILD_SKILL_GAIN 4
@@ -79,6 +82,9 @@ void chao_age(struct task *chao)
     int illness;
     int i;
     int lifespan;
+#ifdef NONMATCHING
+    int fall;
+#endif
 
     if (!(work->flags & CHAO_AGES)) {
         return;
@@ -118,12 +124,31 @@ void chao_age(struct task *chao)
             lifespan = profile->parameters.lifespan;
             profile->parameters.adult_age++;
             if (profile->parameters.type < CHAO_CHAOS) {
+#ifdef NONMATCHING
+                /* the ULTIMATE page's CHAO LIFESPAN slows the fall to 1/2
+                 * or 1/4, never below 1; CHAO LIFE's NEVER DIE stops it */
+                fall = (profile->parameters.adult_age + 100) / 15;
+                if (fall > 0) {
+                    fall >>= ultimate_toggle_value(TOGGLE_CHAO_LIFESPAN);
+                    if (fall < 1) {
+                        fall = 1;
+                    }
+                }
+                if (ultimate_toggle_value(TOGGLE_CHAO_DEATH) ==
+                    CHAO_DEATH_NEVER) {
+                    fall = 0;
+                }
+                if ((lifespan -= fall) < 0) {
+                    lifespan = 0;
+                }
+#else
                 /* @hack spelling: the subtraction inside the test, where a
                  * statement of its own would do */
                 if ((lifespan -= (profile->parameters.adult_age + 100) / 15) <
                     0) {
                     lifespan = 0;
                 }
+#endif
                 profile->parameters.lifespan = lifespan;
             }
             if (profile->parameters.life > profile->parameters.lifespan) {
@@ -260,6 +285,12 @@ void chao_add_skill(struct task *chao, Uint16 skill, int points)
      * holds */
     if (skill >= 0 && skill < CHAO_SKILLS) {
         value = previous = parameters->stats[skill];
+#ifdef NONMATCHING
+        /* the ULTIMATE page's CHAO GROWTH: gains x1, x2 or x4 */
+        if (points > 0) {
+            points <<= ultimate_toggle_value(TOGGLE_CHAO_GROWTH);
+        }
+#endif
         if (parameters->best_stats[skill] > previous) {
             points += points;
         }
@@ -300,6 +331,12 @@ void chao_add_evolution(struct task *chao, Float delta)
     struct chao_parameters *parameters = &work->profile.parameters;
     struct chao_shape_work *shape = &work->shape;
 
+#ifdef NONMATCHING
+    /* the ULTIMATE page's CHAO GROWTH: a child matures x1, x2 or x4 as fast */
+    if (delta > 0.0F && parameters->type == CHAO_CHILD) {
+        delta *= (Float)(1 << ultimate_toggle_value(TOGGLE_CHAO_GROWTH));
+    }
+#endif
     parameters->evolution += delta;
     if (parameters->evolution > chao_tuning.evolution_limit) {
         parameters->evolution = chao_tuning.evolution_limit;

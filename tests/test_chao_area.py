@@ -17,7 +17,7 @@ class ResidentChaoTest(unittest.TestCase):
             self.skipTest('need SH-4 GCC and SH4ZAM headers')
         cc = [gcc, '-ml', '-m4-single-only', '-std=gnu17', '-ffreestanding', '-fno-builtin',
               '-ffunction-sections', '-fdata-sections', '-Os', '-DDREAMCAST', '-DNONMATCHING']
-        for include in ('sdk/include', 'src', 'modules'):
+        for include in ('sdk/include', 'src', 'modules', '.'):
             cc.extend(['-I', ROOT / include])
         cc.extend(['-isystem', SH4ZAM / 'include'])
         with tempfile.TemporaryDirectory() as temp:

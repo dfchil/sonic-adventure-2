@@ -21,6 +21,12 @@ SH_ELF ?= tools/sh-elf
 ## SH4ZAM=dir: take SH4ZAM's files from this copy where their hashes match
 ## GDI=path: use this original disc descriptor and its tracks
 ## DISC_FILES=dir: build a disc from a complete Japanese file extraction
+## PORT_DEV=1: build the port's test hooks into make dc's objects
+## ONLINE_HOST=name: the game server make dc's online play connects to
+## BATTLE=path: the SA2 Battle disc make dc-disc takes Battle's assets from
+## X360=path: the owner's SA2 Xbox 360 package (its .rar, its STFS file, or a
+##   directory holding gd/SOC's leaderboards.pak and menuButton0-4.pak), which
+##   make dc-disc takes the leaderboard's art from (tools/x360/assets.py)
 # tools/link.py runs R32's asmsh, lnk and cnvs under wibo
 export WIBO R32
 # The releases the build runs: each route's, and the linker's
@@ -76,7 +82,7 @@ endif
 # assignments of it, so any other could change what make builds with no
 # stamp of the change. A misspelt setting would change nothing, and make
 # would not say so
-SETTINGS := CC WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES V HUNG GRACE SOURCE FETCH_TIMEOUT
+SETTINGS := CC WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES PORT_DEV ONLINE_HOST BATTLE X360 V HUNG GRACE SOURCE FETCH_TIMEOUT
 UNLISTED := $(filter-out $(SETTINGS),$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
 ifneq ($(UNLISTED),)
 $(error $(UNLISTED): make takes no such setting; make help lists those it takes)

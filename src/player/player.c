@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles_simple.h"
+#endif
 /* the players: their tables, their records, and the steps every character
  * shares */
 #include <mathf.h>
@@ -44,10 +47,24 @@
  * zam_vec3_turn_zxy, in place of Ninja's matrices. for a finite vector they
  * give the shipped bits, as turn.h says */
 #include "engine/dc/turn.h"
+/* a remote player's miss resets it, as in a two-player game */
+#include "engine/dc/online/online.h"
 #endif
 
 /* the steps of each player's past that past_pos and past_ang keep */
 #define PAST_STEPS 256
+
+#ifdef NONMATCHING
+/* TRUE where a looping motion's frame can't wrap by span: a span under a
+ * frame, which the loops would subtract forever, or a frame no finite step
+ * could reach, which subtracting span no longer moves. a player online can
+ * meet either: a remote whose motion its stage never loaded, or whose
+ * speed a jump to its reported place made huge (PORTS.md#online) */
+#define ANIM_FRAME_LIMIT 65536.0F
+#define ANIM_FRAME_STUCK(frame, span)                                          \
+    (!((span) >= 1.0F) ||                                                      \
+     !((frame) < ANIM_FRAME_LIMIT && (frame) > -ANIM_FRAME_LIMIT))
+#endif
 
 /* below this, a pointer in a model or motion file is still an offset from
  * the file's start */
@@ -600,6 +617,11 @@ void player_register(int slot, struct task *task)
         }
         break;
     }
+#ifdef NONMATCHING
+    /* TOGGLE_ALL_UPGRADES: 1P starts with every upgrade. a stand still shows
+     * and gives as before, as it reads the game flags */
+    record->upgrades |= ultimate_upgrades_given(record->character);
+#endif
 }
 
 void player_unregister(int slot)
@@ -8324,6 +8346,12 @@ void player_anim_step(struct player_anim *anim)
     case PLAYER_ANIM_LOOP:
         motion = motion_table[anim->actions[index].motion].motion;
         anim->frame += anim->actions[index].rate;
+#ifdef NONMATCHING
+        if (ANIM_FRAME_STUCK(anim->frame, (Float)motion->nbFrame - 1.0F)) {
+            anim->frame = 0.0F;
+            break;
+        }
+#endif
         while (anim->frame >= (Float)motion->nbFrame - 1.0F) {
             anim->frame -= (Float)motion->nbFrame - 1.0F;
         }
@@ -8334,6 +8362,12 @@ void player_anim_step(struct player_anim *anim)
     case PLAYER_ANIM_LOOP_SPEED:
         motion = motion_table[anim->actions[index].motion].motion;
         anim->frame += anim->speed->x * anim->actions[index].rate;
+#ifdef NONMATCHING
+        if (ANIM_FRAME_STUCK(anim->frame, (Float)motion->nbFrame)) {
+            anim->frame = 0.0F;
+            break;
+        }
+#endif
         while (anim->frame >= (Float)motion->nbFrame) {
             anim->frame -= (Float)motion->nbFrame;
         }
@@ -8344,6 +8378,12 @@ void player_anim_step(struct player_anim *anim)
     case PLAYER_ANIM_LOOP_PACE:
         motion = motion_table[anim->actions[index].motion].motion;
         anim->frame += *anim->pace * anim->actions[index].rate;
+#ifdef NONMATCHING
+        if (ANIM_FRAME_STUCK(anim->frame, (Float)motion->nbFrame)) {
+            anim->frame = 0.0F;
+            break;
+        }
+#endif
         while (anim->frame >= (Float)motion->nbFrame) {
             anim->frame -= (Float)motion->nbFrame;
         }
@@ -9152,6 +9192,15 @@ static void miss_step(struct task *task)
             }
         }
         player_records[slot]->flags |= PLAYER_MISSED;
+#ifdef NONMATCHING
+        /* online, a remote player's miss is its own console's: here it
+         * starts again where the remote next says it is (PORTS.md#online) */
+        if (ONLINE_REMOTE(slot)) {
+            player_records[slot]->flags &= ~PLAYER_MISSED;
+            player_reset(slot);
+            return;
+        }
+#endif
         if (!game_state.two_players) {
             if (player_work[slot]->id == WORK_ID_RIVAL) {
                 stage_clear(player_find_rival(slot));
@@ -9727,6 +9776,15 @@ static void sink_miss_step(struct task *task)
     }
     if (sink->steps++ > MISS_STEPS) {
         player_records[slot]->flags |= PLAYER_MISSED;
+#ifdef NONMATCHING
+        /* a remote player's sinking miss resets it (PORTS.md#online) */
+        if (ONLINE_REMOTE(slot)) {
+            player_records[slot]->flags &= ~PLAYER_MISSED;
+            player_reset(slot);
+            task_kill(task);
+            return;
+        }
+#endif
         if (!game_state.two_players) {
             if (player_work[slot]->id == WORK_ID_RIVAL) {
                 stage_clear(player_find_rival(slot));

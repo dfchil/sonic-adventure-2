@@ -1,5 +1,8 @@
 /* text sprites, their fonts, the message window and timed texts. a timed text
  * is a task that shows a sprite for a time */
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 #include <machine.h>
 #include <ninja.h>
 #include <sg_xpt.h>
@@ -22,6 +25,18 @@
 #include "system/task.h"
 #include "system/text.h"
 #include "system/util.h"
+
+#ifdef NONMATCHING
+/* TOGGLE_TEXT_SPEED FAST: a timed page lasts half its time. a press-to-turn
+ * page (time < 0) waits for its press as before */
+#define TEXT_SPEED_HALVE(task)                                                \
+    do {                                                                      \
+        if (WINDOW(task)->time >= 0 &&                                        \
+            ultimate_toggle_value(TOGGLE_TEXT_SPEED) == 1) {                  \
+            WINDOW(task)->count = (WINDOW(task)->count + 1) / 2;              \
+        }                                                                     \
+    } while (0)
+#endif
 
 /* a glyph is GLYPH_SIZE rows of GLYPH_ROW_BYTES bytes, a bit for each
  * pixel. a row's leftmost pixel is bit 0 of its first byte */
@@ -1385,6 +1400,9 @@ static struct task *message_window_create_unowned(int kind, const char *text,
             if (WINDOW(task)->time < 0) {
                 WINDOW(task)->count = PRESS_COUNT;
             }
+#ifdef NONMATCHING
+            TEXT_SPEED_HALVE(task);
+#endif
             WINDOW(task)->kind = kind;
             WINDOW(task)->sprite.color.color = window_color;
             WINDOW(task)->sprite.band_color.color = window_band_color;
@@ -1505,6 +1523,9 @@ message_window_create_at_voice(int kind, const char *text, int time,
             if (WINDOW(task)->time < 0) {
                 WINDOW(task)->count = PRESS_COUNT;
             }
+#ifdef NONMATCHING
+            TEXT_SPEED_HALVE(task);
+#endif
             WINDOW(task)->kind = kind;
             WINDOW(task)->sprite.color.color = window_color;
             WINDOW(task)->sprite.band_color.color = window_band_color;
@@ -1649,6 +1670,9 @@ static void message_window_step(struct task *task)
             if (WINDOW(task)->time < 0) {
                 WINDOW(task)->count = PRESS_COUNT;
             }
+#ifdef NONMATCHING
+            TEXT_SPEED_HALVE(task);
+#endif
             if (voice >= 0) {
                 if (WINDOW(task)->voice != -1) {
                     voice_stop(WINDOW(task)->voice);

@@ -9,6 +9,13 @@ struct game_state game_state;
 struct save_data save_data;
 Uint8 game_flags[GAME_FLAGS];
 
+/* no disc here: Battle's costume files are absent (versus_select_find_looks) */
+Sint32 loader_file_size(const char *name)
+{
+    (void)name;
+    return -1;
+}
+
 int main(void)
 {
     struct versus_select_work *work = &versus_select_work;

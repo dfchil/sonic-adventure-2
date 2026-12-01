@@ -4,6 +4,10 @@
 #include <sg_xpt.h>
 #include <shinobi.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/battle_stage.h"
+#include "engine/dc/ultimate/kart_alt.h"
+#endif
 #include "advertise/alpha_title.h"
 #include "advertise/boss_attack.h"
 #include "advertise/boss_attack_panel.h"
@@ -158,6 +162,12 @@ void menus_init(void)
     Uint8 *byte;
     int left;
 
+#ifdef NONMATCHING
+    /* the stage last played as a Battle variant is done with */
+    battle_stage_choose(0);
+    /* and no hidden kart rides into a later menu's race (kart_alt.h) */
+    KART_ALT_BITS = 0;
+#endif
     if (flag_get(MENU_FLAG_SAVE_KEPT)) {
         save_restore();
         flag_clear(MENU_FLAG_SAVE_KEPT);

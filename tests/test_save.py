@@ -74,6 +74,7 @@ class SaveRecords(unittest.TestCase):
                     exe = scratch / name
                     compile_host(exe, '-std=c89', '-O2', '-Dinline=__inline__', '-I.', '-Isrc', '-Imodules',
                                  '-I', scratch / 'src', 'src/save/save.c', 'tests/save/records.c', hud,
+                                 *(['engine/dc/ultimate/ring_bank.c', 'engine/dc/ultimate/emblems.c'] if nonmatching else []),
                                  nonmatching=nonmatching)
                     subprocess.run([exe], check=True)
 

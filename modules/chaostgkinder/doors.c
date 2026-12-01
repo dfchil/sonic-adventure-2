@@ -1,4 +1,7 @@
 #include <ninja.h>
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/kinder_ultimate.h"
+#endif
 #include "chaostgkinder/door_art.h"
 
 #include "chaostgkinder/objects.h"
@@ -32,6 +35,25 @@ static void draw_door(struct task *task)
 {
     struct task_work *work = task->work;
 
+#ifdef NONMATCHING
+    NJS_CNK_OBJECT *object;
+    NJS_MOTION *motion;
+
+    /* Battle's Kindergarten draws Battle's door for the room ang.z names */
+    if (kinder_ultimate_door(work->ang.z, &object, &motion)) {
+        njSetTexture(kinder_ultimate_object_texlist());
+        njPushMatrixEx();
+        njTranslateV(NULL, &work->pos);
+        njRotateY(NULL, work->ang.y);
+        njCnkEasyDrawMotion(object, motion, work->scl.x);
+        njPopMatrixEx();
+        return;
+    }
+    if (work->ang.z < 0 || work->ang.z >= DOOR_MODELS ||
+        actions[work->ang.z].object == NULL) {
+        return;
+    }
+#endif
     njSetTexture(&kinder_object_texlist);
     njPushMatrixEx();
     njTranslateV(NULL, &work->pos);

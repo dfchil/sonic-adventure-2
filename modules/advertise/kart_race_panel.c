@@ -5,6 +5,10 @@
 #include <sg_xpt.h>
 
 #include "advertise/kart_race_cells.h"
+#ifdef NONMATCHING
+#include "advertise/kart_race.h"
+#include "engine/dc/ultimate/kart_alt.h"
+#endif
 #include "advertise/kart_race_panel.h"
 #include "advertise/menu_draw.h"
 #include "advertise/menu_util.h"
@@ -147,6 +151,10 @@
 #define EMBLEM_PRIORITY 10.0F
 /* the picked driver's icon draws at PICKED_SCALE, in PICKED_CELL's ring */
 #define PICKED_SCALE 1.1F
+#ifdef NONMATCHING
+/* the hidden kart's arrow stands this far above the picked icon */
+#define HIDDEN_ARROW_RISE 32.0F
+#endif
 /* the bars' first row, from the stats' frame, and the step to the next */
 #define BARS_X 40.0F
 #define BARS_RISE 40.0F
@@ -343,6 +351,27 @@ static void kart_race_sprite_draw(Int cell, Float scale, NJS_POINT3 *pos,
     sprite.ang = 0;
     njDrawSprite2D(&sprite, cell, pos->z, attr);
 }
+
+#ifdef NONMATCHING
+/* Battle's hidden karts (kart_alt.h): a HIDE portrait, by its cell in
+ * kart_alt_portrait_cells; the HIDE portrait of each menu driver; and the
+ * player whose pick a view shows */
+static void kart_race_hidden_draw(Int cell, Float scale, NJS_POINT3 *pos, Int attr)
+{
+    NJS_SPRITE sprite;
+
+    sprite.tlist = kart_alt_portraits();
+    sprite.tanim = kart_alt_portrait_cells;
+    sprite.sx = scale;
+    sprite.sy = scale;
+    sprite.p.x = pos->x;
+    sprite.p.y = pos->y;
+    sprite.ang = 0;
+    njDrawSprite2D(&sprite, cell, pos->z, attr);
+}
+static const Sint8 hidden_driver_cells[KART_RACE_DRIVERS] = {0, 1, 4, 2, 3, 5};
+#define VIEW_PLAYER(view) ((view) == VIEW_RIGHT ? 1 : 0)
+#endif
 
 static void kart_race_bar_draw(Int cell, Float length, NJS_POINT3 *pos,
                                Int attr)
@@ -644,6 +673,15 @@ static void kart_race_courses_draw(void)
             menu_sprite_row_draw(&frame);
             pos.x += FRAME_TO_ICON;
             pos.z += 1.0F;
+#ifdef NONMATCHING
+            /* a time set with a hidden kart shows its HIDE portrait */
+            if (kart_alt_record_bit(kart_race_work.course, i) && kart_alt_portraits() != NULL) {
+                kart_race_hidden_draw(
+                    kart_alt_character_cell(
+                        save_data.kart_records[kart_race_work.course].best[i].character),
+                    1.0F, &pos, MENU_SPRITE_ATTR);
+            } else
+#endif
             kart_race_sprite_draw(
                 character_cells[save_data.kart_records[kart_race_work.course]
                                     .best[i]
@@ -728,7 +766,18 @@ static void kart_race_preview_draw(Int view, Int driver)
     simple_light_set_direction(0.0F, 0.0F, 1.0F);
     njCnkSetSimpleLightIntensity(1.0F, LIGHT_AMBIENT);
     njCnkSetSimpleLightColor(1.0F, 1.0F, 1.0F);
+#ifdef NONMATCHING
+    /* the pick's hidden kart, on its own textures */
+    if (kart_race_hidden_pick(VIEW_PLAYER(view)) &&
+        kart_alt_object(kart_alt_driver_kart(driver)) != NULL) {
+        njSetTexture(kart_alt_textures());
+        njCnkSimpleDrawObject(kart_alt_object(kart_alt_driver_kart(driver)));
+    } else {
+        njCnkSimpleDrawObject(previews[driver].kart);
+    }
+#else
     njCnkSimpleDrawObject(previews[driver].kart);
+#endif
     njSetTexture(&texlist);
     njCnkSimpleDrawObject(&floor_object);
     kart_race_view_set(VIEW_WHOLE);
@@ -757,11 +806,32 @@ static void kart_race_drivers_draw(Int view, Int driver)
     pos = layouts[view].icons;
     for (i = 0; i < KART_RACE_DRIVERS; i++) {
         if (i == driver) {
+#ifdef NONMATCHING
+            /* the pick's HIDE portrait where it takes the hidden kart */
+            if (kart_race_hidden_pick(VIEW_PLAYER(view)) && kart_alt_portraits() != NULL) {
+                kart_race_hidden_draw(hidden_driver_cells[i], PICKED_SCALE, &pos,
+                                      MENU_SPRITE_ATTR);
+            } else {
+                kart_race_sprite_draw(previews[i].icon, PICKED_SCALE, &pos,
+                                      MENU_SPRITE_ATTR);
+            }
+#else
             kart_race_sprite_draw(previews[i].icon, PICKED_SCALE, &pos,
                                   MENU_SPRITE_ATTR);
+#endif
             pos.z += 1.0F;
             kart_race_sprite_draw(PICKED_CELL, PICKED_SCALE, &pos,
                                   MENU_SPRITE_ATTR);
+#ifdef NONMATCHING
+            /* Battle's cue that the driver's hidden kart is open */
+            if (kart_alt_open(i)) {
+                pos.y -= HIDDEN_ARROW_RISE;
+                pos.z += 1.0F;
+                kart_race_sprite_draw(ARROW_CELL, PICKED_SCALE, &pos, MENU_SPRITE_ATTR);
+                pos.z -= 1.0F;
+                pos.y += HIDDEN_ARROW_RISE;
+            }
+#endif
             pos.z -= 1.0F;
         } else {
             kart_race_sprite_draw(previews[i].icon, 1.0F, &pos,
@@ -863,6 +933,19 @@ static void kart_race_panel_step(struct task *task)
         menu_works.work_13->picks[1].stat_2 = SECOND_DRIVER_STATS[2];
         menu_works.work_13->picks[1].stat_3 = SECOND_DRIVER_STATS[3];
 #undef SECOND_DRIVER_STATS
+#ifdef NONMATCHING
+        /* a hidden kart's own stats */
+        for (i = 0; i < SIDES; i++) {
+            if (kart_race_hidden_pick(i) && kart_race_work.picks[i].driver >= 0) {
+                const Sint32 *stats = kart_alt_driver_stats(kart_race_work.picks[i].driver);
+
+                menu_works.work_13->picks[i].stat_0 = stats[0];
+                menu_works.work_13->picks[i].stat_1 = stats[1];
+                menu_works.work_13->picks[i].stat_2 = stats[2];
+                menu_works.work_13->picks[i].stat_3 = stats[3];
+            }
+        }
+#endif
         if (menu_approach(&kart_race_fades.drivers, 1.0F, FADE_STEP)) {
             kart_race_work.drivers.moving = TRUE;
         }
@@ -1054,6 +1137,11 @@ void kart_race_panel_load(void)
         texture_load_pvm(KART_PANEL_ARCHIVE, &texlist);
         texture_load_pvm(KART_BACKDROP_ARCHIVE, &backdrop_texlist);
         njLoadTexturePvmFile(KART_MODEL_ARCHIVE, &kart_texlist);
+#ifdef NONMATCHING
+        /* Battle's hidden karts and their portraits, where the disc has
+         * them: kart_alt_open stays FALSE where it hasn't */
+        kart_alt_load(TRUE);
+#endif
         kart_race_work.loaded = TRUE;
     }
 }
@@ -1064,6 +1152,9 @@ void kart_race_panel_release(void)
         njReleaseTexture(&texlist);
         njReleaseTexture(&backdrop_texlist);
         njReleaseTexture(&kart_texlist);
+#ifdef NONMATCHING
+        kart_alt_release();
+#endif
         kart_race_work.loaded = FALSE;
     }
 }

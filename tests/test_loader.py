@@ -183,7 +183,7 @@ class StageSets(unittest.TestCase):
     def run_fixture(self, source, *extra_args):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / 'sets'
-            compile_host(program, '-std=gnu17', '-O2', '-Isrc', '-Imodules', Path('tests/loader') / source,
+            compile_host(program, '-std=gnu17', '-O2', '-I.', '-Isrc', '-Imodules', Path('tests/loader') / source,
                          *extra_args)
             subprocess.run([program], check=True)
 

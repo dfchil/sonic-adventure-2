@@ -228,3 +228,13 @@ class CartTraffic(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HiddenKarts(unittest.TestCase):
+    """Battle's hidden karts (engine/dc/ultimate/kart_alt.c): the records' bits, the race voices, the tables."""
+
+    def test_records_voices_and_tables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'kart-alt'
+            compile_host(program, '-std=gnu99', '-O1', '-I.', '-Isrc', '-Imodules', 'tests/cart/kart_alt.c')
+            subprocess.run([program], check=True)

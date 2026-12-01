@@ -6,6 +6,9 @@
 #include <shinobi.h>
 
 #include "camera/camera.h"
+#ifdef NONMATCHING
+#include "engine/dc/online/online.h"
+#endif
 #include "draw/text_sprite.h"
 #include "hud/action_window.h"
 #include "player/action.h"
@@ -307,6 +310,12 @@ void action_window_start(int player)
     if (player != 0 && STAGE_VERSUS(stage_current_id())) {
         return;
     }
+#ifdef NONMATCHING
+    /* a remote player's actions show on its own console (PORTS.md#online) */
+    if (ONLINE_REMOTE(player)) {
+        return;
+    }
+#endif
     task = window_task_create(action_window_step, parent);
     task->draw = action_window_draw;
     task->destructor = action_window_destroy;

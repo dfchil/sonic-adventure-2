@@ -18,6 +18,9 @@
 #include "player/player.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/goods.h"
+#endif
 
 #define SEED_DRAW_CONTROL                                                      \
     (NJD_CONTROL_3D_SHADOW | NJD_CONTROL_3D_TRANS_MODIFIER)
@@ -201,6 +204,15 @@ static void seed_draw(struct task *seed)
         njRotateY(NULL, work->ang.y);
         njScale(NULL, SEED_SCALE, SEED_SCALE, SEED_SCALE);
         draw_control_set(SEED_DRAW_CONTROL);
+#ifdef NONMATCHING
+        /* Battle's seeds (goods.h), on its textures */
+        if (GOODS_SEED_IS_BATTLE(SEED_KIND(work))) {
+            if (goods_seed(SEED_KIND(work)) != NULL) {
+                goods_set_texture();
+                njCnkEasyDrawModel(goods_seed(SEED_KIND(work))->model);
+            }
+        } else
+#endif
         njCnkEasyDrawModel(garden_seed_models[SEED_KIND(work)]->model);
         draw_control_clear(SEED_DRAW_CONTROL);
         if (((struct garden_entry *)seed->force.p)->distance <

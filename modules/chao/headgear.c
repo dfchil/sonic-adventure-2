@@ -2,6 +2,9 @@
  * rolls, the player can hold it, and a Chao can carry it and wear it */
 #include <ninja.h>
 #include <sg_xpt.h>
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/hats.h"
+#endif
 #include "chao/body.h"
 #include "chao/carry.h"
 #include "chao/egg.h"
@@ -18,6 +21,9 @@
 #include "player/player.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/goods.h"
+#endif
 
 /* the garden's shadow under headgear is scaled SHADOW_WIDTH across and
  * SHADOW_HEIGHT up */
@@ -201,6 +207,19 @@ static void headgear_draw(struct task *item)
         if (garden_hit_kind(item, PICKUP_CONTACT, GARDEN_SHADE_HIT)) {
             draw_control_set(DRAW_CONTROL_SHADOW);
         }
+#ifdef NONMATCHING
+        /* Battle's hats, kinds 4 on (ULTIMATE.md) */
+        if (hats_draw_loose(HEADGEAR_KIND(work))) {
+            njSetTexture(&chao_body_texlist);
+        } else if (GOODS_SHELL_HAT_KIND(HEADGEAR_KIND(work)) != 0) {
+            /* a bought egg's coloured shell (goods.h) */
+            goods_egg_look_begin(GOODS_SHELL_HAT_KIND(HEADGEAR_KIND(work)), NULL,
+                                 egg_shell_top->model, &egg_texlist);
+            njTranslate(NULL, 0, 0.4F, 0);
+            njCnkSimpleDrawModel(egg_shell_top->model);
+            goods_egg_look_end();
+        } else
+#endif
         switch (HEADGEAR_KIND(work)) {
         case GARDEN_HEADGEAR_PUMPKIN:
             njCnkEasyDrawObject(&garden_pumpkin_model);

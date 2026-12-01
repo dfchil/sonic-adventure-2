@@ -4,6 +4,9 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/emblems.h"
+#endif
 #include "advertise/emblem_results.h"
 #include "advertise/menu_draw.h"
 #include "advertise/menu_util.h"
@@ -1469,11 +1472,31 @@ void emblem_results_gather(void)
                         save_data.awards[SAVE_AWARD_LAST_STORY];
                     break;
                 case LINE_CHAO:
+#ifdef NONMATCHING
+                    /* Battle's Chao emblems (ULTIMATE.md, step 9): its five
+                     * races' (the Dreamcast's 1, 4, 7, 8 and 9) and Karate's
+                     * four levels, as save_award counts them */
+                    {
+                        static const Uint8 races[] = {1, 4, 7, 8, 9};
+                        struct emblem_results_line *line =
+                            &shown_pages[page].lines[shown_pages[page].count];
+
+                        for (j = 0; j < (Int)sizeof(races); j++) {
+                            line->won[j] = save_data.chao_emblems[races[j]];
+                        }
+                        for (j = 0; j < ULTIMATE_KARATE_LEVELS; j++) {
+                            line->won[sizeof(races) + j] =
+                                (Sint8)ultimate_karate_emblem(j);
+                        }
+                        line->boxes = sizeof(races) + ULTIMATE_KARATE_LEVELS;
+                    }
+#else
                     for (j = 0; j < SAVE_CHAO_EMBLEMS; j++) {
                         shown_pages[page]
                             .lines[shown_pages[page].count]
                             .won[j] = save_data.chao_emblems[j];
                     }
+#endif
                     if (!SAVE_CHAO_ENTERED) {
                         emblem_results_view
                             .rows[0][page][shown_pages[page].count]

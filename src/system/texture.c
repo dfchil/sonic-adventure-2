@@ -16,6 +16,9 @@
 #include <string.h>
 
 #include "engine/dc/pvm.h"
+#ifdef DREAMCAST
+#include "engine/dc/ultimate/battle_stage.h"
+#endif
 #endif
 
 /* the lists set_texlists holds, the null that ends them included */
@@ -492,11 +495,18 @@ static NJS_TEXNAME *shared_texture(struct texture_pvm *pvms, const char *name)
 {
     NJS_TEXNAME *found = NULL;
     NJS_TEXNAME *entry;
+    NJS_TEXLIST *texlist;
     Uint32 i;
 
     for (; pvms->texlist != NULL; pvms++) {
-        for (i = 0; i < pvms->texlist->nbTexture; i++) {
-            entry = &pvms->texlist->textures[i];
+        texlist = pvms->texlist;
+#ifdef DREAMCAST
+        /* a Battle 2P stage's land stands in for the stage's own, and its
+         * list holds the textures the stage's objects take from the land */
+        texlist = battle_stage_texlist(texlist);
+#endif
+        for (i = 0; i < texlist->nbTexture; i++) {
+            entry = &texlist->textures[i];
             if (entry->texaddr != 0 && names_match(entry->filename, name)) {
                 found = entry;
                 break;

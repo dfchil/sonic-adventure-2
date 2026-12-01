@@ -16,6 +16,9 @@
 #include "system/angle.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/hats.h"
+#endif
 
 #define CHANNELS 3
 struct icon_rgb {
@@ -778,6 +781,14 @@ void chao_draw_icon(struct task *chao)
         njDrawTexture3DEx(quad, QUAD_VERTICES, TRUE);
         njPopMatrixEx();
     }
+#ifdef NONMATCHING
+    /* Battle's wool hats (its 12 to 14) cover the ball, the mark stays
+     * (fn_59_37798) */
+    if (work->profile.parameters.hat >= HAT_FROM_BATTLE(12) &&
+        work->profile.parameters.hat <= HAT_FROM_BATTLE(14)) {
+        return;
+    }
+#endif
     njCalcPoint(NULL, &ball->position, &position);
     LIFT_ICON();
     njPushMatrix(&_nj_unit_matrix_);

@@ -49,7 +49,7 @@ A Chao area's callbacks expire when the next area replaces it. The model and mot
 
 ## Features
 
-The timing readout, 16:9 and universal 60 fps are off at boot. [`port.c`](engine/dc/port.c) handles their controls. 16:9 and universal 60 fps are both persisted on unused bits of `save_data.status`: `0x10` and `0x20`. The treasure radar and the extra cutscene skips have no toggle.
+The timing readout, 16:9 and universal 60 fps are off at boot. [`port.c`](engine/dc/port.c) handles their controls. 16:9 and universal 60 fps are both persisted on unused bits of `save_data.status`: `0x10` and `0x20`. The extra cutscene skips have no toggle; the treasure radar has one on the ULTIMATE page ([below](#the-radar)).
 
 | Press, on the first pad | Does |
 |---|---|
@@ -92,7 +92,7 @@ A 2D draw squeezes horizontally about the center of its view to keep its shape. 
 
 ### The radar
 
-The [treasure radar](src/player/knuckles.c) follows all three pieces, as in the first game. In the retail game, the radar would only follow one item at a time. Each remaining piece has a gauge that shows its distance. In two-player hunts each player has the gauges on their own screen.
+The [treasure radar](src/player/knuckles.c) follows all three pieces, as in the first game. In the retail game, the radar would only follow one item at a time. Each remaining piece has a gauge that shows its distance. In two-player hunts each player has the gauges on their own screen. The ULTIMATE page's TREASURE RADAR sets it: ALL PIECES (the default) as above, or ORIGINAL, the retail radar that follows the current piece alone (the others dim, the beep and the near voice for it alone). ORIGINAL's two-player gauge lies at the piece's own slot place, where the retail game puts it at the place of the player's count of pieces. The choice is latched as each hunt is placed.
 
 The nearest piece sets the beep rate: every 64 steps within 500, 32 within 300 and 16 within 100. The hunter speaks once for each piece within 100. Taking a piece resets the voice cues. Hints still follow the game's original piece order. Time and hints still determine the bonus.
 
@@ -104,7 +104,7 @@ Start skips movies and most story events, even on first viewing. The hero story'
 
 ### The readout
 
-The first press shows pictures per second at the top right, the second adds the times page, and the third turns the [readout](engine/dc/readout.c) off. The rate counts pictures over at least the last half second. A split frame counts as two pictures. At one picture per blank on a 50 Hz display it reads 50; outside PAL it counts 60 blanks per second. A frame that runs at least a second late restarts the count. Shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
+The first press shows pictures per second at the top right, the second adds the times page, the third shows the memory page, and the fourth turns the [readout](engine/dc/readout.c) off. The memory page shows the heap's free kilobytes and its biggest free block, each beside its lowest value since the page opened. It samples every frame, loads included, and only while it shows. The rate counts pictures over at least the last half second. A split frame counts as two pictures. At one picture per blank on a 50 Hz display it reads 50; outside PAL it counts 60 blanks per second. A frame that runs at least a second late restarts the count. Shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
 
 The times page shows the modes, frame time, steps per frame, draw time and render time. It also counts frames that used up their blanks before `frame_wait`. The color of the frame time shows how its peak compares with the time available.
 

@@ -3,6 +3,61 @@
 
 #include "modules/advertise/kart_race_panel.c"
 
+/* no hidden kart here (engine/dc/ultimate/kart_alt.h): the disc's files
+ * aren't loaded */
+static const Sint32 no_stats[4];
+NJS_TEXANIM kart_alt_portrait_cells[KART_ALT_KARTS];
+Bool kart_race_hidden_pick(int player)
+{
+    (void)player;
+    return FALSE;
+}
+Bool kart_alt_open(int driver)
+{
+    (void)driver;
+    return FALSE;
+}
+Bool kart_alt_load(Bool portraits)
+{
+    (void)portraits;
+    return FALSE;
+}
+void kart_alt_release(void)
+{
+}
+int kart_alt_driver_kart(int driver)
+{
+    return driver;
+}
+const Sint32 *kart_alt_driver_stats(int driver)
+{
+    (void)driver;
+    return no_stats;
+}
+NJS_CNK_OBJECT *kart_alt_object(int kart)
+{
+    (void)kart;
+    return NULL;
+}
+NJS_TEXLIST *kart_alt_textures(void)
+{
+    return NULL;
+}
+NJS_TEXLIST *kart_alt_portraits(void)
+{
+    return NULL;
+}
+int kart_alt_character_cell(int character)
+{
+    return character;
+}
+Bool kart_alt_record_bit(int course, int place)
+{
+    (void)course;
+    (void)place;
+    return FALSE;
+}
+
 struct menu_works menu_works;
 struct kart_race_work kart_race_work;
 NJS_CNK_OBJECT cart_sonic_model, cart_tails_model, cart_knuckles_model;

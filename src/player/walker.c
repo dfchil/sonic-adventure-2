@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 /* the walkers, the mechs Eggman and Tails drive. in a two-player game the dark
  * Chao walker can stand in for Eggman's. the Chao walker can stand in for
  * Tails's. the prefixes ewalk_, twalk_, bwalk_ and cwalk_ name the four, as
@@ -527,13 +530,28 @@ void walker_create_eggman(int slot)
     }
 #endif
     work->collision->shapes->radius = record->consts.radius;
+#ifdef NONMATCHING
+    /* TOGGLE_COSTUME: in 1P the stage start's latch sets costume[] */
+    if ((game_state.two_players == 0 &&
+         ultimate_toggle_value(TOGGLE_COSTUME) == 0) ||
+        game_state.costume[slot] == 0) {
+#else
     if (game_state.two_players == 0 || game_state.costume[slot] == 0) {
+#endif
         walker->by_character.mech.texlist = texture_load_pvm_alloc("EWALKTEX");
         walker->by_character.mech.models = model_file_read("EWALKMDL.PRS");
     } else if (game_state.costume[slot] == COSTUME_PSO) {
         walker->by_character.mech.texlist = texture_load_pvm_alloc("EWALK1TEX");
         walker->by_character.mech.models = model_file_read("EWALK1MDL.PRS");
         record->costume = COSTUME_PSO;
+#ifdef NONMATCHING
+    } else if (game_state.costume[slot] == COSTUME_BATTLE) {
+        /* Battle's EWALK2, with the gun of Battle's own walker grafted on
+         * (tools/battle/mdlfile.py graft) */
+        walker->by_character.mech.texlist = texture_load_pvm_alloc("BT_EWALK2TEX");
+        walker->by_character.mech.models = model_file_read("BT_EWALK2MDL.PRS");
+        record->costume = COSTUME_BATTLE;
+#endif
     } else if (game_state.costume[slot] == COSTUME_H) {
         walker->by_character.mech.texlist = texture_load_pvm_alloc("HEWALKTEX");
         walker->by_character.mech.models = model_file_read("HEWALKMDL.PRS");
@@ -608,7 +626,14 @@ void walker_create_tails(int slot)
     }
 #endif
     work->collision->shapes->radius = record->consts.radius;
+#ifdef NONMATCHING
+    /* TOGGLE_COSTUME: in 1P the stage start's latch sets costume[] */
+    if ((game_state.two_players == 0 &&
+         ultimate_toggle_value(TOGGLE_COSTUME) == 0) ||
+        game_state.costume[slot] == 0) {
+#else
     if (game_state.two_players == 0 || game_state.costume[slot] == 0) {
+#endif
         walker->by_character.mech.texlist = texture_load_pvm_alloc("TWALKTEX");
         walker->by_character.mech.models = model_file_read("TWALKMDL.PRS");
     } else if (game_state.costume[slot] == COSTUME_PSO) {
@@ -2671,6 +2696,11 @@ static void ewalk_draw_shadows(struct task_work *work, struct player *record,
     njPushMatrixEx();
     if (model == EWALK_BODY) {
         njTranslateEx(&record->unk_218);
+#ifdef NONMATCHING
+        /* Battle's EWALK2 has no shadows of its own */
+        if (model_table[EWALK_COCKPIT_SHADOW].object != NULL &&
+            model_table[EWALK_FOOT_SHADOW].object != NULL) {
+#endif
         njRotateY(NULL, HALF_TURN - work->ang.y);
         njCnkModDrawObject(model_table[EWALK_COCKPIT_SHADOW].object);
         matrix_load_parent();
@@ -2681,6 +2711,9 @@ static void ewalk_draw_shadows(struct task_work *work, struct player *record,
         njTranslateEx(&record->unk_20c);
         njRotateY(NULL, HALF_TURN - work->ang.y);
         njCnkModDrawObject(model_table[EWALK_FOOT_SHADOW].object);
+#ifdef NONMATCHING
+        }
+#endif
     }
     njPopMatrixEx();
     draw_control_clear(DRAW_CONTROL_SHADOW);

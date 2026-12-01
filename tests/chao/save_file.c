@@ -58,7 +58,9 @@ int garden_card_read(struct garden_card_request *request)
 }
 int garden_card_write(struct garden_card_request *request)
 {
-    assert(request->size == 24896);
+    /* the port writes the Dreamcast file's bytes, the Chao records' whole
+     * area and the Battle block (engine/dc/ultimate/battle_save.h) */
+    assert(request->size == (Sint32)sizeof(garden_file_image));
     memcpy(&card, request->data, request->size);
     writes++;
     return 0;
@@ -75,6 +77,11 @@ void garden_seed_eggs(void)
 {
     seeded++;
 }
+/* Battle's growth tables load from the disc (engine/dc/ultimate/chao_growth.h),
+ * which this test of the file's bytes has no part in */
+void chao_growth_load(void)
+{
+}
 
 static int stage(const struct garden_save *candidate, Uint32 size)
 {
@@ -88,11 +95,20 @@ int main(void)
     int bad_slots[] = {-1, CHAO_SAVE_SLOTS - 1, CHAO_SAVE_SLOTS + 1, INT_MIN,
                        INT_MAX};
     unsigned int i;
-    size_t size = sizeof(card.garden) + sizeof(garden_saved_chao);
+    size_t dc_size = sizeof(card.garden) + sizeof(garden_saved_chao);
+    size_t size = sizeof(garden_file_image);
+    struct chao_karate *karate;
 
     assert(sizeof(garden_saved_world) == 0x338);
     assert(sizeof(garden_saved_chao[0]) == 1000);
-    assert(size == 24896);
+    assert(dc_size == 24896);
+    garden_battle_init();
+    garden_battle_world.karate_cleared[2] = 1;
+    garden_battle_world.items[1][3].category = 4;
+    garden_battle_world.items[1][3].garden = CHAO_AREA_HERO;
+    karate = garden_karate_record(&garden_saved_chao[23]);
+    karate->rank = 3;
+    karate->wins = 41;
     garden_saved_world.chao_slots = CHAO_SAVE_SLOTS;
     garden_saved_world.frames = 1357;
     garden_saved_world.classroom.count = 2;
@@ -123,8 +139,25 @@ int main(void)
     assert(garden_saved_chao[23].record.saved.parameters.garden ==
            CHAO_AREA_DARK);
     assert(garden_saved_chao[23].record.saved.parameters.medal == 26);
+    assert(garden_battle_world.karate_cleared[2] == 1);
+    assert(garden_battle_world.items[1][3].category == 4);
+    assert(garden_karate_record(&garden_saved_chao[23])->wins == 41);
+    assert(garden_karate_record(&garden_saved_chao[23])->rank == 3);
     garden_file_write();
     assert(writes == 2 && memcmp(&card, &previous, sizeof(card)) == 0);
+
+    /* a file the Dreamcast game wrote ends after its Chao: it loads, and
+     * the Battle block starts empty */
+    garden_file_read();
+    assert(stage(&world, dc_size));
+    garden_file_unpack();
+    assert(garden_battle_world.magic == BATTLE_SAVE_MAGIC);
+    assert(garden_battle_world.karate_cleared[2] == 0);
+    assert(garden_saved_chao[23].record.saved.parameters.medal == 26);
+    garden_file_read();
+    assert(stage(&world, size));
+    garden_file_unpack();
+    assert(garden_battle_world.karate_cleared[2] == 1);
 
     garden_file_read();
     assert(!garden_file_recover(GARDEN_FILE_ERROR));
@@ -139,13 +172,16 @@ int main(void)
     world.chao_slots = CHAO_SAVE_SLOTS;
     assert(!stage(&world, size - 1));
     assert(!stage(&world, size + 1));
+    assert(!stage(&world, dc_size - 1));
+    assert(!stage(&world, dc_size + 1));
     world.classroom.count = 5;
     assert(!stage(&world, size));
     world.classroom.count = 2;
     world.classroom.lesson[1] = 19;
     assert(!stage(&world, size));
     world.classroom.lesson[1] = 34;
-    world.trees[0][0].kind = 11;
+    /* 11 to 15 are Battle's trees (goods.h); past them is no tree */
+    world.trees[0][0].kind = 16;
     assert(!stage(&world, size));
     world.trees[0][0].kind = 9;
     world.trees[0][0].stage = 99;

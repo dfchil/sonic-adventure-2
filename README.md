@@ -61,7 +61,7 @@ make dc-disc    # build the port's GDI in build/dc/disc/
 
 The port was smoke-tested on a stock Dreamcast at the release commit.
 
-It adds a performance readout, a 16:9 view and universal 60 fps ([controls](ENGINE.md#features)). Most of the game already ran at 60 fps, and the option brings two-player games and some cutscenes up to it. Knuckles' and Rouge's [radar](ENGINE.md#the-radar) follows all three pieces at once, and more cutscenes can be [skipped](ENGINE.md#skips), including stage openings. It also adds a [crash screen](ENGINE.md#crash-screen) and repairs many of the shipped game's bugs ([Switches](PORTS.md#switches)).
+It adds a performance readout, a 16:9 view and universal 60 fps ([controls](ENGINE.md#features)). Most of the game already ran at 60 fps, and the option brings two-player games and some cutscenes up to it. Knuckles' and Rouge's [radar](ENGINE.md#the-radar) can follow all three pieces at once (on by default), and more cutscenes can be [skipped](ENGINE.md#skips), including stage openings. It also adds a [crash screen](ENGINE.md#crash-screen) and repairs many of the shipped game's bugs ([Switches](PORTS.md#switches)).
 
 ## Layout
 

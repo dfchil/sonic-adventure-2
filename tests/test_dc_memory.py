@@ -84,7 +84,10 @@ class Contract(Sources):
         boot = {owner.name: owner for owner in state('1st_read', LINKED, terms)[1]}
         archive = terms.owners['CHAO_MOTION_SLOT']
         self.assertTrue(archive.start < boot['CONFIG_WORK'].start < archive.end)
-        self.assertEqual(boot['CONFIG_WORK'].end, terms.owners['heap'].start)
+        # the port's resident network SDK lies between CONFIG_WORK and the
+        # heap (PORTS.md#online)
+        self.assertEqual(boot['CONFIG_WORK'].end, terms.owners['online_net'].start)
+        self.assertEqual(terms.owners['online_net'].end, terms.owners['heap'].start)
         for image in LINKED:
             with self.subTest(image=image):
                 names = {owner.name for owner in state(image, LINKED, terms)[1]}
@@ -99,13 +102,13 @@ class Contract(Sources):
     def test_a_camera_area_in_the_heap_fails(self):
         self.plant(*CAMERAS_IN_THE_HEAP)
         self.assertEqual(problems('stg13', LINKED, contract()),
-                         ['CAMLIN_AREA_1, 0x0cbfc000 to 0x0cc08000, overlaps heap, 0x0cc00000 to 0x0d000000'])
+                         ['CAMLIN_AREA_1, 0x0cbfc000 to 0x0cc08000, overlaps online_net, 0x0cc00000 to 0x0cc50000'])
 
     def test_player_1s_camera_area_takes_player_0s_size(self):
         self.plant('src/system/areas.h', '#define CAMLIN_AREA_1 ((Uint8 *)0x8cbfc000)',
                    '#define CAMLIN_AREA_1 ((Uint8 *)0x8cbfe000)')
         self.assertEqual(problems('stg13', LINKED, contract()),
-                         ['CAMLIN_AREA_1, 0x0cbfe000 to 0x0cc04000, overlaps heap, 0x0cc00000 to 0x0d000000'])
+                         ['CAMLIN_AREA_1, 0x0cbfe000 to 0x0cc04000, overlaps online_net, 0x0cc00000 to 0x0cc50000'])
 
     def test_the_land_build_area_in_the_race_fails(self):
         self.plant(*LAND_IN_THE_RACE)
@@ -234,7 +237,7 @@ class Build(Sources):
         self.assertIn('  0x0cb00000  0x0cbe0000  demo file\n  0x0cbe0000  0x0cbf0000  CAMSET_AREA\n', demo)
         self.plant(*CAMERAS_IN_THE_HEAP)
         self.assertEqual(self.run_tool('stg13'), (1, 'dc_memory: CAMLIN_AREA_1, 0x0cbfc000 to 0x0cc08000, overlaps '
-                                                     'heap, 0x0cc00000 to 0x0d000000\n'))
+                                                     'online_net, 0x0cc00000 to 0x0cc50000\n'))
 
     def test_the_land_build_area_in_the_race_fails_the_build(self):
         self.garden(0x70000)

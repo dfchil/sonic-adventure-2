@@ -1,6 +1,9 @@
 #include <shinobi.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/kinder_ultimate.h"
+#endif
 #include "chaostgkinder/labels.h"
 #include "draw/text_sprite.h"
 #include "system/game_state.h"
@@ -107,6 +110,14 @@ struct task *kinder_label_create(struct task *parent, int caption, int x, int y)
         goto failed;
     }
     label->text = room_labels[game_state.text_language][caption];
+#ifdef NONMATCHING
+    /* in Battle's Kindergarten the library's door is the Fortune-Telling
+     * House's, captioned from Battle's corridor text */
+    if (caption == KINDER_CAPTION_LIBRARY && kinder_ultimate_active() &&
+        kinder_ultimate_corridor_text(4) != NULL) {
+        label->text = kinder_ultimate_corridor_text(4);
+    }
+#endif
     if (!(sprite = text_sprite_create(label->text, game_state.text_language))) {
         goto failed;
     }

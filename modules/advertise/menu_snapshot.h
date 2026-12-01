@@ -22,6 +22,9 @@
 #define MENU_RESUME_EMBLEM_RESULTS 6
 #define MENU_RESUME_VERSUS 7
 #define MENU_RESUME_DOWNLOAD 8
+#ifdef NONMATCHING
+#define MENU_RESUME_ONLINE 9 /* the port's online lobby */
+#endif
 /* start the menu that menu_resume_target names, or the title screen for
  * any other value. it then sets menu_resume_target to 0. while
  * game_state.display_pending isn't 0, it opens the TV setting instead. it

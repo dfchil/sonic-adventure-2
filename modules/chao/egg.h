@@ -29,6 +29,11 @@ struct egg_state {
     Float size, wobble, wobble_speed;
     /* frames before it collides, which also waits for size to pass 0.8 */
     Sint32 collision_delay;
+#ifdef NONMATCHING
+    /* a bought egg's kind (goods.h), kept as it hatches: the Chao takes the
+     * save before the shell drops */
+    Sint32 shell_kind;
+#endif
 };
 
 extern NJS_TEXLIST egg_texlist;

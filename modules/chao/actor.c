@@ -28,6 +28,9 @@
 #include "chao/tuning.h"
 #include "chao/work.h"
 #include "chao/world.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/chao_balloon.h"
+#endif
 #include "collision/collision.h"
 #include "draw/motion.h"
 #include "object/fall.h"
@@ -84,6 +87,10 @@ static void chao_actor_step(struct task *chao)
     }
 #endif
     chao_behavior_step(chao);
+#ifdef NONMATCHING
+    /* Battle's stats balloon over a Chao picked up (ULTIMATE.md) */
+    chao_balloon_watch(chao);
+#endif
     chao_motion_step(chao);
     chao_icon_step(chao);
     chao_face_step(chao);
@@ -111,6 +118,9 @@ static void chao_actor_destroy(struct task *chao)
     chao_free_body(chao);
     chao_behavior_destroy(chao);
     garden_unregister_object(chao);
+#ifdef NONMATCHING
+    chao_balloon_forget(chao);
+#endif
 }
 
 #pragma inline(push_body_pose)
@@ -264,11 +274,12 @@ struct task *chao_create(const struct chao_gene *gene,
      * set up the face and parts of a body it hasn't got (0x0c53f482) */
 #ifdef NONMATCHING
     /* this side repairs the bug tagged above: it destroys the Chao and returns
-     * null where chao_build_body fails. it registers the Chao only once it is
-     * built, and destroys it too where no slot is free. floor_calls then takes
-     * the slot that the registration puts in work->tick */
-    if (!chao_build_body(chao) ||
-        !garden_register_object(GARDEN_OBJECT_CHAO, chao, 0)) {
+     * null where chao_build_body fails, or where no slot is free. it
+     * registers the Chao first, as the image does: the registration puts the
+     * slot in work->tick, which the body's palette (chao_update_palette) and
+     * floor_calls take. the destructor unregisters it */
+    if (!garden_register_object(GARDEN_OBJECT_CHAO, chao, 0) ||
+        !chao_build_body(chao)) {
         task_destroy(chao);
         return NULL;
     }

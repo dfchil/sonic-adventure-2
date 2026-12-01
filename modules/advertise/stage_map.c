@@ -7,6 +7,13 @@
 #include "advertise/menus.h"
 #include "advertise/share_data.h"
 #include "advertise/stage_map.h"
+#ifdef NONMATCHING
+#include "engine/dc/online/online.h"
+#include "engine/dc/ultimate/toggles.h"
+/* TOGGLE_ALL_STAGES: every stage and kart cell and mission opens */
+/* the live choice: the options page may have changed it since menu entry */
+#define ALL_STAGES() (ultimate_toggle_live(TOGGLE_ALL_STAGES) == 1)
+#endif
 #include "draw/lines.h"
 #include "draw/screen.h"
 #include "main.h"
@@ -568,7 +575,12 @@ static void stage_map_ranks_draw(struct cell_records *records)
         pos.z = ICON_PRIORITY;
         if (i == 0) {
             stage_map_sprite_draw(MISSION_ICON, 1.0F, &pos, NJD_SPRITE_ALPHA);
+#ifdef NONMATCHING
+        } else if (records->stage->ranks[i - 1] == SAVE_RANK_NONE &&
+                   !ALL_STAGES()) {
+#else
         } else if (records->stage->ranks[i - 1] == SAVE_RANK_NONE) {
+#endif
             stage_map_sprite_draw(i + LOCKED_ICON, 1.0F, &pos,
                                   NJD_SPRITE_ALPHA);
         } else {
@@ -930,7 +942,14 @@ static void stage_map_step(struct task *task)
             switch (records.kind) {
             case RECORDS_STAGE:
             case RECORDS_KART:
+#ifdef NONMATCHING
+                /* in an online room, a stage anyone there cleared opens */
+                if (records.stage->ranks[MISSION_FIRST] ||
+                    online_stage_unlocked(stage_map_cells[i].stage) ||
+                    ALL_STAGES()) {
+#else
                 if (records.stage->ranks[MISSION_FIRST]) {
+#endif
                     stage_map_view.lit[i] = TRUE;
                 } else {
                     stage_map_view.lit[i] = FALSE;
@@ -944,7 +963,13 @@ static void stage_map_step(struct task *task)
                     records.chao->played[PLAYER_KNUCKLES] +
                     records.chao->played[PLAYER_ROUGE] +
                     records.chao->played[PLAYER_TAILS_MECH] +
-                    records.chao->played[PLAYER_EGGMAN_MECH]) {
+                    records.chao->played[PLAYER_EGGMAN_MECH]
+#ifdef NONMATCHING
+                    /* in an online room, Chao World opens as a stage does
+                     * where anyone there has been */
+                    || online_stage_unlocked(STAGE_CHAO)
+#endif
+                ) {
                     stage_map_view.lit[i] = TRUE;
                 } else {
                     stage_map_view.lit[i] = FALSE;
@@ -1379,8 +1404,13 @@ Int stage_map_mission_open(void)
     result = STAGE_MAP_LOCKED;
     switch (records.kind) {
     case RECORDS_STAGE:
+#ifdef NONMATCHING
+        if (mission == MISSION_FIRST ||
+            save_data.stages[stage].ranks[mission - 1] || ALL_STAGES()) {
+#else
         if (mission == MISSION_FIRST ||
             save_data.stages[stage].ranks[mission - 1]) {
+#endif
             result = STAGE_MAP_STAGE;
         }
         break;
@@ -1390,8 +1420,13 @@ Int stage_map_mission_open(void)
         } else {
             cart = SAVE_CART_OTHERS;
         }
+#ifdef NONMATCHING
+        if (mission == MISSION_FIRST ||
+            save_data.cart_stage[cart].ranks[mission - 1] || ALL_STAGES()) {
+#else
         if (mission == MISSION_FIRST ||
             save_data.cart_stage[cart].ranks[mission - 1]) {
+#endif
             result = STAGE_MAP_KART;
         }
         break;

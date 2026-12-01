@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles_page.h"
+#endif
 /* the options. their panel is menu_works.work_08, options_draw.h's
  * options_work */
 #include <ninja.h>
@@ -26,6 +29,7 @@
 #include "sound/sound.h"
 #include "sound/voice_set.h"
 #include "system/areas.h"
+#include "system/flags.h"
 #include "system/game_state.h"
 #include "system/pad.h"
 #include "system/task.h"
@@ -106,10 +110,16 @@ enum options_step {
     STEP_SAVE_WARNING = 19,
     /* show the file item's warning until it ends. a memory card put in fades
      * it out */
+#ifdef NONMATCHING
+    STEP_ULTIMATE = 21,
+#endif
     STEP_CARD_WARNING = 20
 };
 
 static void options_find_themes(void);
+#ifdef NONMATCHING
+static void options_stick_secret(void);
+#endif
 
 static NJS_POINT3 help_pos = {
 #include "advertise/options/help_pos.inc"
@@ -131,6 +141,9 @@ void options_start(void)
     menu_works.work_08->unk_10 = game_state.text_language > TEXT_JAPANESE;
     menu_works.work_08->text_row = game_state.text_language > TEXT_JAPANESE;
     options_changed = FALSE;
+#ifdef NONMATCHING
+    ultimate_page_close();
+#endif
     options_find_themes();
 }
 
@@ -162,6 +175,9 @@ Bool options_step(void)
     Sint8 setting;
 
     menu_works.work_08->vibration.bright = file_select_vibration_present();
+#ifdef NONMATCHING
+    options_stick_secret();
+#endif
     switch (menu_control.step) {
     case STEP_OPEN:
         title_screen_hide();
@@ -210,7 +226,11 @@ Bool options_step(void)
                     if (menu_works.work_08->tv_setting_shown) {
                         menu_works.work_08->item = OPTIONS_ITEM_TV_SETTING;
                     } else {
+#ifdef NONMATCHING
+                        menu_works.work_08->item = OPTIONS_ITEM_ULTIMATE;
+#else
                         menu_works.work_08->item = OPTIONS_ITEM_THEME;
+#endif
                     }
                 }
                 /* @hack type: the pad's masks cast to int in each cancel
@@ -307,6 +327,16 @@ Bool options_step(void)
                     sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
                     voice_set_play(THEMES_VOICES);
                     break;
+#ifdef NONMATCHING
+                case OPTIONS_ITEM_ULTIMATE:
+                    menu_works.work_08->items.bright = FALSE;
+                    menu_works.work_08->items.shown = FALSE;
+                    menu_works.work_08->backdrop.bright = FALSE;
+                    ultimate_page_open();
+                    menu_control.step = STEP_ULTIMATE;
+                    sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
+                    break;
+#endif
                 case OPTIONS_ITEM_TV_SETTING:
                     menu_works.work_08->shown = FALSE;
                     menu_works.work_08->unk_04 = FALSE;
@@ -322,6 +352,15 @@ Bool options_step(void)
             menu_works.work_08->tv_setting_shown = TRUE;
         }
         break;
+#ifdef NONMATCHING
+    case STEP_ULTIMATE:
+        {
+            int result = ultimate_page_step();
+            if (result > 0) options_changed = TRUE;
+            if (result < 0) menu_control.step = STEP_SHOW_ITEMS;
+        }
+        break;
+#endif
     case STEP_SOUND_OPEN:
         /* @hack spelling: an empty branch for a moving panel, where a test
          * of !moving alone would do */
@@ -627,6 +666,80 @@ Bool options_step(void)
     return FALSE;
 }
 
+#ifdef NONMATCHING
+/* Battle's themes (ULTIMATE.md, menu themes; its fn_90_29F48): every theme
+ * but the two costume themes is open, but for four that game flags open:
+ * Amy's by 100, Maria's by 101 (both bought at the Black Market), the
+ * secretary's by 102 (options_stick_secret) and Omochao's by 103 (the
+ * market). The costume themes keep the Dreamcast's card key files */
+static const Uint8 battle_free_themes[] = {0, 3, 5, 7, 8, 10, 11};
+static const Uint8 battle_flag_themes[][2] = {
+    {1, 100}, {6, 101}, {9, 102}, {2, 103}};
+
+static void options_find_dc_themes(void);
+
+static void options_find_themes(void)
+{
+    Sint32 i;
+
+    options_find_dc_themes();
+    for (i = 0; i < (Sint32)sizeof(battle_free_themes); i++) {
+        menu_works.work_08->theme_found[battle_free_themes[i]] = TRUE;
+    }
+    for (i = 0; i < 4; i++) {
+        /* a card's key file opens it still */
+        if (flag_get(battle_flag_themes[i][1])) {
+            menu_works.work_08->theme_found[battle_flag_themes[i][0]] = TRUE;
+        }
+    }
+}
+
+/* Battle's secret (fn_90_2A0B0): twenty full turns of the first pad's stick,
+ * either way round, while the options are open set flag 102, which opens the
+ * secretary's theme. a turn is the stick's four edges in order, from the
+ * bottom */
+#define STICK_EDGE 120
+#define STICK_TURNS 20
+static Sint8 stick_edge[2];
+static Sint16 stick_turns[2];
+
+static Bool at_edge(int edge, Sint16 x, Sint16 y)
+{
+    switch (edge) {
+    case 0: return y > STICK_EDGE;
+    case 1: return x > STICK_EDGE;
+    case 2: return y < -STICK_EDGE;
+    default: return x < -STICK_EDGE;
+    }
+}
+
+static void options_stick_secret(void)
+{
+    Sint16 x = player_pad_records[0].x1, y = player_pad_records[0].y1;
+    int way, edge;
+
+    if (flag_get(102)) {
+        return;
+    }
+    for (way = 0; way < 2; way++) {
+        /* one way runs the edges 0 1 2 3, the other 0 3 2 1 */
+        edge = way == 0 ? stick_edge[way] : (4 - stick_edge[way]) % 4;
+        if (at_edge(edge, x, y)) {
+            if (++stick_edge[way] == 4) {
+                stick_edge[way] = 0;
+                if (++stick_turns[way] >= STICK_TURNS) {
+                    flag_set(102);
+                    sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
+                    options_find_themes();
+                    return;
+                }
+            }
+        }
+    }
+}
+#define options_find_themes options_find_dc_themes
+#endif
+
 static void options_find_themes(void)
 {
     BUS_DISKINFO info;
@@ -702,6 +815,9 @@ static void options_find_themes(void)
         save_write();
     }
 }
+#ifdef NONMATCHING
+#undef options_find_themes
+#endif
 
 Sint8 options_row_theme(void)
 {

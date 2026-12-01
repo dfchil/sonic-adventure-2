@@ -3,9 +3,11 @@
  * dc links this into 1ST_READ.BIN after the image's sources */
 #include <ninja.h>
 #include <sg_xpt.h>
+#include <shinobi.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "engine/dc/online/online.h"
 #include "engine/dc/port.h"
 #include "system/frame.h"
 #include "system/game_state.h"
@@ -19,6 +21,7 @@
 #define LINE_CHARS (RIGHT_END - COLUMNS / 10)
 #define TOP_ROW 4
 #define TIMES_LINES 4
+#define MEMORY_LINES 2
 /* the blanks the note fades in and out over, and the seconds it shows for
  * in all */
 #define NOTE_FADE 15
@@ -42,7 +45,7 @@
 
 /* the note's text, its blanks left, and the blanks it has faded in */
 static struct {
-    char text[16];
+    char text[32];
     int left;
     int level;
 } note;
@@ -68,6 +71,32 @@ static struct {
 static char fps_line[sizeof("999 FPS")] = "-- FPS";
 static Uint32 fps_color = 0xffffff;
 static char times_lines[TIMES_LINES][LINE_CHARS + 1];
+/* the memory page's figures in bytes: the heap's free bytes and its biggest
+ * free block at the last sample, and the lowest of each since the page
+ * opened. a load allocates the most, so the page samples every frame, a
+ * load's included */
+static struct {
+    Uint32 free, block;
+    Uint32 low_free, low_block;
+} heap;
+static char memory_lines[MEMORY_LINES][LINE_CHARS + 1];
+
+/* sample the heap, keep its lows, and write the memory page's lines in
+ * kilobytes */
+static void memory_sample(void)
+{
+    syMallocStat(&heap.free, &heap.block);
+    if (heap.free < heap.low_free) {
+        heap.low_free = heap.free;
+    }
+    if (heap.block < heap.low_block) {
+        heap.low_block = heap.block;
+    }
+    sprintf(memory_lines[0], "HEAP %4uK  LOW %4uK",
+            (unsigned)(heap.free / 1024), (unsigned)(heap.low_free / 1024));
+    sprintf(memory_lines[1], "BLOCK %4uK  LOW %4uK",
+            (unsigned)(heap.block / 1024), (unsigned)(heap.low_block / 1024));
+}
 
 void port_blank(void)
 {
@@ -152,6 +181,10 @@ void readout_frame(int late, int pictures)
     if (readout == READOUT_OFF) {
         return;
     }
+    if (readout == READOUT_MEMORY) {
+        memory_sample();
+        return;
+    }
     /* the half second starts again after a load or a movie, so that the
      * rate is of the frames the game paces */
     if (late >= STALL_BLANKS) {
@@ -215,21 +248,22 @@ static void text_draw(int col, int row, const char *text, Uint32 color,
                   (Uint32)alpha << 24 | color);
 }
 
-/* draw the times page at the top right on one dark band */
-static void times_draw(void)
+/* draw count lines at the top right on one dark band, the first in first's
+ * rgb color and the rest in white */
+static void lines_draw(char (*lines)[LINE_CHARS + 1], int count, Uint32 first)
 {
     int width = 0;
     int length;
     int i;
 
-    for (i = 0; i < TIMES_LINES; i++) {
-        length = (int)strlen(times_lines[i]);
+    for (i = 0; i < count; i++) {
+        length = (int)strlen(lines[i]);
         width = length > width ? length : width;
     }
-    band_draw(RIGHT_END - width, TOP_ROW, width, TIMES_LINES, BAND_ALPHA);
-    for (i = 0; i < TIMES_LINES; i++) {
-        text_draw(RIGHT_END - (int)strlen(times_lines[i]), TOP_ROW + i,
-                  times_lines[i], i == 0 ? fps_color : 0xffffff, 255);
+    band_draw(RIGHT_END - width, TOP_ROW, width, count, BAND_ALPHA);
+    for (i = 0; i < count; i++) {
+        text_draw(RIGHT_END - (int)strlen(lines[i]), TOP_ROW + i, lines[i],
+                  i == 0 ? first : 0xffffff, 255);
     }
 }
 
@@ -246,7 +280,10 @@ void readout_draw(void)
         text_draw(RIGHT_END - length, TOP_ROW, fps_line, 0xffffff, 255);
     } else if (readout == READOUT_TIMES) {
         lines = TIMES_LINES;
-        times_draw();
+        lines_draw(times_lines, TIMES_LINES, fps_color);
+    } else if (readout == READOUT_MEMORY) {
+        lines = MEMORY_LINES;
+        lines_draw(memory_lines, MEMORY_LINES, 0xffffff);
     }
     if (note.level > 0) {
         length = (int)strlen(note.text);
@@ -262,8 +299,13 @@ int readout_step(void)
 {
     int i;
 
-    readout = readout == READOUT_TIMES ? READOUT_OFF : readout + 1;
+    readout = readout == READOUT_MEMORY ? READOUT_OFF : readout + 1;
     sample.started = FALSE;
+    /* the memory page's lows start again each time it opens */
+    heap.low_free = heap.low_block = 0xffffffff;
+    for (i = 0; i < MEMORY_LINES; i++) {
+        memory_lines[i][0] = 0;
+    }
     strcpy(fps_line, "-- FPS");
     fps_color = 0xffffff;
     strcpy(times_lines[0], fps_line);
@@ -276,11 +318,24 @@ int readout_step(void)
 void readout_note(int toggle)
 {
     static const char *const names[TOGGLES] = {"READOUT", "16:9", "60 FPS"};
-    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES"};
+    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES",
+                                                "MEMORY"};
 
     sprintf(note.text, "%s %s", names[toggle],
             toggle == TOGGLE_READOUT ? pages[readout]
             : port_toggles[toggle]   ? "ON"
                                      : "OFF");
+    note.left = NOTE_SECONDS * port_blank_rate();
+}
+
+void readout_status(const char *text)
+{
+    static char shown[sizeof(note.text)];
+
+    if (text == NULL || strcmp(text, shown) == 0) {
+        return;
+    }
+    strncpy(shown, text, sizeof(shown) - 1);
+    strcpy(note.text, shown);
     note.left = NOTE_SECONDS * port_blank_rate();
 }

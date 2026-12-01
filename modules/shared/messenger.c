@@ -4,6 +4,9 @@
  * system's messages as it is picked up, carried, let go and hit. a hit stuns
  * it, and it then flies home. messenger_create summons one that shows a
  * message and then flies off for good */
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 #include <mathf.h>
 #include <ninja.h>
 #include <sg_xpt.h>
@@ -1895,6 +1898,17 @@ void messenger_init(struct task *task)
     if (!task->motion.p) {
         return;
     }
+#ifdef NONMATCHING
+    /* TOGGLE_OMOCHAO off: a placed messenger leaves until the set resets */
+    if (!SUMMONED(task) && ultimate_toggle_value(TOGGLE_OMOCHAO) == 1) {
+        if (task->placement) {
+            placement_kill(task);
+        } else {
+            task_kill(task);
+        }
+        return;
+    }
+#endif
     if (!SUMMONED(task) && placement_try_leave(task)) {
         return;
     }
@@ -1989,6 +2003,13 @@ struct task *messenger_create(NJS_POINT3 *pos, Angle ang_y, int player,
     struct task *task;
     struct task_work *work;
 
+#ifdef NONMATCHING
+    /* TOGGLE_OMOCHAO off: no summoned hint; every SUMMON caller ignores the
+     * result. the talk and say windows are story and stay */
+    if (mode == MESSENGER_SUMMON && ultimate_toggle_value(TOGGLE_OMOCHAO) == 1) {
+        return NULL;
+    }
+#endif
     switch (mode) {
     case MESSENGER_SAY_WINDOW:
         if (parent) {

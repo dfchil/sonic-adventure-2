@@ -8,6 +8,9 @@
 #include "advertise/menu_util.h"
 #include "advertise/menus.h"
 #include "advertise/new_menu.h"
+#ifdef NONMATCHING
+#include "engine/dc/online/lobby.h"
+#endif
 #include "draw/lines.h"
 #include "system/angle.h"
 #include "system/port.h"
@@ -110,6 +113,10 @@ static Sint32 button_cells[BUTTONS][LANGUAGES][BUTTON_CELLS] = {
     {{2, 8, -1}, {2, 8, -1}},
     {{3, 9, -1}, {3, 9, -1}},
     {{4, 10, -1}, {4, 10, -1}},
+#ifdef NONMATCHING
+    /* NEW_MENU_TOP_ONLINE draws its letters from online_cells instead */
+    {{4, 10, -1}, {4, 10, -1}},
+#endif
     {{24, 25, -1}, {46, 47, -1}},
     {{26, 27, -1}, {48, 49, -1}},
     {{28, 29, -1}, {50, 51, -1}},
@@ -138,9 +145,62 @@ static struct button_layout layout_3[3] = {
 static struct button_layout layout_4[4] = {
 #include "advertise/new_menu/layout_4.inc"
 };
+#ifdef NONMATCHING
+/* the port closes the top buttons up by 5 pixels to fit NEW_MENU_TOP_ONLINE,
+ * which stands above HOME PAGE (NEW_MENU_TOP_INTERNET) so a slip of the
+ * cursor past the lobby doesn't open the browser. the rolls go with the
+ * places: the shipped ones, and the bottom place's its own */
+static struct button_layout top_layout[NEW_MENU_TOP_BUTTONS] = {
+    {{320.0F, 100.0F, 0.0F}, 10922}, {{320.0F, 145.0F, 0.0F}, 21845},
+    {{320.0F, 190.0F, 0.0F}, -5461}, {{320.0F, 235.0F, 0.0F}, 38229},
+    {{320.0F, 325.0F, 0.0F}, 27306}, {{320.0F, 280.0F, 0.0F}, -16384},
+};
+/* the ONLINE label, spelled with the top labels' own letters: O, N and I
+ * from OPTIONS, L from 1P PLAY and the last E of HOME PAGE. each is cut from
+ * its own start to where the next letter of its word starts, so the next
+ * letter here covers its shadow as the next letter there did. the last E
+ * keeps its shadow. lit cells are on texture 0, dim on texture 1, at the
+ * same places. each cell's center is the label's, so the letters sit where
+ * a whole label's cell would put them */
+#define ONLINE_LETTERS 6
+#define ONLINE_LEFT 61
+static const Sint16 online_letters[ONLINE_LETTERS][3] = {
+    /* u, width, v */
+    {47, 26, 126}, {161, 25, 126}, {138, 18, 0},
+    {122, 10, 126}, {161, 25, 126}, {212, 30, 168},
+};
+static NJS_TEXANIM online_cells[ONLINE_LETTERS * 2];
+
+static void online_cells_make(void)
+{
+    Int i;
+    Int at = ONLINE_LEFT;
+
+    for (i = 0; i < ONLINE_LETTERS * 2; i++) {
+        const Sint16 *letter = online_letters[i % ONLINE_LETTERS];
+        NJS_TEXANIM *cell = &online_cells[i];
+
+        if (i == ONLINE_LETTERS) {
+            at = ONLINE_LEFT;
+        }
+        cell->sx = letter[1];
+        cell->sy = 40;
+        cell->cx = (Sint16)(127 - at);
+        cell->cy = 20;
+        cell->u1 = letter[0];
+        cell->v1 = letter[2];
+        cell->u2 = (Sint16)(letter[0] + letter[1]);
+        cell->v2 = (Sint16)(letter[2] + 40);
+        cell->texid = i < ONLINE_LETTERS ? 0 : 1;
+        cell->attr = 0;
+        at += letter[1];
+    }
+}
+#else
 static struct button_layout top_layout[NEW_MENU_TOP_BUTTONS] = {
 #include "advertise/new_menu/top_layout.inc"
 };
+#endif
 static struct button_layout single_layout[NEW_MENU_SINGLE_BUTTONS] = {
 #include "advertise/new_menu/single_layout.inc"
 };
@@ -200,6 +260,24 @@ static void new_menu_button_draw(Int button, Float level, Float scale,
     } else {
         point.z = OTHER_PRIORITY;
     }
+#ifdef NONMATCHING
+    if (button == NEW_MENU_TOP_ONLINE) {
+        NJS_SPRITE sprite;
+        Int i;
+
+        sprite.tlist = &texlist;
+        sprite.tanim = online_cells;
+        sprite.sx = scale;
+        sprite.sy = scale;
+        sprite.p.x = point.x;
+        sprite.p.y = point.y;
+        sprite.ang = 0;
+        for (i = 0; i < ONLINE_LETTERS; i++) {
+            njDrawSprite2D(&sprite, lit ? i : ONLINE_LETTERS + i, point.z,
+                           MENU_SPRITE_ATTR);
+        }
+    } else
+#endif
     if (refused &&
         button_cells[button][new_menu_work.language][CELL_REFUSED] >= 0) {
         new_menu_sprite_draw(
@@ -262,7 +340,13 @@ static void new_menu_place_group(Int group)
             }
         }
     } else {
+#ifdef NONMATCHING
+        /* the shipped table counts five top buttons: the port has
+         * NEW_MENU_TOP_ONLINE too */
+        for (i = 0; i < NEW_MENU_TOP_BUTTONS; i++) {
+#else
         for (i = 0; i < groups[group].buttons; i++) {
+#endif
             panel.pos = groups[group].layout[i].pos;
             panel.roll = groups[group].layout[i].roll;
             panel.depth = CIRCLE_DEPTH;
@@ -369,6 +453,24 @@ static void new_menu_draw(struct task *task)
             }
         }
     }
+#ifdef NONMATCHING
+    if (lobby_rows.shown) {
+        NJS_POINT3 plate;
+
+        plate.x = 320.0F;
+        plate.z = TOP_PRIORITY - BACK_BEHIND;
+        draw_attr_save();
+        constant_material_set(1.0F, 1.0F, 1.0F, 1.0F);
+        for (i = 0; i < lobby_rows.count; i++) {
+            plate.y = LOBBY_FIRST_Y + i * LOBBY_ROW_STEP;
+            new_menu_sprite_draw(i == lobby_rows.cursor ? TOP_BACK_LIT
+                                                        : TOP_BACK_DIM,
+                                 1.0F, &plate, MENU_SPRITE_ATTR);
+        }
+        constant_material_set(0.0F, 0.0F, 0.0F, 0.0F);
+        draw_attr_restore();
+    }
+#endif
     if (new_menu_swings.single.angle) {
         scale = new_menu_swings.single.angle * (1.0F / SWUNG_IN);
         for (i = 0; i < NEW_MENU_SINGLE_BUTTONS; i++) {
@@ -439,6 +541,9 @@ void new_menu_create(void)
         cell[i].cx = cell[i].sx / 2;
         cell[i].cy = cell[i].sy / 2;
     }
+#ifdef NONMATCHING
+    online_cells_make();
+#endif
 }
 
 void new_menu_reset(void)

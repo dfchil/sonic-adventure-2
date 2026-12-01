@@ -62,6 +62,19 @@ static int closes;
 static int write_backs;
 static int invalidations;
 static int stale_calls;
+static int ultimate_starts, ultimate_stops;
+void ultimate_overlay_started(void)
+{
+    assert(installed_overlay_size != 0);
+    assert(OVERLAY_HEAD->init == NULL);
+    ++ultimate_starts;
+}
+void ultimate_overlay_stopping(void)
+{
+    /* The resident hook runs while its overlay is still installed. */
+    assert(installed_overlay_size != 0);
+    ++ultimate_stops;
+}
 /* what gdFsGetStat gives the handle, whatever gdFsStopRd did */
 static Sint32 drive_state = GDD_STAT_COMPLETE;
 static jmp_buf stopped;
@@ -228,11 +241,13 @@ static void expect_stop(void (*load)(void), const char *first,
 
 static void expect_inactive(void)
 {
+    int starts = ultimate_starts, stops = ultimate_stops;
     OVERLAY_HEAD->init = old_callback;
     OVERLAY_HEAD->exit = old_callback;
     overlay_run_init();
     overlay_run_exit();
     assert(stale_calls == 0);
+    assert(ultimate_starts == starts && ultimate_stops == stops);
 }
 
 int main(void)

@@ -26,6 +26,22 @@ An inline assembly body sits under `#ifdef DREAMCAST`. If the port supplies C in
 
 The port checks bounds on PPP packets and EEPROM offsets in Kindergarten. The modem's AT memory diagnostic stays on the matching side alone. A port branch can also repair a [shipped bug](TAGS.md#bugs): the game compares a new score with a stage's second and third records using only the low 16 bits, so a record of 65,536 or more can lose to a lower score. The port compares whole scores.
 
+## Test hooks
+
+`PORT_DEV=1` builds the port's test hooks into [`port.c`](engine/dc/port.c) alone: its `.cmd` file holds its flags, so changing the setting rebuilds that object and relinks. The shipping build has no hook. While `port_inject.active` is nonzero, `port_pad` gives the first pad the buttons, first stick and triggers that a debugger writes to `port_inject`, with `press` and `release` following from `on`. An emulator without a window can then play the game through its GDB stub.
+
+## Online
+
+Online play links the console to a game server (the protocol and server live outside this repository). It is the port's alone: the shipping game had a network stack only in Kindergarten.
+
+**Resident network SDK.** [`config/1st_read/net_sources.txt`](config/1st_read/net_sources.txt) lists the network SDK sources the main executable keeps resident: Kindergarten's TCP/IP, DNS, PPP, modem, serial and broadband adapter drivers, less the Japanese input and the keyboard server. Their code and data join 1ST_READ.BIN below the loader workspace. [`startup.mk`](config/1st_read/startup.mk) links them apart as `1st_read-net.o`, so [`storage.ld`](config/1st_read/storage.ld) can collect their BSS and [`image.ld`](config/1st_read/image.ld) can place it at `0x8cc00000`. The heap starts 320 KB later ([`sbinit.c`](src/system/sbinit.c)). With the full 4 MB heap, City Escape's board section left 825 KB free at its lowest, its biggest block 804 KB.
+
+**The link.** [`link.c`](engine/dc/online/link.c) starts the stack once, by L and R with left: a broadband adapter where `syExtChkConnect` finds one, configured from the flash's LAN settings; else PPP over the internal modem, then over a modem on the serial port, dialing the flash's account. It calls no blocking API: it steps one phase a frame, sends only what the socket's window takes and receives only what has arrived. The stack's daemons run in the vertical blank, 128 turns a blank while the link comes up and 16 once it is up.
+
+**The session.** [`online.c`](engine/dc/online/online.c) runs the [network core](engine/dc/online/netcore.c), which both ports share, joins a room and sends this console's player 15 times a second: its stage, character, place, heading, stick and buttons. A remote on the same stage plays in slot 1 as the official counterpart of its character (Sonic and Shadow, Knuckles and Rouge, Tails and Eggman, the two walkers). A level-0 task feeds the slot the remote's stick and buttons after `pad_scan`, as the 1P versus stages' rival does, and pulls it toward the place the remote reports. It breaks boxes and hurts enemies through the ordinary collisions, and keeps its own ring count.
+
+A remote's miss resets it rather than ending the stage, a remote's touch of the goal ring clears nothing, and a remote has no action window. A clear on any console goes to the room, and clears the stage on each console that plays it.
+
 ## Toolchain
 
 With the default `SH_ELF=tools/sh-elf`, make downloads GCC 16.2.0, binutils 2.47, GMP, MPFR and MPC. It checks their hashes against [`tools/SHA256SUMS`](tools/SHA256SUMS) and builds a little-endian, single-precision SH-4 compiler and libgcc. GCC supports link-time optimization (LTO), and binutils loads GCC's linker plugin.

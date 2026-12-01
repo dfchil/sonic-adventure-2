@@ -37,6 +37,10 @@ struct chao_save;
 /* a bit of chao_shape_work.flags, under which the body wears the shiny
  * material */
 #define CHAO_SHAPE_SHINY 0x40
+#ifdef NONMATCHING
+/* with CHAO_SHAPE_JEWEL: the jewel is Battle's, on goods_jewel_texlist */
+#define CHAO_SHAPE_BATTLE_JEWEL 0x100
+#endif
 #define CHAO_COURSE_CONSTRAIN 0x40
 /* the last chao_follow_course_floor moved the Chao into another segment */
 #define CHAO_COURSE_NEW_SEGMENT 0x1

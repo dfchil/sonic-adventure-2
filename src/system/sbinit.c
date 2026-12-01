@@ -14,10 +14,18 @@
 #ifdef NONMATCHING
 /* the crash screen of PORTS.md, which the shipped game lacks */
 #include "engine/dc/crash.h"
+#include "engine/dc/ultimate_load.h"
 #endif
 
+#ifdef NONMATCHING
+/* the heap takes main memory's last 4 MB less their first 512 KB: 256 KB
+ * hold the resident network SDK's BSS (PORTS.md#online), 256 KB the
+ * Ultimate area (system/areas.h ULTIMATE_AREA, config/1st_read/image.ld) */
+#define HEAP_SIZE 0x380000
+#else
 /* the heap takes main memory's last 4 MB */
 #define HEAP_SIZE 0x400000
+#endif
 /* REGION_BITS are an address's top three bits, which pick its region of the
  * address space. MAIN_MEMORY_END is main memory's end without them, and
  * MEMORY_END that end in _BSG_END's region */
@@ -36,7 +44,16 @@
 /* the GD file system's limits: open files, directory entries and tries at
  * its start */
 #define GD_FILES 8
+#ifdef NONMATCHING
+/* the Ultimate Edition's SONIC2 holds Battle's files beside the
+ * Dreamcast's: 1868 entries with '.' and '..', past the image's 1800, which
+ * gdFsChangeDir cut short (every name after TERIOSMDL.PRS lost, and a stage
+ * failed to open its files). 2100 takes 13 KB more of the 14 KB between
+ * 1ST_READ's end and WORK_AREA: past it, the table moves to the heap */
+#define GD_ENTRIES 2100
+#else
 #define GD_ENTRIES 1800
+#endif
 #define GD_TRIES 8
 
 /* the boundary each buffer below starts on. each holds BUFFER_ALIGN bytes past
@@ -51,7 +68,9 @@
 static Uint8 pad_recv_buffer[PAD_BUFFER_SIZE + BUFFER_ALIGN];
 static Uint8 pad_send_buffer[PAD_BUFFER_SIZE + BUFFER_ALIGN];
 static Uint8 gd_work[GDFS_WORK_SIZE(GD_FILES) + BUFFER_ALIGN];
+#ifndef NONMATCHING
 static Uint8 gd_directory[GDFS_DIRREC_SIZE(GD_ENTRIES) + BUFFER_ALIGN];
+#endif
 static Uint8 gd_toc[GDFS_TOC_SIZE];
 
 void sbInitSystem(Int mode, Int frame, Int count)
@@ -75,7 +94,18 @@ void sbInitSystem(Int mode, Int frame, Int count)
     syRtcInit();
     set_imask(0);
     work = PAST_BOUNDARY(gd_work);
+#ifdef NONMATCHING
+    /* the port takes the directory's 92 KB from the heap, for good, and not
+     * from 1ST_READ's BSS, which the Ultimate stubs need */
+    directory = syMalloc(GDFS_DIRREC_SIZE(GD_ENTRIES) + BUFFER_ALIGN);
+    if (directory == NULL) {
+        sbExitSystem();
+        syBtExit();
+    }
+    directory = PAST_BOUNDARY(directory);
+#else
     directory = PAST_BOUNDARY(gd_directory);
+#endif
     for (tries = GD_TRIES; tries > 0; tries--) {
         err = gdFsInit(GD_FILES, work, GD_ENTRIES, directory);
         if (err == GDD_ERR_TRAYOPEND || err == GDD_ERR_UNITATTENT) {
@@ -91,6 +121,10 @@ void sbInitSystem(Int mode, Int frame, Int count)
     }
     gdFsGetToc(GDFS_TOC_HD_AREA, gd_toc);
     gdFsChangeDir("SONIC2");
+#ifdef NONMATCHING
+    /* the Ultimate area's code, before anything runs it */
+    ultimate_load();
+#endif
 }
 
 void sbExitSystem(void)

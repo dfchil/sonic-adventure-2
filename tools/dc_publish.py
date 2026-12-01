@@ -32,6 +32,21 @@ def resident_startup(elf, data):
         raise ValueError(f'{elf.path}: initialized resident data must run in place')
 
 
+# the Ultimate Edition's resident area (src/system/areas.h ULTIMATE_AREA,
+# config/1st_read/image.ld): its code and data go to ULTIMATE.BIN, which the
+# resident reads in at boot, not to 1ST_READ.BIN
+ULTIMATE_SECTIONS = ('.ultimate', '.ultimate_bss')
+ULTIMATE_FILE = Path('ultimate_core/SONIC2/ULTIMATE.BIN')
+
+
+def ultimate(elf):
+    """the Ultimate area's stored bytes, from its base to its data's end"""
+    code = elf.named.get('.ultimate')
+    if code is None or not code.size:
+        return None
+    return bytes(elf.contents(code))
+
+
 def payload(name, elf):
     """Resident BSS is cleared by startup. The overlay loader copies its BSS from the PRS."""
     resident = name == MAIN
@@ -41,6 +56,13 @@ def payload(name, elf):
     else:
         verify_header(name, elf)
     external = {}
+    if resident:
+        # the port keeps the network SDK's BSS past the heap's start, empty
+        # in the file: the online link clears it (PORTS.md#online)
+        net = elf.named.get('.net_bss')
+        if net is not None and net.size:
+            external[(net.address, net.size)] = '.net_bss'
+        code = elf.named.get('.ultimate')
     if name == 'chao':
         chao_banks(elf)
         external = {(bank.base, bank.size): '.chao_' + bank.name for bank in (MODELS, MOTIONS)}
@@ -51,6 +73,8 @@ def payload(name, elf):
     for load in elf.segments:
         if load.physical_address != load.address:
             raise ValueError(f'{elf.path}: different load and virtual addresses')
+        if resident and code is not None and load.address == code.address:
+            continue  # ULTIMATE.BIN's
         extent = (load.address, load.memory_size)
         if extent in external:
             if load.file_size or load.flags != 6:
@@ -71,7 +95,8 @@ def payload(name, elf):
         start = load.address - elf.entry
         output[start:start + load.file_size] = elf.slice(load.offset, load.file_size)
     for section in elf.named.values():
-        if not section.size or section.name in external.values():
+        if not section.size or section.name in external.values() or \
+                (resident and section.name in ULTIMATE_SECTIONS):
             continue
         start = section.address - elf.entry
         if start < 0 or start + section.size > memory_end - elf.entry:
@@ -96,6 +121,17 @@ def publish(name, root, prskit):
     layout = Image(name)
     elf = Elf(root / 'images' / (name + '.elf'), ET_EXEC)
     raw = payload(name, elf)
+    if name == MAIN:
+        area = ultimate(elf)
+        target = root / ULTIMATE_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        files = target.parent.parent / 'files.txt'
+        if area is None:
+            target.unlink(missing_ok=True)
+            files.write_text('')
+        else:
+            target.write_bytes(area)
+            files.write_text(f'SONIC2/ULTIMATE.BIN={target}\n')
     output = root / layout.file
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:

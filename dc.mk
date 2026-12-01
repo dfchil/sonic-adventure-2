@@ -231,9 +231,15 @@ FLOATS := tools/floats.py $(wildcard tools/float_*.py) tools/csource.py tools/la
 
 # $(call gcc_flags,SOURCE,FLAGS) is GCC's flags for SOURCE: GCCFLAGS, its
 # level, -O0 where FLAGS, SHC's flags for it, hold -optimize=0, and
-# gcc_link_time's, with SOURCE's path for the seed of any intermediate code
+# gcc_link_time's, with SOURCE's path for the seed of any intermediate code.
+# Under PORT_DEV=1, engine/dc/port.c takes -DPORT_DEV, its test hooks, and
+# engine/dc/online/online.c too, for a route's server address; their .cmd
+# files hold their flags, so a change of PORT_DEV builds them again. Under
+# ONLINE_HOST=name, engine/dc/online/online.c takes that server
 gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) $(if $(filter -optimize=0,$2),-O0) $(call gcc_link_time,$1) \
-	-frandom-seed=$1
+	-frandom-seed=$1 \
+	$(if $(filter-out 0,$(PORT_DEV)),$(if $(filter engine/dc/port.c engine/dc/online/online.c,$1),-DPORT_DEV)) \
+	$(if $(filter engine/dc/online/online.c,$1),$(if $(ONLINE_HOST),'-DONLINE_HOST="$(ONLINE_HOST)"'))
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in
 # the C locale with plain diagnostics, so its log reads the same on any
 # host. It writes the .d file as a .tmp, which replaces the last one once
@@ -494,8 +500,13 @@ build/dc/content/$1.o: build/dc/content/$1.s $(call original,$2) dc.mk config/gc
 	$$(Q)$(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $$@ $$<
 endef
 $(foreach i,$(CONTENT_IMAGES),$(eval $(call dc_content,$i,$(patsubst $i:%,%,$(filter $i:%,$(IMAGES))))))
+# DC_NET_OBJ, the network SDK's objects, which the main executable keeps
+# resident for online play (config/1st_read/net_sources.txt, PORTS.md#online)
+DC_NET_SOURCES := $(filter sdk/%,$(file < config/1st_read/net_sources.txt))
+DC_NET_OBJ := $(addprefix build/dc/,$(addsuffix .o,$(basename $(DC_NET_SOURCES))))
 dc_members = $(strip $(patsubst build/link/$1/%.bin,build/dc/%.o,$(filter build/link/$1/%,$(LINKS))) \
 	$(patsubst $1:%.c,build/dc/%.o,$(filter $1:%,$(DC_ADDED))) $(if $(filter chao,$1),$(CHAO_BANKS).o) \
+	$(if $(filter $(DC_MAIN),$1),$(DC_NET_OBJ)) \
 	$(if $(dc_checking),,$(if $(filter $1,$(CONTENT_IMAGES)),build/dc/content/$1.o)))
 # strt1.src records all sixteen Sofdec groups, including the empty ones.
 # Process the linker's section list once for the resident image.

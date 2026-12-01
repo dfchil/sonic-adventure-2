@@ -7,6 +7,9 @@
 #include <shinobi.h>
 #include <stdlib.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/online/online.h"
+#endif
 #include "collision/collision.h"
 #include "collision/surface.h"
 #include "effect/particle.h"
@@ -730,7 +733,13 @@ static void goal_ring_step(struct task *task)
      * would do */
     if (TOUCHED(work) == FALSE &&
         (player_task = collision_next_player(task)) != NULL &&
-        (player = player_slot_of(player_task)) != -1) {
+        (player = player_slot_of(player_task)) != -1
+#ifdef NONMATCHING
+        /* a remote player's clear comes from its own console
+         * (PORTS.md#online) */
+        && !ONLINE_REMOTE(player)
+#endif
+    ) {
         /* @hack spelling: the flag set in each branch, where once after the
          * test would do */
         if (game_state.mission != MISSION_RINGS &&

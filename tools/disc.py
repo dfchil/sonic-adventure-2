@@ -106,9 +106,32 @@ def placements(files, unreferenced, sizes):
     count = sector_count(sizes[boot])
     old = files[boot]
     start = old.start + old.sectors - count
+    # a boot file that outgrows the room before its fixed end moves the
+    # files in its way to free runs elsewhere, as it would a growing file
+    # (PORTS.md#online: the resident network SDK grows 1ST_READ.BIN)
+    displaced = sorted(path for path, extent in files.items() if path != boot and path not in grow
+                       and extent.sectors and extent.start < old.start and extent.start + extent.sectors > start)
+    if displaced:
+        for path in displaced:
+            extent = files[path]
+            free.append((extent.start, extent.start + extent.sectors))
+        merged = []
+        for low, high in sorted(free):
+            if merged and merged[-1][1] >= low:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], high))
+            else:
+                merged.append((low, high))
+        free[:] = merged
     if not reserve(free, start, count):
         raise ValueError(f'{boot}: {count} sectors do not fit before its fixed end {old.start + old.sectors}')
     moved = {boot: start} if start != old.start else {}
+    for path in displaced:
+        need = sector_count(sizes[path]) if path in sizes else files[path].sectors
+        place = next((low for low, high in free if high - low >= need), None)
+        if place is None:
+            raise ValueError(f'{path}: no free run for {need} sectors, displaced by {boot}')
+        reserve(free, place, need)
+        moved[path] = place
     # gdi requires an explicit placement whenever a file gains sectors,
     # including when free space immediately following it permits its old start.
     # Every growing file tries its old start before any moves, so a moved file can't take another's room.
@@ -257,6 +280,9 @@ def build(manifest, original, out):
         edits.extend(('--replace', path, products[path][0]))
         if path in places:
             edits.extend(('--place', path, str(places[path])))
+    # an original file the boot file displaced moves as it is
+    for path in sorted(set(places) - set(products)):
+        edits.extend(('--place', path, str(places[path])))
     with staged_disc(out) as staged:
         scratch = staged.parent
         check_payloads(original, originals, scratch)
@@ -268,6 +294,8 @@ def build(manifest, original, out):
         for path, size in sizes.items():
             old = files[path]
             planned[path] = Extent(places.get(path, old.start), sector_count(size), size, old.boot)
+        for path in set(places) - set(sizes):
+            planned[path] = files[path]._replace(start=places[path])
         if rebuilt != planned:
             raise ValueError(f'{image}: rebuilt file extents disagree with the plan')
         if sha256(manifest) != manifest_hash:

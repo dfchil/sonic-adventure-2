@@ -24,6 +24,8 @@ struct player *player_records[PLAYER_SLOTS];
 struct task_work *player_work[PLAYER_SLOTS];
 int camera_current_index;
 static NJS_TEXTURE_VTX radar_quads[8];
+/* the TREASURE RADAR latch hunt_step sets: TRUE is ALL_PIECES */
+static Bool hunt_all_pieces = TRUE;
 
 #include "hunt_radar.inc"
 
@@ -250,6 +252,65 @@ static void gauges(void)
     game_state.two_players = 0;
 }
 
+/* ORIGINAL: the radar follows the current piece alone, as SEGA's does */
+static void original(void)
+{
+    hunt_all_pieces = FALSE;
+    game_state.unk_0b = 1;
+    works[0].pos.x = 0.0F;
+    /* C out of range, B near: no beep, as C goes; B's voice unsaid */
+    place(600.0F, 50.0F, 5000.0F);
+    voices[0] = 0;
+    assert(beeps_over(64) == 0);
+    assert(voices[0] == 0 && hunt.voices == 0);
+    hunt.pieces[HUNT_SLOT_C].pos.x = 400.0F;
+    assert(beeps_over(64) == 64 / BEEP_FAR_STEPS && voices[0] == 0);
+    hunt.pieces[HUNT_SLOT_C].pos.x = 600.0F;
+    /* C's gauge by its distance, B's and A's dim */
+    draw();
+    assert(draw_count == 3);
+    assert(draws[0].texture == RADAR_FAR + HUNT_SLOT_C &&
+           draws[0].left == GAUGE_LEFT);
+    assert(draws[1].texture == RADAR_DIM + HUNT_SLOT_B &&
+           draws[1].left == GAUGE_LEFT + GAUGE_GAP);
+    assert(draws[2].texture == RADAR_DIM + HUNT_SLOT_A);
+    /* with C taken, B is current: its beep, its voice, its gauge lit */
+    take(HUNT_SLOT_C, 0);
+    assert(beeps_over(64) == 64 / BEEP_NEAR_STEPS);
+    assert(voices[0] == 1 && hunt.voices == HEARD_PIECE(0, HUNT_SLOT_B));
+    draw();
+    assert(draw_count == 3);
+    assert(draws[0].texture == TEX_FLASH + HUNT_SLOT_B);
+    assert(draws[1].texture == RADAR_CLOSE + HUNT_SLOT_B &&
+           draws[1].left == GAUGE_LEFT + GAUGE_GAP);
+    assert(draws[2].texture == RADAR_DIM + HUNT_SLOT_A);
+
+    /* two players: one gauge, the current piece's at its own place, and
+     * none once the screen's player holds two */
+    place(600.0F, 200.0F, 50.0F);
+    game_state.two_players = 1;
+    works[1].pos.x = 650.0F;
+    camera_current_index = 1;
+    draw();
+    assert(draw_count == 2);
+    assert(draws[1].texture == RADAR_CLOSE + HUNT_SLOT_C &&
+           draws[1].left == GAUGE_LEFT_1);
+    take(HUNT_SLOT_C, 0);
+    draw();
+    assert(draw_count == 2 && draws[1].texture == RADAR_MIDDLE + HUNT_SLOT_B &&
+           draws[1].left == GAUGE_LEFT_1 + GAUGE_GAP_SPLIT);
+    take(HUNT_SLOT_C, 1);
+    take(HUNT_SLOT_B, 1);
+    draw();
+    assert(draw_count == 0);
+    camera_current_index = 0;
+    draw();
+    assert(draw_count == 2 && draws[1].texture == RADAR_CLOSE + HUNT_SLOT_A);
+    game_state.two_players = 0;
+    works[1].pos.x = 0.0F;
+    hunt_all_pieces = TRUE;
+}
+
 int main(void)
 {
     hunt_current = &hunt;
@@ -261,5 +322,6 @@ int main(void)
     player_work[1] = &works[1];
     sound();
     gauges();
+    original();
     return 0;
 }

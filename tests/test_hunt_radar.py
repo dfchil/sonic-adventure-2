@@ -1,4 +1,5 @@
-"""Run the GCC game's radar, which follows every piece of the hunt not taken."""
+"""Run the GCC game's radar: every piece of the hunt not taken (ALL_PIECES), or
+the current piece alone (ORIGINAL)."""
 
 import subprocess
 import tempfile

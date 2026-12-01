@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles_simple.h"
+#endif
 /* the score, each player's rings and lives, and the stage's clock, with the
  * hud that draws them. the bonuses that show at the left of the screen. the
  * stage's time limit. the screens that end a stage: the results, a
@@ -1115,6 +1118,10 @@ lives_show_start(void) /* NOLINT(clang-diagnostic-unused-function) */
 
 void lives_add(int player, Sint16 count)
 {
+#ifdef NONMATCHING
+    /* TOGGLE_LIVES INFINITE or HIDDEN: no life is lost; extra lives count */
+    count = ultimate_lives_change(count);
+#endif
     player &= 1;
     if (count > 0) {
         sound_play(SOUND_LIFE, NULL, 0, 0);
@@ -1677,6 +1684,47 @@ static void hud_draw_score(int scoreless)
     }
 }
 
+#ifdef NONMATCHING
+/* TOGGLE_STORY_TIMER: the story's or boss course's running total, in the
+ * clock's numbers at STORY_TOTAL_SCALE, its left edge at the clock's, just
+ * under the clock at y */
+#define STORY_TOTAL_SCALE 0.35F
+static void hud_draw_story_total(Float y)
+{
+    struct hud_number parts[5];
+    Uint32 total;
+    Uint32 minutes;
+    Float pitch;
+    Float x;
+    int i;
+
+    if (!ultimate_story_total(&total)) {
+        return;
+    }
+    minutes = total / 6000;
+    parts[0] = clock_minutes;
+    parts[1] = clock_colon_1;
+    parts[2] = clock_seconds;
+    parts[3] = clock_colon_2;
+    parts[4] = clock_hundredths;
+    parts[0].value = minutes > 99 ? 99 : minutes;
+    parts[2].value = minutes > 99 ? 59 : total / 100 % 60;
+    parts[4].value = minutes > 99 ? 99 : total % 100;
+    /* the clock's parts stand 48 * its scale apart, the first 16 * its scale
+     * past its left edge */
+    pitch = 48.0F * STORY_TOTAL_SCALE;
+    x = clock_minutes.pos.x - 16.0F * clock_minutes.scale +
+        16.0F * STORY_TOTAL_SCALE;
+    y += 16.0F * clock_minutes.scale + 2.0F + 16.0F * STORY_TOTAL_SCALE;
+    for (i = 0; i < 5; i++) {
+        parts[i].scale = STORY_TOTAL_SCALE;
+        parts[i].pos.x = x + i * pitch;
+        parts[i].pos.y = y;
+        hud_number_draw(&parts[i]);
+    }
+}
+#endif
+
 static void hud_draw_clock(int scoreless)
 {
     /* @hack spelling: the five numbers through pointers, set in this order,
@@ -1707,6 +1755,9 @@ static void hud_draw_clock(int scoreless)
     hud_number_draw(&clock_seconds);
     hud_number_draw(&clock_colon_2);
     hud_number_draw(&clock_hundredths);
+#ifdef NONMATCHING
+    hud_draw_story_total(y);
+#endif
 }
 
 /* a time in the clock's numbers, at boss_time_scale, from pos. its parts take
@@ -1845,6 +1896,11 @@ static void hud_draw_lives(int player)
     Float x;
     struct hud_number *lives;
 
+#ifdef NONMATCHING
+    if (ultimate_lives_hidden()) {
+        return; /* TOGGLE_LIVES HIDDEN */
+    }
+#endif
     kind = player_records[player]->kind;
     if (kind == -1) {
         return;
@@ -1882,6 +1938,11 @@ void hud_draw_lives_of(int player, int kind)
     Float x;
     struct hud_number *lives;
 
+#ifdef NONMATCHING
+    if (ultimate_lives_hidden()) {
+        return; /* TOGGLE_LIVES HIDDEN */
+    }
+#endif
     njTextureFilterMode(NJD_TEXTUREFILTER_POINT_SAMPLE);
     njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
     njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_INVSRCALPHA);

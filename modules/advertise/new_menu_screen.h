@@ -40,4 +40,8 @@ Bool new_menu_screen_step(void);
  * MENU_RESUME_VERSUS, which the screen sets as it starts the Chao race */
 void new_menu_screen_resume(void);
 
+#ifdef NONMATCHING
+/* resume the new menu at the online lobby, after a stage it started */
+void new_menu_screen_resume_online(void);
+#endif
 #endif

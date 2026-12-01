@@ -278,6 +278,10 @@ def contract():
     owners = [Owner('stack', at['STACK_BOTTOM'], at['STACK_TOP']),
               Owner('heap', ram_end - heap['HEAP_SIZE'], ram_end),
               Owner('WORK_AREA', at['WORK_AREA'], at['WORK_AREA_END']),
+              # what the port's smaller heap leaves of the shipped 4 MB holds
+              # the resident network SDK's BSS (PORTS.md#online)
+              *([Owner(ONLINE_NET, ram_end - SHIPPED_HEAP, ram_end - heap['HEAP_SIZE'])]
+                if heap['HEAP_SIZE'] < SHIPPED_HEAP else []),
               Owner('DEMO_AREA', demo, demo + areas['DEMO_AREA_BYTES']),
               Owner(DEMO_FILE, demo, demo + areas['DEMO_FILE_BYTES']),
               Owner('CHAO_MODEL_SLOT', at['CHAO_MODEL_SLOT'], at['CHAO_MODEL_SLOT'] + areas['CHAO_MODEL_BYTES']),
@@ -295,12 +299,21 @@ def contract():
                     at['CONFIG_WORK'], ram_end)
 
 
+# the shipped heap's size, and the owner the port's smaller heap leaves
+SHIPPED_HEAP = 0x400000
+ONLINE_NET = 'online_net'
+
+
 def extent(name, elf, terms):
     """The Extent of the image name, from its ELF, an Elf. terms is the
     Contract, whose Chao archives are no part of CHAO. A CHAO whose ELF holds
     no segment where an archive lies, or none but the archives', raises
     ValueError."""
     spans = list(elf.loads)
+    net = terms.owners.get(ONLINE_NET)
+    if name == MAIN and net is not None:
+        # the network SDK's BSS is its own owner, apart from the image's
+        spans = [span for span in spans if not net.start <= physical(span[0]) < net.end]
     if name == GARDEN:
         for archive in (terms.owners['CHAO_MODEL_SLOT'], terms.owners['CHAO_MOTION_SLOT']):
             span = (archive.start, archive.end)
@@ -327,6 +340,8 @@ def state(image, extents, terms):
 
     event_and_camera = [terms.owners[name] for name in EVENT_AND_CAMERA_AREAS]
     owners = [held(MAIN), terms.owners['stack'], terms.owners['heap']]
+    if ONLINE_NET in terms.owners:
+        owners.append(terms.owners[ONLINE_NET])
     if image == MAIN:
         start = terms.config_work
         end = min([owner.start for owner in owners if owner.start > start] + [terms.ram_end])

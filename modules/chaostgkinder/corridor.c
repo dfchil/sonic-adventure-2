@@ -4,6 +4,9 @@
 #include <sg_xpt.h>
 #include <shinobi.h>
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/kinder_ultimate.h"
+#endif
 #include "chao/garden_save.h"
 #include "chaostgkinder/labels.h"
 #include "chaostgkinder/objects.h"
@@ -389,6 +392,15 @@ void kinder_corridor_init(struct task *task)
         if (--work->ang.x == 0) {
             work->mode = CORRIDOR_DONE;
             destination = &destinations[work->ang.y];
+#ifdef NONMATCHING
+            /* Battle's Kindergarten puts the Fortune-Telling House behind
+             * the library's door */
+            if (kinder_ultimate_active() &&
+                destination->room == KINDER_LIBRARY) {
+                kinder_request_room(KINDER_FORTUNE, 0);
+                break;
+            }
+#endif
             kinder_request_room(destination->room, destination->entrance);
         }
         break;

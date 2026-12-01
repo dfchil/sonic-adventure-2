@@ -1,3 +1,6 @@
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/toggles.h"
+#endif
 /* the treasure hunters: Knuckles and Rouge, and Tikal and Chaos 0 in their
  * places in a two-player game. their task, its draws and moves, their
  * two-player attacks, and the hunt that stage/hunt.h declares */
@@ -385,7 +388,14 @@ void knuckles_create(int slot)
     }
 #endif
     work->collision->shapes->radius = record->consts.radius;
+#ifdef NONMATCHING
+    /* TOGGLE_COSTUME: in 1P the stage start's latch sets costume[] */
+    if ((game_state.two_players == 0 &&
+         ultimate_toggle_value(TOGGLE_COSTUME) == 0) ||
+        game_state.costume[slot] == 0) {
+#else
     if (game_state.two_players == 0 || game_state.costume[slot] == 0) {
+#endif
         hunter->by_character.hunter.texlist =
             texture_load_pvm_alloc("KNUCKTEX");
         hunter->by_character.hunter.models = model_file_read("KNUCKMDL.PRS");
@@ -485,7 +495,14 @@ void rouge_create(int slot)
     }
 #endif
     work->collision->shapes->radius = record->consts.radius;
+#ifdef NONMATCHING
+    /* TOGGLE_COSTUME: in 1P the stage start's latch sets costume[] */
+    if ((game_state.two_players == 0 &&
+         ultimate_toggle_value(TOGGLE_COSTUME) == 0) ||
+        game_state.costume[slot] == 0) {
+#else
     if (game_state.two_players == 0 || game_state.costume[slot] == 0) {
+#endif
         hunter->by_character.hunter.texlist =
             texture_load_pvm_alloc("ROUGETEX");
         hunter->by_character.hunter.models = model_file_read("ROUGEMDL.PRS");
@@ -7468,6 +7485,11 @@ struct hunt_choice {
  * the hints keep to the current piece, and so does the bonus they earn */
 #define HEARD_PIECE(slot, piece) (HEARD_NEAR(slot) << ((piece) * GAME_PLAYERS))
 
+/* the ULTIMATE page's TREASURE RADAR, latched once a hunt is placed: FALSE
+ * (ORIGINAL) keeps the radar to the current piece, the first not taken, as
+ * SEGA's does. read nowhere else, so a hunt's voice bits stay coherent */
+static Bool hunt_all_pieces;
+
 /* beep for the nearest piece not taken, and say each near voice due. the
  * beep sounds as SEGA's does: in STAGE_PLAY, outside a mini event, while the
  * stage isn't cleared. the voice of a one-player game waits for the same.
@@ -7507,6 +7529,9 @@ static void hunt_sound_radar(struct hunt *hunt)
                 }
                 hunt->voices |= HEARD_PIECE(slot, piece);
             }
+        }
+        if (!hunt_all_pieces) {
+            break;
         }
     }
     if (!playing || nearest > BEEP_RANGE) {
@@ -7620,6 +7645,10 @@ static void hunt_step(struct task *task)
         hunt->mode = HUNT_PLACE;
         /* fall through */
     case HUNT_PLACE:
+#ifdef NONMATCHING
+        hunt_all_pieces = ultimate_toggle_value(TOGGLE_HUNT_RADAR) ==
+                          HUNT_RADAR_ALL_PIECES;
+#endif
         if (state->mission == MISSION_HD) {
             hunt->mode = HUNT_PLAY;
             hunt->placed = HUNT_PIECES;
@@ -8398,7 +8427,15 @@ static void hunt_draw(struct task *task)
 #ifdef NONMATCHING
         /* this side leaves first TRUE, so that each piece not taken shows
          * the gauge its own distance gives (the port's radar, above
-         * hunt_step) */
+         * hunt_step). ORIGINAL dims the others after the current piece, as
+         * SEGA's does, and a two-player screen shows the current piece's
+         * gauge alone, at the piece's own place */
+        if (!hunt_all_pieces) {
+            if (state->two_players != 0) {
+                break;
+            }
+            first = FALSE;
+        }
 #else
         /* @hack spelling: first = count, where first = 0 would do: only the
          * two-player arm counts, and it leaves the loop */

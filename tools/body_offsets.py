@@ -166,6 +166,31 @@ def refreshed(table, placed):
     return ''.join(found).encode()
 
 
+CACHE = Path('build/body-inputs/placed.txt')
+
+
+def cached_sources():
+    """sources(), kept in CACHE with the list of files it read and their
+    times: a run whose files and times match takes the kept answer"""
+    units = {Path(fields[0]) for name in images() for _, fields in rows(Path('config') / name / 'splits.txt')
+             if len(fields) == 4 and fields[0].endswith('.c') and SOURCE.fullmatch(fields[0])}
+    roots = sorted({unit.parts[0] for unit in units})
+    read = sorted(str(path) for root in roots for suffix in ('*.c', '*.h') for path in Path(root).rglob(suffix))
+    tables = sorted(str(path) for path in Path('config').glob('*/splits.txt'))
+    key = '\n'.join(f'{path} {os.stat(path).st_mtime_ns}'
+                    for path in read + tables + [__file__, body_data.__file__])
+    try:
+        kept_key, kept = CACHE.read_text().split('\n=\n')
+        if kept_key == key:
+            return kept.split()
+    except (OSError, ValueError):
+        pass
+    found = [str(path) for path in sources()]
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    CACHE.write_text(key + '\n=\n' + ' '.join(found))
+    return found
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='body_offsets', description=__doc__)
     parser.add_argument('--sources', action='store_true',
@@ -177,7 +202,7 @@ def main(argv=None):
     if args.sources:
         if args.source is not None:
             parser.error('--sources takes no paths')
-        print(*sources())
+        print(*cached_sources())
         return
     if args.output is None:
         parser.error('give SOURCE LISTING OUTPUT')

@@ -16,7 +16,14 @@ struct saved_chao_data {
     struct chao_emotions emotions;
     Uint8 unk_f8[0x368 - 0xf8];
     struct chao_gene gene;
+#ifdef NONMATCHING
+    /* the Dreamcast game leaves the tail unused: the port keeps Battle's
+     * Karate record there (engine/dc/ultimate/battle_save.h) */
+    Uint8 karate[12];
+    Uint8 unk_3c0[0x3e8 - 0x3c0];
+#else
     Uint8 unk_3b4[0x3e8 - 0x3b4];
+#endif
 };
 
 /* a Chao's record in the garden file. saved and live overlap: saved's gene

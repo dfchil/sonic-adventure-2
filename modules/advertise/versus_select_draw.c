@@ -6,7 +6,11 @@
 #include "advertise/menu_draw.h"
 #include "advertise/menu_util.h"
 #include "advertise/menus.h"
+#include "advertise/versus_select.h"
 #include "advertise/versus_select_draw.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/battle_versus.h"
+#endif
 #include "draw/screen.h"
 #include "player/player.h"
 #include "shared/message_sprite.h"
@@ -98,6 +102,12 @@ enum icon {
 #define TITLE_HALF_MOVE ((TITLE_RIGHT - TITLE_LEFT) / 2)
 #define TITLE_Y 180.0F
 #define SIDES_Y 350.0F
+#ifdef NONMATCHING
+/* each player's character beside Battle's list of stages */
+#define PICKER_ICON_LEFT 56.0F
+#define PICKER_ICON_RIGHT 584.0F
+#define PICKER_ICON_Y 440.0F
+#endif
 #define HELP_X 0.0F
 #define HELP_Y 400.0F
 
@@ -627,6 +637,10 @@ static Int versus_select_icon(Int player, Bool lit, Int character)
         }
         break;
     case VERSUS_SELECT_LOOK_COSTUME:
+#ifdef NONMATCHING
+    /* Battle's costume shows the costume's icons */
+    case VERSUS_SELECT_LOOK_BATTLE:
+#endif
         switch (character) {
         case PLAYER_SONIC:
             return COSTUME_ICON_CELL + ICON_SONIC;
@@ -764,6 +778,9 @@ static void versus_select_draw(struct task *task)
 {
     NJS_POINT3 pos;
     Float scale;
+#ifdef NONMATCHING
+    Int row;
+#endif
 
     if (versus_select_view.backdrop_fade != 0.0F) {
         menu_fade_begin(versus_select_view.backdrop_fade);
@@ -850,11 +867,33 @@ static void versus_select_draw(struct task *task)
             versus_select_arrow_draw(TRUE);
         }
     }
+#ifdef NONMATCHING
+    /* Battle's list of stages, while it stands in for the Dreamcast's, and
+     * each player's character in its team's look (Y changes it) */
+    battle_versus_draw();
+    if (battle_versus_showing()) {
+        menu_fade_begin(1.0F);
+        for (row = 0; row < 2; row++) {
+            pos.x = row == 0 ? PICKER_ICON_LEFT : PICKER_ICON_RIGHT;
+            pos.y = PICKER_ICON_Y;
+            pos.z = FRONT_PRIORITY;
+            versus_select_sprite_draw(
+                versus_select_icon(row, TRUE,
+                                   battle_type_pairs[battle_versus_type()]
+                                                    [versus_select_work.swapped ? 1 - row : row]),
+                1.0F, &pos, MENU_SPRITE_ATTR);
+        }
+        menu_tint_end();
+    }
+#endif
 }
 
 static void versus_select_draw_destroy(struct task *task)
 {
     versus_select_release();
+#ifdef NONMATCHING
+    battle_versus_release();
+#endif
 }
 
 void versus_select_draw_create(void)

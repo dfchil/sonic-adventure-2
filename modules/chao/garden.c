@@ -8,6 +8,14 @@
  * by port_stop */
 #include <stdint.h>
 #include "engine/dc/crash.h"
+#ifdef NONMATCHING
+#include "engine/dc/online/online.h"
+#include "engine/dc/ultimate/chao_balloon.h"
+#include "engine/dc/ultimate/chao_motions.h"
+#include "engine/dc/ultimate/goods.h"
+#include "engine/dc/ultimate/hats.h"
+#include "engine/dc/ultimate/market.h"
+#endif
 #include "system/areas.h"
 #endif
 
@@ -17,6 +25,7 @@
 #include "chao/garden_state.h"
 #include "chao/icon.h"
 #include "chao/model.h"
+#include "chao/motion_ids.h"
 #include "chao/garden_save.h"
 #include "chao/race_state.h"
 #include "chao/residents.h"
@@ -173,6 +182,10 @@ void chao_init(void)
      * texture won't load */
     installed_area = CHAO_AREA_NONE;
     load_garden_textures();
+    /* Battle's stats balloon, where the disc holds it (ULTIMATE.md) */
+    chao_balloon_load();
+    /* Battle's Black Market's catalogue and stock rules */
+    market_load();
 #else
     loader_read_prs("Chao_model.PRS", CHAO_MODEL_ARCHIVE);
     loader_read_prs("Chao_motion.PRS", CHAO_MOTION_ARCHIVE);
@@ -303,6 +316,12 @@ void chao_exit(void)
         player_hooks.ripple = NULL;
     }
     particle_core_stop();
+#ifdef NONMATCHING
+    chao_balloon_release();
+    chao_motions_release();
+    hats_release();
+    goods_release();
+#endif
     njSetCheapShadowMode(SHADOW_DEFAULT);
     sound_load_player_sounds();
     game_state.hud_on = 1;
@@ -408,6 +427,23 @@ static void garden_load_area(struct task *task, struct chao_area_head *area)
         garden_previous = garden_current;
         garden_current = garden_next;
     }
+#ifdef NONMATCHING
+    /* online, states in Chao World name the area (PORTS.md#online) */
+    online_garden_area = garden_current;
+    /* the Black Market's purchases come into the garden (ULTIMATE.md) */
+    market_deliver_start(garden_current);
+    /* Battle's Chao motions and hats, once the area's heap has settled:
+     * at the Chao world's start the heap has no room for them */
+    if (!goods_ready()) {
+        goods_load();
+    }
+    if (!hats_ready()) {
+        hats_load();
+    }
+    if (chao_motions_count() == CHAO_ANIM_COUNT) {
+        chao_motions_load();
+    }
+#endif
     particle_core_stop();
     garden_spawn_grid_init();
     garden_area_sound_load();
@@ -653,6 +689,12 @@ void chao_change_area(int area)
             break;
         case GARDEN_OBJECT_CHAO:
             garden_carry_chao(held);
+#ifdef NONMATCHING
+            break;
+        default:
+            /* a fruit, seed or hat goes along, as Battle's (ULTIMATE.md) */
+            market_carry(held);
+#endif
         }
     }
     if (area == CHAO_AREA_LOBBY) {

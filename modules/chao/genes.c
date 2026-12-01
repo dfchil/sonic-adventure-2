@@ -30,7 +30,12 @@
 /* a trait is in one of TRAIT_BANDS bands. band 0 lies below -TRAIT_BAND,
  * band 1 below TRAIT_BAND, and band 2 from TRAIT_BAND up */
 #define TRAIT_BANDS 3
+#ifdef NONMATCHING
+/* Battle's bands (fn_59_34C38) */
+#define TRAIT_BAND 45
+#else
 #define TRAIT_BAND 35
+#endif
 /* each range a new gene's alleles roll below. a skill's run from 0 to 4,
  * and a lifespan's from 0 to 9. a personality trait's run from 0 to 4. a
  * taste's, a TV's and music's run from 0 to 5. a hero gene's alignment
@@ -44,6 +49,24 @@
 /* a hatchling's eye and mouth, by its bands of aggression, kindness and
  * curiosity */
 /* clang-format off */
+#ifdef NONMATCHING
+/* Battle's (fn_59_34C38's lbl_59_data_2AE508 and 2AE524), indexed alike:
+ * its traits +0x14c, +0x14b, +0x14a are aggression, kindness, curiosity */
+static Sint8 default_eyes[TRAIT_BANDS][TRAIT_BANDS][TRAIT_BANDS] = {
+    {{CHAO_EYE_OPEN, CHAO_EYE_OPEN, CHAO_EYE_OPEN},
+     {CHAO_EYE_OPEN, CHAO_EYE_OPEN, CHAO_EYE_OPEN},
+     {CHAO_EYE_OPEN, CHAO_EYE_OPEN, CHAO_EYE_OPEN}},
+    {{CHAO_EYE_HALF_SHUT, CHAO_EYE_OPEN, CHAO_EYE_OPEN},
+     {CHAO_EYE_OPEN, CHAO_EYE_OPEN, CHAO_EYE_GLAD},
+     {CHAO_EYE_OPEN, CHAO_EYE_OPEN, CHAO_EYE_GLAD}},
+    {{CHAO_EYE_NARROW, CHAO_EYE_NARROW, CHAO_EYE_NARROW},
+     {CHAO_EYE_HALF_SHUT, CHAO_EYE_OPEN, CHAO_EYE_GLAD},
+     {CHAO_EYE_OPEN, CHAO_EYE_GLAD, CHAO_EYE_GLAD}}};
+static Sint8 default_mouths[TRAIT_BANDS][TRAIT_BANDS][TRAIT_BANDS] = {
+    {{0, 0, 4}, {8, 0, 4}, {0, 0, 3}},
+    {{0, 1, 1}, {0, 0, 0}, {0, 3, 3}},
+    {{0, 1, 1}, {0, 4, 4}, {3, 3, 3}}};
+#else
 static Sint8 default_eyes[TRAIT_BANDS][TRAIT_BANDS][TRAIT_BANDS] = {
     {{CHAO_EYE_HALF_SHUT, CHAO_EYE_OPEN, CHAO_EYE_OPEN},
      {CHAO_EYE_HALF_SHUT, CHAO_EYE_OPEN, CHAO_EYE_OPEN},
@@ -58,6 +81,7 @@ static Sint8 default_mouths[TRAIT_BANDS][TRAIT_BANDS][TRAIT_BANDS] = {
     {{8, 0, 4}, {8, 8, 4}, {8, 0, 3}},
     {{0, 1, 1}, {0, 0, 0}, {0, 3, 3}},
     {{0, 1, 1}, {0, 4, 4}, {3, 3, 3}}};
+#endif
 /* clang-format on */
 
 void chao_new_gene(struct chao_gene *gene)

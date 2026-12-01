@@ -15,6 +15,9 @@
 #include "chaostgkinder/rooms.h"
 #include "chaostgkinder/services.h"
 #include "chaostgkinder/widget.h"
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/kinder_ultimate.h"
+#endif
 #include "collision/world.h"
 #include "draw/color.h"
 #include "draw/light.h"
@@ -79,6 +82,13 @@ static const struct kinder_object account_objects[] = {
 
 #include "chaostgkinder/rooms/text.inc"
 
+#ifdef NONMATCHING
+static const struct kinder_entrance fortune_entrance = {
+    {0.0F, 0.0F, 0.0F}, 0, 12743, {0.0F, 6.0F, 18.0F}, 0, 0};
+static const struct kinder_object fortune_objects[] = {
+    {kinder_fortune_init, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}}};
+#endif
+
 /* the rows of the black market, the library and the playground hold no land,
  * entrance or object. a request for one of those rooms loads nothing. no door
  * of the corridor leads to them. the account room's exits request the black
@@ -111,7 +121,75 @@ static const struct kinder_room kinder_rooms[KINDER_ROOMS] = {
     {KINDER_EDITOR, FALSE, NULL, &entrances[15], 1, editor_objects,
      ARRAY_COUNT(editor_objects), KINDER_ROOM_NAME_EDITOR},
     {KINDER_ACCOUNT, FALSE, NULL, &entrances[16], 1, account_objects,
-     ARRAY_COUNT(account_objects), KINDER_ROOM_NAME_ACCOUNT}};
+     ARRAY_COUNT(account_objects), KINDER_ROOM_NAME_ACCOUNT}
+#ifdef NONMATCHING
+    ,
+    /* Battle's Fortune-Telling House: its land, and its camera at (0, 6,
+     * 18) (Battle's fn_73_B0B4), load only from the Ultimate Edition's
+     * files */
+    {KINDER_FORTUNE, FALSE, NULL, &fortune_entrance, 1, fortune_objects,
+     ARRAY_COUNT(fortune_objects), "FORTUNE"}
+#endif
+};
+
+#ifdef NONMATCHING
+/* Battle's corridor (Battle's lbl_73_rodata_FD0 and lbl_73_rodata_1024): its
+ * entrances, by Battle's numbers (kinder_ultimate_corridor_entrance), and
+ * its doors, each at its slot (corridor.c's destinations) with Battle's
+ * door model for its room (the house's is the corridor door) and its yaw */
+#define BATTLE_VIEW 12743
+static const struct kinder_entrance battle_corridor_entrances[7] = {
+    {{0.0F, 0.0F, 0.0F}, 16384, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0},
+    {{77.0F, 0.0F, -9.0F}, 49152, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0},
+    {{78.0F, 0.0F, 17.0F}, 0, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0},
+    {{55.0F, 0.0F, 60.0F}, 8192, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0},
+    {{0.0F, 0.0F, 80.0F}, 16384, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0},
+    {{-55.0F, 0.0F, 60.0F}, 24576, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0},
+    {{-78.0F, 0.0F, 17.0F}, 32768, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0}};
+static const struct kinder_object battle_corridor_objects[7] = {
+    {kinder_corridor_init, {0, 0, 0}, {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F}},
+    {kinder_door_init, {0, 0, KINDER_CORRIDOR}, {0.0F, 0.0F, -24.0F},
+     {0.0F, 0.0F, 0.0F}},
+    {kinder_door_init, {1, 0, KINDER_BLACK_MARKET}, {78.2F, 0.0F, -24.5F},
+     {0.0F, 0.0F, 0.0F}},
+    {kinder_door_init, {2, 40050, KINDER_CLASSROOM}, {57.0F, 0.0F, 67.6F},
+     {0.0F, 0.0F, 0.0F}},
+    {kinder_door_init, {3, 25486, KINDER_HEALTH_CENTER}, {-57.0F, 0.0F, 67.6F},
+     {0.0F, 0.0F, 0.0F}},
+    {kinder_door_init, {4, 18204, KINDER_FORTUNE}, {-87.0F, 0.0F, 15.3F},
+     {0.0F, 0.0F, 0.0F}},
+    {kinder_door_init, {5, 0, KINDER_PRINCIPAL}, {0.0F, 0.0F, 88.3F},
+     {0.0F, 0.0F, 0.0F}}};
+static const struct kinder_object market_objects[] = {
+    {kinder_market_init, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}}};
+
+/* room as the Ultimate Edition has it, in *copy where it differs */
+static const struct kinder_room *ultimate_room(const struct kinder_room *room,
+                                               struct kinder_room *copy)
+{
+    if (!kinder_ultimate_active()) {
+        return room;
+    }
+    *copy = *room;
+    switch (room->id) {
+    case KINDER_CORRIDOR:
+        copy->entrances = battle_corridor_entrances;
+        copy->entrance_count = ARRAY_COUNT(battle_corridor_entrances);
+        copy->objects = battle_corridor_objects;
+        copy->object_count = ARRAY_COUNT(battle_corridor_objects);
+        break;
+    case KINDER_BLACK_MARKET:
+        /* the Dreamcast's entrance 9, which no Dreamcast room took, is
+         * Battle's black market camera at (0, 7, 8) */
+        copy->entrances = &entrances[9];
+        copy->entrance_count = 1;
+        copy->objects = market_objects;
+        copy->object_count = ARRAY_COUNT(market_objects);
+        break;
+    }
+    return copy;
+}
+#endif
 
 #ifdef NONMATCHING
 /* the land's buffer from the end of the SDK code's BSS, where this side's
@@ -200,6 +278,9 @@ static void load_room(struct task *task)
     struct task_work *player;
     const struct kinder_object *object;
     struct task_work *work;
+#ifdef NONMATCHING
+    struct kinder_room ultimate_copy;
+#endif
 
 #ifdef NONMATCHING
     /* this side loads no room for a negative entrance, which indexes the room's
@@ -211,8 +292,13 @@ static void load_room(struct task *task)
     for (room = kinder_rooms;
          room < kinder_rooms + KINDER_ROOMS && room->id != next_room; room++) {
     }
-    if (room >= kinder_rooms + KINDER_ROOMS ||
-        room->entrance_count <= next_entrance) {
+    if (room >= kinder_rooms + KINDER_ROOMS) {
+        return;
+    }
+#ifdef NONMATCHING
+    room = ultimate_room(room, &ultimate_copy);
+#endif
+    if (room->entrance_count <= next_entrance) {
         return;
     }
     entrance = &room->entrances[next_entrance];
@@ -230,6 +316,13 @@ static void load_room(struct task *task)
     }
     world_land_stop();
     land = room->land;
+#ifdef NONMATCHING
+    /* the Ultimate Edition's rooms take Battle's lands, once the last land
+     * has stopped */
+    if (kinder_ultimate_active()) {
+        land = kinder_ultimate_land(room->id);
+    }
+#endif
     if (land) {
         world_land_start(land);
         world_build_land(land, (Uint32)LAND_BUILD_AREA);
@@ -283,6 +376,9 @@ static void load_room(struct task *task)
     case KINDER_LIBRARY:
     case KINDER_PRINCIPAL:
     case KINDER_PLAYGROUND:
+#ifdef NONMATCHING
+    case KINDER_FORTUNE:
+#endif
         camera_push_user_mode(0, kinder_room_camera);
         room_flags |= CAMERA_PUSHED;
         break;
@@ -313,7 +409,7 @@ static void load_room(struct task *task)
             /* this side gives a corridor door of ang.z 0 the model and slot
              * that corridor_door_models holds for it. the disc-free build's
              * doors have ang.z 0 */
-            if (room->id == KINDER_CORRIDOR &&
+            if (room->id == KINDER_CORRIDOR && !kinder_ultimate_active() &&
                 object->step == kinder_door_init && work->ang.z == 0) {
                 work->ang.z =
                     corridor_door_models[object - (corridor_objects + 1)];
@@ -364,6 +460,10 @@ static void kinder_room_update(struct task *task)
         next_entrance = 0;
         garden_camera_start();
         garden_camera = garden_camera_create();
+#ifdef NONMATCHING
+        /* Battle's Kindergarten where the disc holds it (ULTIMATE.md) */
+        kinder_ultimate_start();
+#endif
         load_room(task);
         texture_load_pvm("AL_STG_KINDER_OBJ_TEX", &kinder_object_texlist);
         kinder_banner_load();
@@ -441,6 +541,9 @@ static void kinder_room_stop(struct task *task)
     kinder_messages_release(KINDER_SERVICE_BANK);
     kinder_message_texture_release();
     world_land_stop();
+#ifdef NONMATCHING
+    kinder_ultimate_stop();
+#endif
     kinder_widgets_stop();
     kinder_network_stop();
 }
@@ -455,6 +558,12 @@ void chaostgkinder_step(struct task *task)
 void kinder_request_room(Sint32 room, Sint32 entrance)
 {
     if (!(room_flags & ROOM_REQUESTED)) {
+#ifdef NONMATCHING
+        /* Battle numbers the corridor's entrances its own way */
+        if (room == KINDER_CORRIDOR) {
+            entrance = kinder_ultimate_corridor_entrance(entrance);
+        }
+#endif
         next_room = room;
         next_entrance = entrance;
         room_flags |= ROOM_REQUESTED;

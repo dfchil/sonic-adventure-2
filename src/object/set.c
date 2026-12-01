@@ -9,6 +9,9 @@
 #include <string.h>
 #endif
 
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/battle_stage.h"
+#endif
 #include "camera/camera.h"
 #include "hud/hud.h"
 #include "object/placement.h"
@@ -1305,7 +1308,12 @@ struct set_head *set_read_stage(const char *prefix, int min_entries)
     int size;
 
     if (prefix == NULL) {
+#ifdef NONMATCHING
+        /* a Battle 2P stage reads its own layouts (battle_stage.h) */
+        sprintf(stage_prefix, "set%04d", battle_stage_file_number(stage_current_id()));
+#else
         sprintf(stage_prefix, "set%04d", stage_current_id());
+#endif
         prefix = stage_prefix;
     }
     if (game_state.two_players) {
