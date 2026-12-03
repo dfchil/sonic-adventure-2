@@ -16,6 +16,8 @@
 #ifdef NONMATCHING
 /* title_screen_start, which this side's chapter step calls */
 #include "advertise/title_screen.h"
+/* TOGGLE_FULL_STORY's arming */
+#include "engine/dc/ultimate/player_toggles.h"
 #endif
 #include "save/save.h"
 #include "sound/adx.h"
@@ -313,6 +315,9 @@ Bool story_select_step(void)
         break;
     case STEP_CONTINUE:
         if (!menu_works.work_03->moving) {
+#ifdef NONMATCHING
+            ultimate_full_story_arm(menu_works.work_03->story + SEQUENCE_HERO);
+#endif
             menu_start_sequence_at(
                 menu_works.work_03->story + SEQUENCE_HERO,
                 save_data.progress[menu_works.work_03->story]);
@@ -358,11 +363,18 @@ static void story_select_panels_show(void)
 static void story_select_play_story(int story)
 {
     synopsis_select(story, save_data.progress[story]);
+#ifdef NONMATCHING
+    /* TOGGLE_FULL_STORY: a story played from its progress runs on */
+    ultimate_full_story_arm(story + SEQUENCE_HERO);
+#endif
     menu_start_sequence_at(story + SEQUENCE_HERO, save_data.progress[story]);
 }
 
 static void story_select_play_chapter(int story, int chapter)
 {
+#ifdef NONMATCHING
+    ultimate_full_story_disarm(); /* a chapter is a replay */
+#endif
     menu_start_sequence_at(story + SEQUENCE_HERO,
                            chapters[story][chapter].step);
 }

@@ -1236,6 +1236,89 @@ game's sites call them under NONMATCHING. No ULTSTAGE.
 Host test: tests/test_toggles.py test_simple_toggles
 (tests/ultimate/toggles_simple.c).
 
+### Super form (id 12, 2026-11-30)
+
+HANDOFF_super_form.md, on the framework. TOGGLE_SUPER_FORM: OFF / ON
+(Final Hazard's boss_07.adx while super) / STAGE MUSIC; GAMEPLAY (the room
+host's value; taints the run); shown once Last Story is cleared. With it on,
+Sonic or Shadow (not Amy or Metal Sonic) presses D-pad Up at 50 rings in an
+action stage below STAGE_BOSS_BIGFOOT, not a versus stage, 1P, not a demo:
+super. Up again, 0 rings, a miss or the stage's end turns him back. One ring
+drains every 60 steps of STAGE_PLAY (not paused, not after the clear);
+PLAYER_INVINCIBLE is set every step; top_speed x1.5, full_speed x1.4,
+ground/air accel x1.5, jump_speed x1.15 (super_form_table.c super_tuning,
+a first guess), restored bit-exact on the way back.
+
+No ULTSTAGE: the code is resident, `1st_read:` engine/dc/ultimate/
+super_form.c (engine glue) and super_form_table.c (pure, host-tested),
+~2.8 KB code and ~6 KB BSS in the Ultimate area. toggles_stage.c calls
+ultimate_super_started after the stage overlay's init (players and their
+files are in) and ultimate_super_stopping before its exit. Started makes a
+manager task at PLAYER_LEVEL (a miss's task_destroy_levels_2_to_5 keeps it)
+that wraps the Sonic/Shadow player task's step, draw and destructor in
+slots 0 (local) and 1 (online remote). The draw swaps, for one call, the
+record's action table (body 0/65 -> 328/355, the ball -> the spin on the
+super body), the texlist, and the motion callback's node slots (so unk_230
+and the hand/foot points follow the super body); upgrades and costume
+parts are hidden for that call; Shadow's run parts are skipped. In events
+(PLAYER_MODE_EVENT with an event) he draws normally.
+
+Files and memory: SSONICMDL.PRS (81,456 B decoded) or SSHADOWMDL.PRS
+(95,144 B) through loader_read_prs_alloc into the heap, and SSONICTEX
+(84,576 B PVM) or SSHADOWTEX (39,344 B) into VRAM with a small heap texlist,
+loaded when the player is wrapped (stage start; an online remote when it
+appears) and freed when it is unwrapped or destroyed. Shared per character
+(an online pair of Sonics loads one copy). The heap is the only place that
+does not collide with the stage overlay (0x8c500000 to the stage's models
+build area, to 0x8cb00000) or the boss overlays. Guard: the load runs only
+where syMallocStat's biggest block is at least the model file + 160 KB
+(SUPER_HEAP_RESERVE); a failed read, a failed PVM, super slots already taken
+or a short heap turn the form off for that character until the next stage
+(no retry, no crash). The file's copies of the character's own slots (0-24,
+65-99) that filled empty slots are taken back out, so a costume's table is
+unchanged. Heap in a stage is not yet measured (see ULTIMATE_TODO.md).
+
+Online: struct online_state's spare Uint16 (`unused`) carries bit 0 =
+this console's player super (ultimate_super_bits); the remote's comes back
+in ultimate_super_remote, which the remote slot follows without ring checks
+or drain. Buttons: Up is read only in STAGE_PLAY from player_pad_records;
+the port chord masks the d-pad while latched; the hidden kart's Up is on
+the kart select (advertise/cart), never in a stage; light dash (X) and
+character select (Y on the mission list) don't use Up.
+
+Host test: tests/test_super_form.py (tests/ultimate/super_form.c: tables
+against the game's sonic/shadow_animations.inc, tuning round trip, stage
+test, and the manager's life with engine stubs).
+
+### The player toggles (ids 13..16, 2026-11-30)
+
+HANDOFF_toggles_player.md, on the framework. No ULTRES table and no
+ULTSTAGE: the helpers are resident, `1st_read:` engine/dc/ultimate/
+player_toggles.c (in ULTIMATE.BIN); the game's sites call them directly
+under NONMATCHING.
+
+| toggle | values, class, unlock | where | what |
+|---|---|---|---|
+| TOGGLE_CHARACTER_SELECT | OFF/ON, GAMEPLAY, always | advertise stage_map.c, stage_map_menu.c; sonic.c, knuckles.c, walker.c makers; stg28 cave_util.c, stg18 lagoon_util.c; shared wood/iron box, stg22 floating box | Y on the mission list (stage cells only, not Green Hill, Cannon's Core, kart or Chao World) cycles the cell type's open characters: speed Sonic, Shadow, Amy, Metal Sonic; hunt Knuckles, Rouge, Tikal, Chaos 0; mech Tails's, Eggman's, Chao Walker, Dark Chao Walker. An other look opens by its base's top award (awards[0..5]) and never under the X/H costume themes. Reopening the missions resets the choice to the cell's character. The choice's icon draws left of the mission icons (other looks: the base icon tinted). stage_map_start sets stage_character(0) and the resident play-as state (stage, owner, character, alt); the six makers' 2P-only gates also open for slot 0 where ultimate_play_as_alt (1P, not a demo, that stage). game_state.alt_character is never written. Shadow standing in on a Sonic stage gets the bounce bracelet bit for the boxes' tests (ultimate_break_upgrades); Pyramid Cave's combo tests accept Shadow and Dry Lagoon's attack test accepts Knuckles. The menus' entry clears it |
+| TOGGLE_LIGHT_DASH_BUTTON | OFF/ON, COSMETIC, always | sonic.c sonic_test_action | ON: X light-dashes whenever the dash is offered; B never dashes (the other offer, or none, so the step's somersault or bounce runs); X with no dash does the chosen action. Per slot |
+| TOGGLE_FAST_MECHS | NORMAL/GROUND/FULL, GAMEPLAY, always | stage.c stage_start (before the players are made); advertise.c menu entry | rows PLAYER_TAILS_MECH and PLAYER_EGGMAN_MECH of character_constants take SA1 E-102 Gamma's values (handoff 4.5): GROUND top/trot/run/sprint/crash/full speeds, ground and brake drag, resist x/y; FULL also jump hold/speed/lift, ground accel, still grip, gravity. Sizes never change. player_register's space overrides still apply after. Restored at each stage start (then re-applied) and at the menus' entry |
+| TOGGLE_FULL_STORY | OFF/ON, COSMETIC, always | advertise story_select.c; sequence.c apply_step STEP_TABLE_END | a Hero or Dark story played from the story select (its progress) is armed; at its table end the other story starts (at its saved progress, 0 where that is at its end) where its ending isn't seen (award or this run's game_bits), else Last where both are. Last's end goes to the menus. A chapter replay and the menus' entry disarm |
+
+Unlock is UNLOCK_ALWAYS for Full Story too (the handoff's "a story
+cleared" would hide it on exactly the fresh save where Hero runs into
+Dark: a cleared story opens as a chapter list, which never arms).
+
+Buttons: Y on the stage map's mission list (character select) vs the
+hidden kart's Y/Up on the kart race's driver step (another menu, another
+mode); X light dash in STAGE_PLAY vs the leaderboard screen's X (Change
+Filter), which runs from the pause while the stage is held (stage_run_held:
+no player step) or from the menus; Up is super form's in STAGE_PLAY and
+used by none of these. The options' toggles page uses Up/Down/Left/Right/
+A/B only.
+
+Host test: tests/test_toggles.py test_player_toggles
+(tests/ultimate/player_toggles.c, with sequence.c for the chaining).
+
 ## Leaderboards (2026-11-30)
 
 The PC/360 leaderboards on the Dreamcast, against the adventure-online

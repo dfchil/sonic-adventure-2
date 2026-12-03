@@ -75,7 +75,7 @@ class StorySequence(unittest.TestCase):
     def test_steps_mini_event_and_table_end(self):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / 'story'
-            compile_host(program, '-std=c89', '-O2', '-Dinline=__inline__', '-Isrc', '-Imodules',
+            compile_host(program, '-std=c89', '-O2', '-Dinline=__inline__', '-I.', '-Isrc', '-Imodules',
                          'src/system/sequence.c', 'tests/sequence/steps.c')
             subprocess.run([program], check=True)
 

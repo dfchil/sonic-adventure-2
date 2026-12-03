@@ -81,5 +81,13 @@ Int stage_map_mission_open(void);
  * found it. a cell lights once save_data has a rank in its stage's first
  * mission. Chao World's lights once a character has visited it */
 Bool stage_map_cell_lit(Int cell);
+#ifdef NONMATCHING
+/* TOGGLE_CHARACTER_SELECT (engine/dc/ultimate/player_toggles.h): the
+ * missions' choice of character. reset goes back to the cursor's cell's own
+ * character; cycle moves to the next open one of its type, TRUE where it
+ * moved (FALSE where the toggle is off or the cell isn't a stage's) */
+void stage_map_play_as_reset(void);
+Bool stage_map_play_as_cycle(void);
+#endif
 
 #endif

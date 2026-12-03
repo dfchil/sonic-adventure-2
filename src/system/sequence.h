@@ -81,5 +81,10 @@ void sequence_play_mini_event(void);
 /* TRUE where sequence_play_mini_event would start a mini event, and FALSE
  * otherwise */
 Bool sequence_mini_event_due(void);
+#ifdef NONMATCHING
+/* the steps of a story's table (SEQUENCE_HERO, SEQUENCE_DARK or
+ * SEQUENCE_LAST), its STEP_TABLE_END included; 0 for another sequence */
+Uint32 sequence_step_count(int sequence);
+#endif
 
 #endif

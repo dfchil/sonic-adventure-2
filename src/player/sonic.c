@@ -1,5 +1,6 @@
 #ifdef NONMATCHING
 #include "engine/dc/ultimate/toggles.h"
+#include "engine/dc/ultimate/player_toggles.h"
 #endif
 /* Sonic and Shadow, and Amy and Metal Sonic in their places in a two-player
  * game. this holds their makers, and their task's step, draw and actions */
@@ -440,7 +441,13 @@ void sonic_create(int slot)
     struct player *sonic;
     struct player *record;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: the stage map's other look, in 1P too */
+    if ((game_state.two_players != 0 && game_state.alt_character[slot] != 0) ||
+        ultimate_play_as_alt(slot)) {
+#else
     if (game_state.two_players != 0 && game_state.alt_character[slot] != 0) {
+#endif
         amy_create(slot);
         return;
     }
@@ -634,7 +641,13 @@ void shadow_create(int slot)
     struct player *sonic;
     struct player *record;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: the stage map's other look, in 1P too */
+    if ((game_state.two_players != 0 && game_state.alt_character[slot] != 0) ||
+        ultimate_play_as_alt(slot)) {
+#else
     if (game_state.two_players != 0 && game_state.alt_character[slot] != 0) {
+#endif
         metal_sonic_create(slot);
         return;
     }
@@ -6528,6 +6541,14 @@ int sonic_test_action(struct task_work *work, struct player_motion *motion,
     if (count == index) {
         action = record->actions[0];
     }
+#ifdef NONMATCHING
+    /* TOGGLE_LIGHT_DASH_BUTTON: X light-dashes, B never does. where B
+     * leaves no action, the step's own B moves (somersault, bounce) run */
+    action = ultimate_light_dash_pick(record, action);
+    if (action < 0) {
+        return SONIC_ACTION_NONE;
+    }
+#endif
     record->action_taken = action;
     switch (action) {
     case PLAYER_MODE_SONIC_LIGHT_DASH:

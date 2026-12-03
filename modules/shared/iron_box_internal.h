@@ -80,6 +80,15 @@ enum iron_box_mode { MODE_WHOLE, MODE_BROKEN, MODE_GONE };
       ((upgrades) & (UPGRADE_BIT(UPGRADE_SONIC_FLAMERING) |                    \
                      UPGRADE_BIT(UPGRADE_SHADOW_FLAMERING)))))
 
+/* player 0's upgrades as the box tests them. TOGGLE_CHARACTER_SELECT:
+ * Shadow standing in on Sonic's stage counts the bounce bracelet */
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/player_toggles.h"
+#define BOX_UPGRADES() ultimate_break_upgrades(player_records[0])
+#else
+#define BOX_UPGRADES() (player_records[0]->upgrades)
+#endif
+
 /* the work's tick holds the low byte of ang.z, the box's animal byte of
  * object/animal.h. its ANIMAL_CHANCE_BITS hold the chance, in percent, that
  * the box releases its animal. a chance of ANIMAL_CERTAIN or more is

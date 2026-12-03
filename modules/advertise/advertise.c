@@ -1,5 +1,6 @@
 #ifdef NONMATCHING
 #include "engine/dc/ultimate/toggles.h"
+#include "engine/dc/ultimate/player_toggles.h"
 #endif
 /* ADVERTISE.PRS's init and exit, which its head names. the program runs the
  * fake title or the menus */
@@ -41,6 +42,7 @@ void advertise_init(void)
 {
 #ifdef NONMATCHING
     ultimate_toggles_menu_entered();
+    ultimate_player_menu_entered(); /* play-as, Full Story, the mech rows */
 #endif
     frame_pacing_init(FRAME_BLANKS, FRAME_STEPS);
     task_init();

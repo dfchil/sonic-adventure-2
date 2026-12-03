@@ -8,6 +8,9 @@
 /* music_play_deferred, which this side's sequence_play_mini_event calls where
  * the event won't start */
 #include "sound/adx.h"
+/* TOGGLE_FULL_STORY's chaining at a story's end */
+#include "engine/dc/ultimate/player_toggles.h"
+#include "save/save.h"
 #endif
 #include "stage/stage.h"
 #include "system/game_state.h"
@@ -293,6 +296,42 @@ static void apply_sequence_step(const struct sequence_step *steps, Uint32 count)
 #define APPLY_STEPS(steps) apply_step(&(steps)[game_flags[FLAG_SEQUENCE_STEP]])
 #endif
 
+#ifdef NONMATCHING
+Uint32 sequence_step_count(int sequence)
+{
+    switch (sequence) {
+    case SEQUENCE_HERO:
+        return ARRAY_COUNT(hero_steps);
+    case SEQUENCE_DARK:
+        return ARRAY_COUNT(dark_steps);
+    case SEQUENCE_LAST:
+        return ARRAY_COUNT(last_steps);
+    }
+    return 0;
+}
+
+/* TOGGLE_FULL_STORY: at an armed story's table end, start the next story
+ * at its saved progress (step 0 where that lies at or past its table's
+ * end), and apply that step. FALSE where nothing chains */
+static Bool full_story_chain(void)
+{
+    int next = ultimate_full_story_next();
+    Uint32 step;
+
+    if (next == SEQUENCE_NONE) {
+        return FALSE;
+    }
+    step = save_data.progress[next - SEQUENCE_HERO];
+    if (step + 1 >= sequence_step_count(next)) {
+        step = 0;
+    }
+    sequence_start(next);
+    game_flags[FLAG_SEQUENCE_STEP] = step;
+    sequence_apply_step();
+    return TRUE;
+}
+#endif
+
 void sequence_start(int sequence)
 {
     game_flags[FLAG_SEQUENCE] = sequence;
@@ -470,6 +509,11 @@ static void apply_step(const struct sequence_step *step)
             (record->next_mode = GAME_MODE_SEQUENCE);
         break;
     case STEP_TABLE_END:
+#ifdef NONMATCHING
+        if (full_story_chain()) {
+            break;
+        }
+#endif
         record->mode = GAME_MODE_TO_MENU;
         break;
     }

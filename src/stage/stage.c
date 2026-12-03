@@ -1,6 +1,7 @@
 #ifdef NONMATCHING
 #include "engine/dc/ultimate/toggles.h"
 #include "engine/dc/ultimate/toggles_simple.h"
+#include "engine/dc/ultimate/player_toggles.h"
 #endif
 /* the current stage and its players' characters. stage_step runs a stage
  * from its title card to its end */
@@ -515,6 +516,7 @@ Bool stage_start(void)
 #ifdef NONMATCHING
     ultimate_stage_starting();
     ultimate_costume_latch(); /* before the stage's players are made */
+    ultimate_fast_mechs_apply(); /* TOGGLE_FAST_MECHS: the mechs' rows */
 #endif
     stage_mode = STAGE_ENTER;
     stage_end_kind = STAGE_END_NONE;

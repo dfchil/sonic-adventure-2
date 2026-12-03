@@ -1,5 +1,6 @@
 /* Hooks never outlive their owning overlay. ULTSTAGE loading is deferred. */
 #include "engine/dc/ultimate/toggles.h"
+#include "engine/dc/ultimate/super_form.h"
 #define HOOKS 8
 static struct { void (*started)(void); void (*stopping)(void); } hooks[HOOKS];
 static int count;
@@ -25,6 +26,7 @@ void ultimate_overlay_started(void)
     if (active) return; /* retry keeps the installed overlay's hooks */
     active = TRUE;
     /* Resident feature callbacks belong here, before overlay callbacks. */
+    ultimate_super_started();
     for (i = 0; i < count; ++i) if (hooks[i].started) hooks[i].started();
 }
 void ultimate_overlay_stopping(void)
@@ -33,6 +35,7 @@ void ultimate_overlay_stopping(void)
     if (!active) return;
     if (active) for (i = count - 1; i >= 0; --i)
         if (hooks[i].stopping) hooks[i].stopping();
+    ultimate_super_stopping();
     count = 0;
     active = FALSE;
 }

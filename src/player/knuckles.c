@@ -1,5 +1,6 @@
 #ifdef NONMATCHING
 #include "engine/dc/ultimate/toggles.h"
+#include "engine/dc/ultimate/player_toggles.h"
 #endif
 /* the treasure hunters: Knuckles and Rouge, and Tikal and Chaos 0 in their
  * places in a two-player game. their task, its draws and moves, their
@@ -349,7 +350,13 @@ void knuckles_create(int slot)
     struct player *hunter;
     struct player *record;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: the stage map's other look, in 1P too */
+    if ((game_state.two_players != 0 && game_state.alt_character[slot] != 0) ||
+        ultimate_play_as_alt(slot)) {
+#else
     if (game_state.two_players != 0 && game_state.alt_character[slot] != 0) {
+#endif
         tikal_create(slot);
         return;
     }
@@ -458,7 +465,13 @@ void rouge_create(int slot)
     struct player *hunter;
     struct player *record;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: the stage map's other look, in 1P too */
+    if ((game_state.two_players != 0 && game_state.alt_character[slot] != 0) ||
+        ultimate_play_as_alt(slot)) {
+#else
     if (game_state.two_players != 0 && game_state.alt_character[slot] != 0) {
+#endif
         chaos0_create(slot);
         return;
     }

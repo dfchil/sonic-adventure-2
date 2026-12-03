@@ -192,7 +192,7 @@ landing:
                     work->pos.x, work->pos.y + FLOOR_LOOK_HEIGHT, work->pos.z,
                     &ang);
             }
-            if (player_records[0]->upgrades & NO_PUSH_UPGRADES) {
+            if (BOX_UPGRADES() & NO_PUSH_UPGRADES) {
                 work->collision->shapes->flags |= SHAPE_HURT_NO_PUSH;
             } else {
                 work->collision->shapes->flags &= ~SHAPE_HURT_NO_PUSH;
@@ -252,7 +252,7 @@ landing:
             }
             work->submode = MODE_GONE;
         }
-        if (player_records[0]->upgrades & NO_PUSH_UPGRADES) {
+        if (BOX_UPGRADES() & NO_PUSH_UPGRADES) {
             work->collision->shapes->flags |= SHAPE_HURT_NO_PUSH;
         } else {
             work->collision->shapes->flags &= ~SHAPE_HURT_NO_PUSH;

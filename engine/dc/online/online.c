@@ -1,5 +1,6 @@
 #ifdef NONMATCHING
 #include "engine/dc/ultimate/toggles.h"
+#include "engine/dc/ultimate/super_form.h"
 #endif
 /* online play (online.h). the session runs the link and the network core,
  * sends this console's player 15 times a second, and plays each remote
@@ -75,7 +76,7 @@ struct online_state {
     Sint16 anim; /* the animation playing, by its number */
     Float anim_frame;
     Uint16 stick_ang;
-    Uint16 unused;
+    Uint16 unused; /* bit 0: the player is super (TOGGLE_SUPER_FORM) */
     Float stroke;
     Uint32 on;
     Uint32 press; /* every button pressed since the last state */
@@ -354,6 +355,7 @@ static void control_step(struct task *task)
         /* the remote's player task is gone: the slot is free again */
         online_remote_slots &= ~(1u << REMOTE_SLOT);
         remote_wire = 0;
+        ultimate_super_remote = 0;
     }
     if (!playing()) {
         return;
@@ -361,6 +363,7 @@ static void control_step(struct task *task)
     if (wire == 0 || (ONLINE_REMOTE(REMOTE_SLOT) && remote_wire != wire)) {
         /* the remote left this place, went quiet or left the room: after
          * GONE_FRAMES its puppet goes, and comes back when it does */
+        ultimate_super_remote = 0;
         if (ONLINE_REMOTE(REMOTE_SLOT) && ++remote_gone == GONE_FRAMES) {
             if (pose != NULL) {
                 task_kill(pose);
@@ -404,6 +407,7 @@ static void control_step(struct task *task)
     fresh = peer->states != remote_applied;
     remote_applied = peer->states;
     apply_pad(state, fresh);
+    ultimate_super_remote = (Uint8)(state->unused & 1);
     if (fresh) {
         online_debug.fresh++;
         apply_place(state);
@@ -417,6 +421,7 @@ static void control_destroy(struct task *task)
     online_remote_slots = 0;
     remote_wire = 0;
     remote_gone = 0;
+    ultimate_super_remote = 0;
 }
 
 static void send_state(void)
@@ -459,6 +464,7 @@ static void send_state(void)
     state.pushed = (Uint8)pad_stick_pushed[0];
     state.on = player_pad_records[0].on;
     state.press = presses;
+    state.unused = (Uint16)(ultimate_super_bits & 1);
     presses = 0;
     netcore_state(&net, &state, sizeof(state));
 }

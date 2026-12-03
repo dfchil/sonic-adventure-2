@@ -126,7 +126,13 @@ Bool rouge_attacking(struct task *task)
     struct player *record = player_records[slot];
     int mode;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: Knuckles standing in attacks the same modes */
+    if (record->character != PLAYER_ROUGE &&
+        record->character != PLAYER_KNUCKLES) {
+#else
     if (record->character != PLAYER_ROUGE) {
+#endif
         return FALSE;
     }
     mode = work->mode;

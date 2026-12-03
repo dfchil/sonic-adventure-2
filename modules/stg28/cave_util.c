@@ -105,7 +105,13 @@ Bool cave_sonic_combo_or_bounce(struct task *task)
     struct player *record = player_records[slot];
     int mode;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: Shadow standing in combos the same modes */
+    if (record->character != PLAYER_SONIC &&
+        record->character != PLAYER_SHADOW) {
+#else
     if (record->character != PLAYER_SONIC) {
+#endif
         return FALSE;
     }
     mode = work->mode;
@@ -127,7 +133,13 @@ Bool cave_sonic_in_combo(struct task *task)
     struct player *record = player_records[slot];
     int mode;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: Shadow standing in combos the same modes */
+    if (record->character != PLAYER_SONIC &&
+        record->character != PLAYER_SHADOW) {
+#else
     if (record->character != PLAYER_SONIC) {
+#endif
         return FALSE;
     }
     mode = work->mode;

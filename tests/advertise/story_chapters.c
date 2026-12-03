@@ -32,6 +32,10 @@ void title_screen_start(void)
 {
     title_starts++;
 }
+/* TOGGLE_FULL_STORY (engine/dc/ultimate/player_toggles.c): a chapter
+ * disarms; tests/ultimate/player_toggles.c covers the chaining */
+void ultimate_full_story_arm(int sequence) { (void)sequence; }
+void ultimate_full_story_disarm(void) {}
 void menu_start_sequence_at(int sequence, int step)
 {
     selected_story = sequence;

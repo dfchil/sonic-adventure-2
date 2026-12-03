@@ -1,5 +1,6 @@
 #ifdef NONMATCHING
 #include "engine/dc/ultimate/toggles.h"
+#include "engine/dc/ultimate/player_toggles.h"
 #endif
 /* the walkers, the mechs Eggman and Tails drive. in a two-player game the dark
  * Chao walker can stand in for Eggman's. the Chao walker can stand in for
@@ -494,7 +495,13 @@ void walker_create_eggman(int slot)
     struct player *walker;
     struct player *record;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: the stage map's other look, in 1P too */
+    if ((game_state.two_players != 0 && game_state.alt_character[slot] != 0) ||
+        ultimate_play_as_alt(slot)) {
+#else
     if (game_state.two_players != 0 && game_state.alt_character[slot] != 0) {
+#endif
         walker_create_bwalk(slot);
         return;
     }
@@ -591,7 +598,13 @@ void walker_create_tails(int slot)
     struct player *walker;
     struct player *record;
 
+#ifdef NONMATCHING
+    /* TOGGLE_CHARACTER_SELECT: the stage map's other look, in 1P too */
+    if ((game_state.two_players != 0 && game_state.alt_character[slot] != 0) ||
+        ultimate_play_as_alt(slot)) {
+#else
     if (game_state.two_players != 0 && game_state.alt_character[slot] != 0) {
+#endif
         walker_create_cwalk(slot);
         return;
     }

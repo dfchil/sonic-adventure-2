@@ -27,3 +27,14 @@ class Toggles(unittest.TestCase):
                          'engine/dc/ultimate/toggles.c',
                          'engine/dc/ultimate/toggles_simple.c', '-lm')
             subprocess.run([program], check=True)
+
+    def test_player_toggles(self):
+        """Character select's picker and gate, the light dash button, the mech rows and Full Story's chaining."""
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'player_toggles'
+            compile_host(program, '-std=c99', '-O2', '-DNONMATCHING', '-I.',
+                         '-Isrc', '-Imodules', 'tests/ultimate/player_toggles.c',
+                         'engine/dc/ultimate/toggles.c',
+                         'engine/dc/ultimate/player_toggles.c',
+                         'src/system/sequence.c')
+            subprocess.run([program], check=True)

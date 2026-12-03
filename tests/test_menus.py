@@ -56,7 +56,7 @@ class StoryChapters(unittest.TestCase):
                                     for chapter in range(count)]
                             (tables / f'{name}_chapters.inc').write_text(',\n'.join(rows))
                     program = generated / 'chapters'
-                    compile_host(program, '-std=c89', '-O2', '-Dinline=__inline__', '-Isrc', '-Imodules',
+                    compile_host(program, '-std=c89', '-O2', '-Dinline=__inline__', '-I.', '-Isrc', '-Imodules',
                                  '-I', generated / 'modules', owner, 'tests/advertise/story_chapters.c')
                     subprocess.run([program, mode], check=True)
 

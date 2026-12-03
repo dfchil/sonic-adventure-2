@@ -308,10 +308,18 @@ static void box_knock(struct task *task)
         BOUNCE_LOW(axis, BOX(task)->home.axis + work->scl.axis)                \
     }
 
+/* player 0's upgrades as the box tests them. TOGGLE_CHARACTER_SELECT:
+ * Shadow standing in on Sonic's stage counts the bounce bracelet */
+#ifdef NONMATCHING
+#include "engine/dc/ultimate/player_toggles.h"
+#define BOX_UPGRADES() ultimate_break_upgrades(player_records[0])
+#else
+#define BOX_UPGRADES() (player_records[0]->upgrades)
+#endif
 /* whether player 0's upgrades put SHAPE_HURT_NO_PUSH in the box's shape */
 #ifdef GADGET_WOOD
 #define HURT_NO_PUSH()                                                         \
-    (player_records[0]->upgrades &                                             \
+    (BOX_UPGRADES() &                                                          \
      (UPGRADE_BIT(UPGRADE_SONIC_RUBBERUNIT) |                                  \
       UPGRADE_BIT(UPGRADE_KNUCKLES_CLAWS) | UPGRADE_BIT(UPGRADE_ROUGE_NAILS)))
 #else
@@ -488,7 +496,7 @@ static void box_step(struct task *task)
         } else {
             work->timer++;
 #ifdef GADGET_IRON
-            upgrades = player_records[0]->upgrades;
+            upgrades = BOX_UPGRADES();
 #endif
             if (HURT_NO_PUSH()) {
                 work->collision->shapes->flags |= SHAPE_HURT_NO_PUSH;
@@ -619,7 +627,7 @@ static void box_step(struct task *task)
         collision_register(task);
 #else
 #ifdef GADGET_IRON
-        upgrades = player_records[0]->upgrades;
+        upgrades = BOX_UPGRADES();
 #endif
         if (HURT_NO_PUSH()) {
             work->collision->shapes->flags |= SHAPE_HURT_NO_PUSH;

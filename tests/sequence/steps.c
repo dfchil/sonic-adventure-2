@@ -11,6 +11,15 @@
 #include "system/flags.h"
 #include "system/game_state.h"
 #include "system/sequence.h"
+#ifdef NONMATCHING
+#include "save/save.h"
+
+/* TOGGLE_FULL_STORY (engine/dc/ultimate/player_toggles.c): never armed
+ * here, so each table's end goes to the menus; tests/ultimate/player_toggles.c
+ * covers the chaining */
+struct save_data save_data;
+int ultimate_full_story_next(void) { return SEQUENCE_NONE; }
+#endif
 
 Uint8 game_flags[GAME_FLAGS];
 Uint8 game_bits[GAME_BITS];

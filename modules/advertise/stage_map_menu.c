@@ -145,6 +145,9 @@ Bool stage_map_menu_step(void)
                         menu_works.work_02->missions.shown = TRUE;
                         menu_works.work_02->missions.bright = TRUE;
                         menu_works.work_02->mission = MISSION_FIRST;
+#ifdef NONMATCHING
+                        stage_map_play_as_reset();
+#endif
                         menu_control.step = STEP_MISSIONS;
                         if (stage_map_cursor_stage() == STAGE_CHAO) {
                             voice_set_play(CHAO_VOICES);
@@ -175,6 +178,13 @@ Bool stage_map_menu_step(void)
                 selection->mission++;
                 sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
             }
+#ifdef NONMATCHING
+        } else if (pad_press_repeat[0] & PDD_DGT_TY) {
+            /* TOGGLE_CHARACTER_SELECT: the next character of the type */
+            if (stage_map_play_as_cycle()) {
+                sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
+            }
+#endif
         } else {
             /* @hack spelling: the choice's test as a break out of the last
              * else, where an else if would do */

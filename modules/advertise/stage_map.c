@@ -13,6 +13,9 @@
 /* TOGGLE_ALL_STAGES: every stage and kart cell and mission opens */
 /* the live choice: the options page may have changed it since menu entry */
 #define ALL_STAGES() (ultimate_toggle_live(TOGGLE_ALL_STAGES) == 1)
+#include "engine/dc/ultimate/player_toggles.h"
+/* TOGGLE_CHARACTER_SELECT, live as ALL_STAGES is */
+#define PLAY_AS() (ultimate_toggle_live(TOGGLE_CHARACTER_SELECT) == 1)
 #endif
 #include "draw/lines.h"
 #include "draw/screen.h"
@@ -686,6 +689,86 @@ static void stage_map_summary_draw(void)
     }
 }
 
+#ifdef NONMATCHING
+/* TOGGLE_CHARACTER_SELECT: the entry of the cursor's type list chosen */
+static int play_as_index;
+/* an other look draws its base's icon in its tint, alpha red green blue,
+ * by the type list's entry 2 and 3: Amy, Metal Sonic; Tikal, Chaos 0; Chao
+ * Walker, Dark Chao Walker */
+static const Float play_as_tints[3][2][3] = {
+    {{1.0F, 0.55F, 0.75F}, {0.45F, 0.6F, 1.0F}},
+    {{1.0F, 0.75F, 0.35F}, {0.35F, 0.85F, 1.0F}},
+    {{1.0F, 0.95F, 0.4F}, {0.6F, 0.35F, 0.9F}},
+};
+#define PLAY_AS_SCALE 0.8F
+
+static Int play_as_owner(void)
+{
+    const struct stage_map_cell *cell = &stage_map_cells[stage_map_work.cursor];
+
+    return ultimate_play_as_stage(cell->stage, cell->character)
+               ? cell->character : -1;
+}
+
+void stage_map_play_as_reset(void)
+{
+    Int owner = play_as_owner();
+
+    play_as_index = owner >= 0 ? ultimate_play_as_first(owner) : 0;
+}
+
+Bool stage_map_play_as_cycle(void)
+{
+    Int owner = play_as_owner();
+    int next;
+
+    if (!PLAY_AS() || owner < 0) {
+        return FALSE;
+    }
+    next = ultimate_play_as_next(owner, play_as_index);
+    if (next == play_as_index) {
+        return FALSE;
+    }
+    play_as_index = next;
+    return TRUE;
+}
+
+/* the chosen character's icon left of the missions' icons */
+static void stage_map_play_as_draw(void)
+{
+    Int owner = play_as_owner();
+    Int character;
+    Int type;
+    NJS_POINT3 pos;
+
+    if (!PLAY_AS() || owner < 0) {
+        return;
+    }
+    character = ultimate_play_as_character(owner, play_as_index);
+    pos.x = stage_map_view.panels.x + ICONS_X - ICON_STEP;
+    /* panels on the screen's left side leave no room left of the icons
+     * (the icon was cut off at the screen's edge): it goes right of the
+     * last mission's icon instead */
+    if (stage_map_view.panels.x < (PANELS_LEFT + PANELS_RIGHT) / 2) {
+        pos.x = stage_map_view.panels.x + ICONS_X + MISSIONS * ICON_STEP;
+    }
+    pos.y = stage_map_view.panels.y + ICONS_Y;
+    pos.z = ICON_PRIORITY;
+    if (ultimate_play_as_is_alt(owner, play_as_index)) {
+        type = owner == PLAYER_SONIC || owner == PLAYER_SHADOW ? 0
+               : owner == PLAYER_KNUCKLES || owner == PLAYER_ROUGE ? 1 : 2;
+        menu_tint_begin(1.0F, play_as_tints[type][play_as_index & 1][0],
+                        play_as_tints[type][play_as_index & 1][1],
+                        play_as_tints[type][play_as_index & 1][2]);
+    } else {
+        menu_fade_begin(1.0F);
+    }
+    stage_map_sprite_draw(character_icons[character], PLAY_AS_SCALE, &pos,
+                          SPRITE_ATTR);
+    menu_tint_end();
+}
+#endif
+
 /* draw the missions of the cursor's cell. set the work's mission_count to
  * the count of choices they offer. Green Hill's cell has none */
 static void stage_map_missions_draw(void)
@@ -1097,6 +1180,9 @@ static void stage_map_draw(struct task *task)
     }
     if (stage_map_work.missions.shown) {
         stage_map_missions_draw();
+#ifdef NONMATCHING
+        stage_map_play_as_draw();
+#endif
         if (stage_map_work.missions.bright) {
             stage_map_band_draw();
             if (stage_map_cells[stage_map_work.cursor].stage != STAGE_CHAO) {
@@ -1336,6 +1422,9 @@ Int stage_map_start(void)
     if (stage == STAGE_RELAY_SONIC) {
         stage = STAGE_RELAY_FIRST;
     }
+#ifdef NONMATCHING
+    ultimate_play_as_clear();
+#endif
     switch (records.kind) {
     case RECORDS_STAGE:
         stage_set_current(stage);
@@ -1345,6 +1434,17 @@ Int stage_map_start(void)
             stage_set_character(
                 0, stage_map_cells[stage_map_work.cursor].character);
         }
+#ifdef NONMATCHING
+        /* TOGGLE_CHARACTER_SELECT: slot 0 plays the missions' choice */
+        if (PLAY_AS() && play_as_owner() >= 0) {
+            Int owner = play_as_owner();
+            Int character = ultimate_play_as_character(owner, play_as_index);
+
+            stage_set_character(0, character);
+            ultimate_play_as_set(stage, owner, character,
+                                 ultimate_play_as_is_alt(owner, play_as_index));
+        }
+#endif
         if (stage == STAGE_GREEN_HILL) {
             game_state.mission = MISSION_FIRST;
         } else {

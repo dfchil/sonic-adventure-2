@@ -102,3 +102,21 @@ ULTIMATE.md. Tick here as they close.
 - Simple toggles (ids 0..7): online rooms don't carry TOGGLE_COSTUME's
   look, so other consoles draw a 1P costume wearer plainly. Flycast checks
   still due (ULTIMATE.md, The simple toggles).
+- Super form (id 12, ULTIMATE.md "Super form"): not yet seen in Flycast.
+  Measure the heap (readout MEMORY page) on City Escape as Sonic and on
+  Radical Highway as Shadow with the form on, and on the biggest stage
+  overlay; tune SUPER_HEAP_RESERVE and super_tuning. Open phase 2: the
+  super quills' jiggle and head look (they stay on the normal model's
+  nodes), the light dash's blue afterimage, Final Hazard's aura
+  (SSONEFFTEX), speed lines, a transform sound, no modifier shadow while
+  super (sonic_shadows tests the body slot). A super player stays super
+  through a pause-menu restart until its rings (restored) run out. j/f/s/g
+  text to translate.
+- Player toggles (ids 13..16, ULTIMATE.md "The player toggles"): not yet
+  seen in Flycast (route in ~/.local/state/sa2-ultimate/agents/
+  claude_player_report.md). Character select's other looks draw their
+  base's icon tinted; the versus select's real alt icons (ALT_ICON_CELL)
+  need its texlist in the stage map (VRAM to measure). Alts in 1P may meet
+  objects 2P never showed them: fix per finding or drop that alt from that
+  stage. Fast mechs FULL may overshoot the hover gaps (Eternal Engine,
+  Cosmic Wall). j/f/s/g text to translate.

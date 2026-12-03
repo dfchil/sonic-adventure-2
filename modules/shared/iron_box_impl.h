@@ -216,7 +216,7 @@ landing:
                     work->pos.x, work->pos.y + FLOOR_LOOK_HEIGHT, work->pos.z,
                     &ang);
             }
-            upgrades = player_records[0]->upgrades;
+            upgrades = BOX_UPGRADES();
             if (NO_PUSH(upgrades)) {
                 work->collision->shapes->flags |= SHAPE_HURT_NO_PUSH;
             } else {
@@ -277,7 +277,7 @@ landing:
             }
             work->submode = MODE_GONE;
         }
-        upgrades = player_records[0]->upgrades;
+        upgrades = BOX_UPGRADES();
         if (NO_PUSH(upgrades)) {
             work->collision->shapes->flags |= SHAPE_HURT_NO_PUSH;
         } else {

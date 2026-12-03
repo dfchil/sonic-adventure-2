@@ -47,6 +47,10 @@ DC_ADDED += advertise:engine/dc/online/lobby.c advertise:engine/dc/ultimate/them
 DC_ADDED += $(addprefix 1st_read:engine/dc/ultimate/,toggles.c toggles_taint.c toggles_stage.c toggles_room.c toggles_page.c toggles_text.c)
 # The simple toggles' resident helpers (HANDOFF_toggles_simple.md)
 DC_ADDED += 1st_read:engine/dc/ultimate/toggles_simple.c
+# Super Sonic and Super Shadow in the stages (HANDOFF_super_form.md)
+DC_ADDED += 1st_read:engine/dc/ultimate/super_form.c 1st_read:engine/dc/ultimate/super_form_table.c
+# The player toggles' resident helpers (HANDOFF_toggles_player.md)
+DC_ADDED += 1st_read:engine/dc/ultimate/player_toggles.c
 DC_ADDED += cart:engine/dc/cart_chunk.c
 
 # The Ultimate Edition's Battle Chao records (ULTIMATE.md, step 3)

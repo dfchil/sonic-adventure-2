@@ -24,6 +24,9 @@ int online_room_players(void) { return 2; }
 void online_send(int kind, const void *bytes, int size)
 { assert(kind == 8); assert(size <= sizeof(sent)); memcpy(sent, bytes, size); ++sends; }
 static int calls;
+/* toggles_stage.c's resident callbacks (engine/dc/ultimate/super_form.c) */
+void ultimate_super_started(void) {}
+void ultimate_super_stopping(void) {}
 static void started(void) { calls = calls * 10 + 1; }
 static void stopping(void) { calls = calls * 10 + 2; }
 int main(void)
