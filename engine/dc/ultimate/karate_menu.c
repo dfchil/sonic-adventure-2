@@ -14,6 +14,7 @@
 #include "chao/garden.h"
 #include "chao/life.h"
 #include "chao/residents.h"
+#include "draw/lines.h"
 #include "engine/dc/pvm.h"
 #include "engine/dc/ultimate/battle_save.h"
 #include "engine/dc/ultimate/karate_menu.h"
@@ -49,7 +50,7 @@ enum {
 
 #define PRIORITY (-1.3F)
 #define ROW_PITCH 52.0F
-#define ROWS_TOP 176.0F
+#define ROWS_TOP 172.0F
 
 static NJS_TEXANIM cells[CELLS];
 #define HUD_CELLS 41
@@ -140,6 +141,17 @@ static const char *line(int index)
         return "";
     }
     return (const char *)lines + ((Uint32 *)lines)[index];
+}
+
+/* two of msgChaoKarate's lines as one */
+static const char *joined(int first, int second)
+{
+    static char both[96];
+
+    strncpy(both, line(first), sizeof(both) - 1);
+    both[sizeof(both) - 1] = '\0';
+    strncat(both, line(second), sizeof(both) - 1 - strlen(both));
+    return both;
 }
 
 /* a cell with its top left at x, y, stretched across by scale */
@@ -373,8 +385,13 @@ int karate_menu_step(void)
         }
         break;
     case KARATE_SCREEN_LEVEL:
-        move(&menu.cursor, levels_open(), 0);
-        if (pad_press_repeat[0] & pad_choose_buttons) {
+        /* Battle's GO BACK follows the levels */
+        move(&menu.cursor, levels_open() + 1, 0);
+        if ((pad_press_repeat[0] & pad_choose_buttons) && menu.cursor == levels_open()) {
+            sound_play(MENU_SOUND_BACK, NULL, 0, 0);
+            menu.chosen[0] = NULL;
+            open_chao(0);
+        } else if (pad_press_repeat[0] & pad_choose_buttons) {
             sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
             menu.level = menu.cursor;
             return KARATE_MENU_START;
@@ -388,186 +405,393 @@ int karate_menu_step(void)
     return KARATE_MENU_OPEN;
 }
 
-static void row(int index, int label, Float y)
+/* Battle's menus at Battle's places (ChaoStgKarate): the title band
+ * (fn_71_65C4, resting at x 68), the header band (fn_71_6DE4, at 384), the
+ * buttons (fn_71_854C, their records lbl_71_data_1C3C on: frame cell,
+ * label cell, frame width and height, label x and y, frame center x and
+ * y), the A and B legend (fn_71_7634) and the help strip (fn_71_9604). a
+ * button not chosen is dimmed to 0.7. Battle's bands slide in; these rest */
+struct button {
+    Sint8 frame, label;
+    Sint16 width, height;
+    Float label_x, label_y, x, y;
+};
+static const struct button mode_buttons[3] = {
+    {15, 13, 288, 52, 194.0F, 158.0F, 320.0F, 178.0F},
+    {15, 14, 288, 52, 194.0F, 234.0F, 320.0F, 254.0F},
+    {21, 20, 120, 36, 278.0F, 366.0F, 320.0F, 378.0F},
+};
+static const struct button level_buttons[5] = {
+    {24, 27, 168, 44, 256.0F, 144.0F, 316.0F, 158.0F},
+    {24, 28, 168, 44, 256.0F, 196.0F, 316.0F, 210.0F},
+    {24, 29, 168, 44, 256.0F, 248.0F, 316.0F, 262.0F},
+    {24, 30, 168, 44, 256.0F, 300.0F, 316.0F, 314.0F},
+    {31, 34, 100, 32, 283.0F, 359.0F, 320.0F, 368.0F},
+};
+/* the Chao screen's GO BACK (lbl_71_data_1CFC) */
+static const struct button chao_back = {31, 34, 100, 32, 132.0F, 382.0F, 168.0F, 392.0F};
+
+#define DIM 0.7F
+
+/* a cell with its point at x, y, dimmed to bright where the cell takes
+ * color (attr 0x22), as Battle's njSetConstantMaterial before it */
+static void cell_at(int index, Float x, Float y, Float bright)
 {
-    frame(menu.cursor == index ? CELL_LIT : CELL_PLAIN, 320.0F, y, 300.0F);
-    centered(label, 320.0F, y);
+    NJS_SPRITE sprite;
+    Bool tint = bright < 1.0F && (cells[index].attr & NJD_SPRITE_COLOR);
+
+    sprite.p.x = x;
+    sprite.p.y = y;
+    sprite.p.z = 0.0F;
+    sprite.sx = 1.0F;
+    sprite.sy = 1.0F;
+    sprite.ang = 0;
+    sprite.tlist = &adv;
+    sprite.tanim = cells;
+    if (tint) {
+        constant_material_set(1.0F, bright, bright, bright);
+    }
+    njDrawSprite2D(&sprite, index, PRIORITY,
+                   NJD_SPRITE_ALPHA | (tint ? NJD_SPRITE_COLOR : 0));
+    if (tint) {
+        constant_material_set(0.0F, 0.0F, 0.0F, 0.0F);
+    }
+}
+
+/* a button as fn_71_854C: its frame's cells side by side from the left
+ * (frame 15 has 13 middles of 16, 17, 18 and its end 19), its label */
+static void button(const struct button *b, Bool chosen)
+{
+    Float bright = chosen ? 1.0F : DIM;
+    Float x = b->x - b->width * 0.5F;
+    Float y = b->y - 0.96F * b->height * 0.5F;
+    int i, n = b->frame;
+
+    cell_at(n, x, y, bright);
+    x += cells[n].sx;
+    if (b->frame == 15) {
+        for (i = 0; i < 13; i++) {
+            n = 16 + i % 3;
+            cell_at(n, x, y, bright);
+            x += cells[n].sx;
+        }
+        cell_at(19, x, y, bright);
+    } else {
+        cell_at(n + 1, x, y, bright);
+        x += cells[n + 1].sx;
+        cell_at(n + 2, x, y, bright);
+    }
+    cell_at(b->label, b->label_x, b->label_y, 1.0F);
 }
 
 void karate_menu_draw(void)
 {
     static const char *gardens[] = {"", "CHAO GARDEN", "HERO GARDEN", "DARK GARDEN"};
+    NJS_POLYGON_VTX v[4];
     char name[8];
     const char *help = "";
-    int i, header = CELL_MODE;
+    Float x;
+    int i, kind = 0;
 
     if (!loaded) {
         return;
     }
-    /* the title between its scrolls, and SELECT and the screen's word */
-    centered(CELL_TITLE, 320.0F, 56.0F);
-    centered(CELL_SCROLL_LEFT, 176.0F, 56.0F);
-    centered(CELL_SCROLL_RIGHT, 464.0F, 56.0F);
+    /* the title: its band from x 68, its scroll, CHAO KARATE */
+    for (x = 68.0F; x < 640.0F; x += 36.0F) {
+        cell_at(0, x, 40.0F, 1.0F);
+    }
+    cell_at(1, 48.0F, 28.0F, 1.0F);
+    cell_at(CELL_TITLE, 88.0F, 48.0F, 1.0F);
     switch (menu.screen) {
     case KARATE_SCREEN_MODE:
-        header = CELL_MODE;
-        row(0, CELL_TOURNAMENT, ROWS_TOP);
-        row(1, CELL_INTERLEAGUE, ROWS_TOP + ROW_PITCH);
-        row(2, CELL_QUIT, ROWS_TOP + 2 * ROW_PITCH);
-        help = line(menu.cursor == 0 ? LINE_TOURNAMENT_HELP
-                    : menu.cursor == 1 ? LINE_INTERLEAGUE_HELP : LINE_QUIT_HELP);
+        kind = 0;
+        for (i = 0; i < 3; i++) {
+            button(&mode_buttons[i], menu.cursor == i);
+        }
+        /* Battle's help runs on through its next line (lbl_71_data_1D48):
+         * "Tournament of 5." and "Compete against 5 rivals.", "Quit Chao
+         * Karate and return" and " to the garden." */
+        help = menu.cursor == 0 ? joined(LINE_TOURNAMENT_HELP - 1, LINE_TOURNAMENT_HELP)
+               : menu.cursor == 1 ? line(LINE_INTERLEAGUE_HELP)
+                                  : joined(LINE_QUIT_HELP, LINE_QUIT_HELP + 1);
         break;
     case KARATE_SCREEN_LEVEL:
-        header = CELL_LEVEL;
+        kind = 2;
         for (i = 0; i < levels_open(); i++) {
-            row(i, CELL_BEGINNER + i, ROWS_TOP + i * ROW_PITCH);
+            button(&level_buttons[i], menu.cursor == i);
         }
+        button(&level_buttons[4], menu.cursor == levels_open());
         help = line(LINE_SELECT_LEVEL);
         break;
     case KARATE_SCREEN_CHAO:
-        header = CELL_CHAO;
+        kind = 1;
         text(gardens[menu.garden], 320.0F - text_width(gardens[menu.garden], 0.9F) * 0.5F,
-             140.0F, 0.9F, 0xffffff80);
+             128.0F, 0.9F, 0xffffff80);
         if (menu.mode == KARATE_MODE_INTERLEAGUE) {
-            text(menu.picker == 0 ? "1P" : "2P", 120.0F, 140.0F, 0.9F, 0xffff6060);
+            text(menu.picker == 0 ? "1P" : "2P", 120.0F, 128.0F, 0.9F, 0xffff6060);
         }
-        for (i = 0; i < menu.count && i < 6; i++) {
-            int at = menu.cursor < 6 ? i : menu.cursor - 5 + i;
+        for (i = 0; i < menu.count && i < 5; i++) {
+            int at = menu.cursor < 5 ? i : menu.cursor - 4 + i;
 
             chao_name(menu.list[at], name);
             frame(at == menu.cursor ? CELL_LIT : CELL_PLAIN, 320.0F,
-                  ROWS_TOP + 10.0F + i * 40.0F, 220.0F);
+                  ROWS_TOP + i * 40.0F, 220.0F);
             /* 2P's list greys 1P's Chao, which it can't take */
             text(name, 320.0F - text_width(name, 0.8F) * 0.5F,
-                 ROWS_TOP + 10.0F + i * 40.0F - 9.0F, 0.8F,
+                 ROWS_TOP + i * 40.0F - 9.0F, 0.8F,
                  menu.picker == 1 && menu.list[at] == menu.chosen[0] ? 0x80303030
                                                                      : 0xff303030);
         }
+        button(&chao_back, FALSE);
         help = line(LINE_SELECT_CHAO);
         break;
     }
-    cell(CELL_SELECT, 200.0F, 100.0F, 1.0F);
-    cell(header, 330.0F, 100.0F, 1.0F);
-    text(help, 320.0F - text_width(help, 0.6F) * 0.5F, 372.0F, 0.6F, 0xffffffff);
+    /* the header: its band from x 384, its scroll, then MODE, CHAO or
+     * LEVEL and SELECT after it */
+    for (x = 384.0F; x < 640.0F; x += 8.0F) {
+        cell_at(3, x, 76.0F, 1.0F);
+    }
+    cell_at(4, 368.0F, 60.0F, 1.0F);
+    cell_at(CELL_MODE + kind, 402.0F, 81.0F, 1.0F);
+    cell_at(CELL_SELECT, 402.0F + (kind == 2 ? 90.0F : 81.0F), 82.0F, 1.0F);
     /* A Ok, B Cancel */
-    cell(CELL_A, 200.0F, 420.0F, 1.0F);
-    cell(CELL_OK, 228.0F, 422.0F, 1.0F);
-    cell(CELL_B, 340.0F, 420.0F, 1.0F);
-    cell(CELL_CANCEL, 368.0F, 422.0F, 1.0F);
+    cell_at(CELL_A, 426.0F, 392.0F, 1.0F);
+    cell_at(CELL_B, 496.0F, 392.0F, 1.0F);
+    cell_at(CELL_OK, 446.0F, 394.0F, 1.0F);
+    cell_at(CELL_CANCEL, 519.0F, 394.0F, 1.0F);
+    /* the help strip across the bottom, its line on it (Battle scrolls
+     * the line through from the right) */
+    v[0].x = v[1].x = 0.0F;
+    v[2].x = v[3].x = 640.0F;
+    v[0].y = v[2].y = 415.0F;
+    v[1].y = v[3].y = 447.0F;
+    v[0].z = v[1].z = v[2].z = v[3].z = 2.0F;
+    v[0].col = v[1].col = v[2].col = v[3].col = 0xff000000;
+    njDrawPolygon(v, 4, 0);
+    text(help, 320.0F - text_width(help, 0.8F) * 0.5F, 421.0F, 0.8F, 0xffffffff);
 }
 
-/* a match art cell (lbl_71_data_CA8) with its top left at x, y */
-static void hud_cell(int index, Float x, Float y, Float scale)
+/* the match art (lbl_71_data_C58 on al_karate_adv_tex's ad_battle03). the
+ * asset BT_KARATE_HUD.PRS starts at Battle's cell 4 (lbl_71_data_CA8); its
+ * first four cells, the TIME dial and the left plates, are these */
+static const NJS_TEXANIM hud_head[4] = {
+    {88, 88, 0, 0, 168, 0, 256, 88, 4, 0x20},
+    {12, 104, 0, 0, 60, 80, 72, 184, 4, 0x24},
+    {244, 104, 0, 0, 52, 80, 60, 184, 4, 0x24},
+    {52, 104, 0, 0, 0, 80, 52, 184, 4, 0x24},
+};
+/* the dial's digits, lbl_71_rodata_100 (fn_71_1A6C) */
+static const NJS_TEXANIM hud_digits[10] = {
+    {28, 40, 0, 0, 104, 176, 132, 216, 4, 0x20},
+    {28, 40, 0, 0, 134, 176, 162, 216, 4, 0x20},
+    {28, 40, 0, 0, 162, 176, 190, 216, 4, 0x20},
+    {28, 40, 0, 0, 191, 176, 219, 216, 4, 0x20},
+    {28, 40, 0, 0, 219, 176, 247, 216, 4, 0x20},
+    {28, 40, 0, 0, 104, 216, 132, 256, 4, 0x20},
+    {28, 40, 0, 0, 134, 216, 162, 256, 4, 0x20},
+    {28, 40, 0, 0, 163, 216, 191, 256, 4, 0x20},
+    {28, 40, 0, 0, 191, 216, 219, 256, 4, 0x20},
+    {28, 40, 0, 0, 221, 216, 249, 256, 4, 0x20},
+};
+#define HUD_FIRST 4 /* Battle's index of hud[0] */
+
+/* Battle's match cell n (C58's numbering) with its point at x, y, as
+ * Battle's njDrawSprite2D calls place them, with the cell's own attr */
+static void bt_cell(const NJS_TEXANIM *table, int n, Float x, Float y,
+                    Float pri, Float scale)
 {
     NJS_SPRITE sprite;
 
-    /* njDrawSprite2D puts the cell's own point (cx, cy) at p */
-    sprite.p.x = x + hud[index].cx * scale;
-    sprite.p.y = y + hud[index].cy;
+    sprite.p.x = x;
+    sprite.p.y = y;
     sprite.p.z = 0.0F;
     sprite.sx = scale;
-    sprite.sy = 1.0F;
+    sprite.sy = scale;
     sprite.ang = 0;
     sprite.tlist = &adv;
-    sprite.tanim = hud;
-    njDrawSprite2D(&sprite, index, PRIORITY, NJD_SPRITE_ALPHA);
+    sprite.tanim = (NJS_TEXANIM *)table;
+    njDrawSprite2D(&sprite, n, pri,
+                   (Uint32)(table[n].attr & (NJD_SPRITE_HFLIP | NJD_SPRITE_ALPHA)));
 }
 
-static Float hud_width(int index)
+static void hud_cell_at(int n, Float x, Float y, Float pri)
 {
-    return hud[index].sx;
+    if (n < HUD_FIRST) {
+        bt_cell(hud_head, n, x, y, pri, 1.0F);
+    } else {
+        bt_cell(hud, n - HUD_FIRST, x, y, pri, 1.0F);
+    }
+}
+
+/* a caption cell (Battle's numbering) its top left at x, y */
+static void caption_cell(int n, Float x, Float y)
+{
+    const NJS_TEXANIM *c = &hud[n - HUD_FIRST];
+
+    bt_cell(hud, n - HUD_FIRST, x + c->cx, y + c->cy, -3.0F, 1.0F);
 }
 
 /* a caption of one or two cells side by side (second -1 for none),
- * centered at y */
+ * centered on x 320 and y */
 static void caption(int first, int second, Float y)
 {
-    Float width = hud_width(first) + (second >= 0 ? hud_width(second) : 0.0F);
-    Float x = 320.0F - width * 0.5F;
+    Float w1 = hud[first - HUD_FIRST].sx;
+    Float w2 = second >= 0 ? hud[second - HUD_FIRST].sx : 0.0F;
+    Float x = 320.0F - (w1 + w2) * 0.5F;
 
-    hud_cell(first, x, y - hud[first].sy * 0.5F, 1.0F);
+    caption_cell(first, x, y - hud[first - HUD_FIRST].sy * 0.5F);
     if (second >= 0) {
-        hud_cell(second, x + hud_width(first), y - hud[second].sy * 0.5F, 1.0F);
+        caption_cell(second, x + w1, y - hud[second - HUD_FIRST].sy * 0.5F);
     }
 }
 
-/* a gauge: its frame of three cells and its fill in color, share full */
-static void gauge(int first, Float x, Float y, Float width, Float share,
-                  Uint32 color)
+/* a flat bar: Battle draws its gauges from one-color patches of
+ * ad_battle03 (fn_71_CF8, fn_71_1418), which these colors are */
+static void bar(Float x0, Float y0, Float x1, Float y1, Uint32 color)
 {
     NJS_POLYGON_VTX v[4];
-    Float left = hud_width(first), right = hud_width(first + 2);
-    Float height = hud[first + 1].sy;
 
-    if (share < 0.0F) {
-        share = 0.0F;
-    } else if (share > 1.0F) {
-        share = 1.0F;
+    if (x1 <= x0) {
+        return;
     }
-    v[0].x = v[1].x = x + left;
-    v[2].x = v[3].x = x + left + (width - left - right) * share;
-    v[0].y = v[2].y = y + height * 0.25F;
-    v[1].y = v[3].y = y + height * 0.75F;
+    v[0].x = v[1].x = x0;
+    v[2].x = v[3].x = x1;
+    v[0].y = v[2].y = y0;
+    v[1].y = v[3].y = y1;
     v[0].z = v[1].z = v[2].z = v[3].z = 2.0F;
     v[0].col = v[1].col = v[2].col = v[3].col = color;
-    njDrawPolygon(v, 4, 0);
-    hud_cell(first, x, y, 1.0F);
-    hud_cell(first + 1, x + left, y, (width - left - right) / hud_width(first + 1));
-    hud_cell(first + 2, x + width - right, y, 1.0F);
+    njDrawPolygon(v, 4, (color >> 24) != 0xff);
 }
 
+static Float share_of(Float share)
+{
+    return share < 0.0F ? 0.0F : share > 1.0F ? 1.0F : share;
+}
+
+#define HP_BACK 0x99000000  /* ad_battle03 (216..224, 40..56) */
+#define HP_FILL 0xffffaa00  /* (90..94, 208..224) */
+#define ZEAL_FILL 0xffff22cc /* (74..78, 208..224) */
+
+/* Battle's match HUD at its own places: the plates and the TIME dial
+ * (fn_71_764, fn_71_1A6C), the names (fn_71_345C), HP (fn_71_CF8), the
+ * rounds won (fn_71_A3C), Zeal along the bottom (fn_71_1418) and the
+ * captions (fn_71_2D84 FIGHT, fn_71_3178 MATCH OVER and TIME OUT at y 240;
+ * fn_71_38F4 DRAW at 200; fn_71_3C4C GRAND CHAMPION at 180) */
 void karate_hud_draw(const struct karate_hud *h)
 {
-    char digits[4];
-    int side;
-    Float x;
+    static const Float plates[6] = {14.0F, 24.0F, 268.0F, 320.0F, 372.0F, 616.0F};
+    static const Float zeal[7] = {20.0F, 29.0F, 267.0F, 288.0F, 352.0F, 373.0F, 611.0F};
+    static int blink;
+    NJS_SPRITE sprite;
+    Float x, y, share;
+    int side, i, n;
 
     if (!loaded) {
         return;
     }
-    for (side = 0; side < 2; side++) {
-        x = side == 0 ? 24.0F : 336.0F;
-        text(h->names[side], x + 8.0F, 22.0F, 0.8F, 0xffffffff);
-        /* HP over Zeal */
-        gauge(3, x, 44.0F, 280.0F, h->hp[side], 0xff30e050);
-        hud_cell(14, x, 66.0F, 1.0F);
-        gauge(6, x + hud_width(14) + 4.0F, 64.0F, 200.0F, h->zeal[side], 0xffffb000);
+    blink++;
+    for (i = 0; i < 6; i++) {
+        hud_cell_at(1 + i, plates[i], 24.0F, -4.5F);
     }
-    /* the seconds, between them */
-    digits[0] = (char)('0' + (h->seconds / 10) % 10);
-    digits[1] = (char)('0' + h->seconds % 10);
-    digits[2] = '\0';
-    text(digits, 320.0F - text_width(digits, 1.2F) * 0.5F, 30.0F, 1.2F, 0xffffffff);
+    for (side = 0; side < 2; side++) {
+        /* HP: the bar runs out from the middle */
+        share = share_of(h->hp[side]);
+        if (side == 0) {
+            bar(36.0F, 46.0F, 261.0F, 62.0F, HP_BACK);
+            bar(261.0F - 225.0F * share, 46.0F, 261.0F, 62.0F, HP_FILL);
+            x = 25.0F;
+        } else {
+            bar(379.0F, 46.0F, 604.0F, 62.0F, HP_BACK);
+            bar(379.0F, 46.0F, 379.0F + 225.0F * share, 62.0F, HP_FILL);
+            x = 368.0F;
+        }
+        hud_cell_at(7, x, 41.0F, -3.0F);
+        hud_cell_at(8, x + 16.0F, 41.0F, -3.0F);
+        hud_cell_at(9, x + 16.0F + 215.0F, 41.0F, -3.0F);
+        /* the name under it, Battle's 19.2 pixels; 2P's right-aligned */
+        if (side == 0) {
+            text(h->names[0], 33.0F, 67.0F, 19.2F / FONT_CELL, 0xffffffff);
+        } else {
+            text(h->names[1], 608.0F - text_width(h->names[1], 19.2F / FONT_CELL),
+                 67.0F, 19.2F / FONT_CELL, 0xffffffff);
+        }
+        /* Zeal */
+        share = share_of(h->zeal[side]);
+        hud_cell_at(17, side == 0 ? 31.0F : 374.0F, 414.0F, -2.7F);
+        if (side == 0) {
+            bar(266.0F - 238.0F * share, 414.0F, 267.0F, 430.0F, ZEAL_FILL);
+        } else {
+            bar(373.0F, 414.0F, 375.0F + 238.0F * share, 430.0F, ZEAL_FILL);
+        }
+    }
+    for (i = 0; i < 7; i++) {
+        if (i == 1 || i == 5) {
+            for (n = 0; n < 17; n++) {
+                hud_cell_at(10 + i, zeal[i] + n * 14.0F, 410.0F, -2.4F);
+            }
+        } else {
+            hud_cell_at(10 + i, zeal[i], 410.0F, -2.4F);
+        }
+    }
+    hud_cell_at(18, 284.0F, 409.0F, -2.0F);
+    /* the rounds of a tournament: those won, then the rest */
+    if (h->round >= 0) {
+        for (i = 0; i < 5; i++) {
+            hud_cell_at(i < h->round ? 20 : 19, 31.0F + i * 28.0F, 83.0F, -4.5F);
+        }
+    }
+    /* the TIME dial; its last five seconds blink while the match runs */
+    hud_cell_at(0, 276.0F, 29.0F, -4.4F);
+    if (!(h->caption == KARATE_CAPTION_NONE && h->seconds < 6 && blink % 20 < 10)) {
+        n = h->seconds < 0 ? 0 : h->seconds > 99 ? 99 : h->seconds;
+        sprite.p.y = 65.0F;
+        sprite.p.z = 0.0F;
+        sprite.sx = sprite.sy = 1.0F;
+        sprite.ang = 0;
+        sprite.tlist = &adv;
+        sprite.tanim = (NJS_TEXANIM *)hud_digits;
+        sprite.p.x = 296.0F;
+        njDrawSprite2D(&sprite, n / 10, -3.4F, NJD_SPRITE_ALPHA);
+        sprite.p.x = 317.0F;
+        njDrawSprite2D(&sprite, n % 10, -3.4F, NJD_SPRITE_ALPHA);
+    }
     switch (h->caption) {
     case KARATE_CAPTION_ROUND:
+        /* the English captions (fn_71_2110): '1' to '3' BATTLE, SEMI
+         * FINAL, FINAL */
         if (h->round < 3) {
-            caption(18 + h->round, 32, 200.0F);   /* '1' to '3' BATTLE */
+            caption(22 + h->round, 25, 240.0F);
         } else if (h->round == 3) {
-            caption(22, 23, 200.0F);              /* SEMI FINAL */
+            caption(26, 27, 240.0F);
         } else {
-            caption(23, -1, 200.0F);              /* FINAL */
+            caption(27, -1, 240.0F);
         }
         break;
     case KARATE_CAPTION_FIGHT:
-        caption(24, -1, 200.0F);
+        caption(28, -1, 240.0F);
         break;
     case KARATE_CAPTION_TIME_OUT:
-        caption(27, 28, 200.0F);
+        caption(31, 32, 240.0F);
         break;
     case KARATE_CAPTION_MATCH_OVER:
-        caption(25, 26, 200.0F);
+        caption(29, 30, 240.0F);
         break;
     case KARATE_CAPTION_WIN:
-        caption(37, -1, 200.0F);
-        break;
     case KARATE_CAPTION_LOSE:
-        caption(38, -1, 200.0F);
+        /* fn_71_5974: WIN over one fighter, LOSE over the other (cells
+         * centered on their points); a tournament's at y 150, the rival's
+         * at 0.9, Interleague's at 180 */
+        y = h->round >= 0 ? 150.0F : 180.0F;
+        n = h->caption == KARATE_CAPTION_WIN;
+        bt_cell(hud, (n ? 41 : 42) - HUD_FIRST, 160.0F, y, -10.0F, 1.0F);
+        bt_cell(hud, (n ? 42 : 41) - HUD_FIRST, 480.0F, y, -10.0F,
+                h->round >= 0 ? 0.9F : 1.0F);
         break;
     case KARATE_CAPTION_DRAW:
-        caption(39, -1, 200.0F);
+        caption(43, -1, 200.0F);
         break;
     case KARATE_CAPTION_CHAMPION:
-        caption(40, -1, 200.0F);
+        caption(44, -1, 180.0F);
         break;
     }
 }

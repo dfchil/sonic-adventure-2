@@ -148,7 +148,8 @@ static Bool spawn_round(void)
     karate_name_text(player_record, hud.names[0]);
     karate_name_text(mode == KARATE_MODE_INTERLEAGUE ? second_record : &rival,
                      hud.names[1]);
-    hud.round = round;
+    /* Interleague shows no rounds */
+    hud.round = mode == KARATE_MODE_TOURNAMENT ? round : -1;
     stage = STAGE_INTRO;
     timer = 0;
     return TRUE;
