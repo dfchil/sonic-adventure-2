@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #ifdef NONMATCHING
+/* online play, on this side alone */
 #include "engine/dc/online/online.h"
 #endif
 #include "collision/collision.h"

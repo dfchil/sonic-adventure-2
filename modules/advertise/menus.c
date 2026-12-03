@@ -5,6 +5,7 @@
 #include <shinobi.h>
 
 #ifdef NONMATCHING
+/* Battle's 2P stages and the hidden karts, on this side alone */
 #include "engine/dc/ultimate/battle_stage.h"
 #include "engine/dc/ultimate/kart_alt.h"
 #endif

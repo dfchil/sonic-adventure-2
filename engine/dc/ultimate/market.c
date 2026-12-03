@@ -30,17 +30,17 @@
 
 #define CATEGORIES 5
 #define EGG_TIERS 10
-#define SHINY_KINDS 27       /* a shiny egg's kind is its color's plus this */
-#define RESTOCK_BASE 10800   /* frames: 0x2a30, then up to 14400 more */
+#define SHINY_KINDS 27 /* a shiny egg's kind is its color's plus this */
+#define RESTOCK_BASE 10800 /* frames: 0x2a30, then up to 14400 more */
 #define RESTOCK_SPREAD 14400
-#define DELIVERY_WAIT 90     /* frames after the garden opens */
+#define DELIVERY_WAIT 90 /* frames after the garden opens */
 
 static const Uint8 category_ids[CATEGORIES] = {
     MARKET_EGG, MARKET_FRUIT, MARKET_SEED, MARKET_HAT, MARKET_THEME};
 
-static Uint8 *catalogue;      /* the counts, padded to 8, then the items */
+static Uint8 *catalogue; /* the counts, padded to 8, then the items */
 static const struct market_item *items[CATEGORIES];
-static Uint8 *rules;          /* raw big-endian, from lbl_73_rodata_990 */
+static Uint8 *rules; /* raw big-endian, from lbl_73_rodata_990 */
 static Uint8 stock[MARKET_STOCK][2];
 static int stock_count;
 static Bool stocked;
@@ -104,22 +104,37 @@ const struct market_item *market_item(int category, int kind)
 static int dc_fruit(int kind)
 {
     switch (kind) {
-    case 5: return GARDEN_FRUIT_HERO;
-    case 6: return GARDEN_FRUIT_DARK;
-    case 7: return GARDEN_FRUIT_ROUND;
-    case 8: return GARDEN_FRUIT_TRIANGLE;
-    case 9: return GARDEN_FRUIT_SQUARE;
-    case 10: return GARDEN_FRUIT_HEART;
-    case 11: return GARDEN_FRUIT_CHAO;
-    case 12: return GARDEN_FRUIT_SMART;
+    case 5:
+        return GARDEN_FRUIT_HERO;
+    case 6:
+        return GARDEN_FRUIT_DARK;
+    case 7:
+        return GARDEN_FRUIT_ROUND;
+    case 8:
+        return GARDEN_FRUIT_TRIANGLE;
+    case 9:
+        return GARDEN_FRUIT_SQUARE;
+    case 10:
+        return GARDEN_FRUIT_HEART;
+    case 11:
+        return GARDEN_FRUIT_CHAO;
+    case 12:
+        return GARDEN_FRUIT_SMART;
     /* Battle's own, on its models (goods.h) */
-    case 3: return goods_ready() ? GARDEN_FRUIT_STRONG : -1;
-    case 4: return goods_ready() ? GARDEN_FRUIT_TASTY : -1;
-    case 20: return goods_ready() ? GARDEN_FRUIT_MUSHROOM : -1;
-    case 21: return goods_ready() ? GARDEN_FRUIT_MUSHROOM_2 : -1;
-    case 22: return goods_ready() ? GARDEN_FRUIT_MINT_CANDY : -1;
-    case 23: return goods_ready() ? GARDEN_FRUIT_GRAPES : -1;
-    default: return -1;
+    case 3:
+        return goods_ready() ? GARDEN_FRUIT_STRONG : -1;
+    case 4:
+        return goods_ready() ? GARDEN_FRUIT_TASTY : -1;
+    case 20:
+        return goods_ready() ? GARDEN_FRUIT_MUSHROOM : -1;
+    case 21:
+        return goods_ready() ? GARDEN_FRUIT_MUSHROOM_2 : -1;
+    case 22:
+        return goods_ready() ? GARDEN_FRUIT_MINT_CANDY : -1;
+    case 23:
+        return goods_ready() ? GARDEN_FRUIT_GRAPES : -1;
+    default:
+        return -1;
     }
 }
 
@@ -129,26 +144,35 @@ static int dc_fruit(int kind)
 static int dc_seed(int kind)
 {
     switch (kind) {
-    case 2: return 3;
-    case 3: return 6;
+    case 2:
+        return 3;
+    case 3:
+        return 6;
     /* Battle's own trees (goods.h): Strong, Tasty, then Round, Triangle,
      * Square */
-    case 0: case 1:
+    case 0:
+    case 1:
         return goods_ready() ? GOODS_SEED_FIRST + kind : -1;
-    case 4: case 5: case 6:
+    case 4:
+    case 5:
+    case 6:
         return goods_ready() ? GOODS_SEED_FIRST + kind - 2 : -1;
-    default: return -1;
+    default:
+        return -1;
     }
 }
-
 
 int market_theme_flag(int kind)
 {
     switch (kind) {
-    case 0: return 103; /* Omochao */
-    case 1: return 100; /* Amy */
-    case 2: return 101; /* Maria */
-    default: return -1;
+    case 0:
+        return 103; /* Omochao */
+    case 1:
+        return 100; /* Amy */
+    case 2:
+        return 101; /* Maria */
+    default:
+        return -1;
     }
 }
 
@@ -166,7 +190,8 @@ Bool market_deliverable(int category, int kind)
         return kind >= 3 && kind <= 15 && hats_ready();
     case MARKET_THEME:
         /* bought once: its flag set, it leaves the stock for good */
-        return market_theme_flag(kind) >= 0 && !flag_get(market_theme_flag(kind));
+        return market_theme_flag(kind) >= 0 &&
+               !flag_get(market_theme_flag(kind));
     default:
         return FALSE;
     }
@@ -256,7 +281,8 @@ static void restock(void)
 
         for (k = 0; k < 16; k++) {
             hat = market_item(MARKET_HAT, k);
-            if (hat != NULL && hat->buy > 0 && hat->emblems <= emblems && k != 13 && k != 14) {
+            if (hat != NULL && hat->buy > 0 && hat->emblems <= emblems &&
+                k != 13 && k != 14) {
                 hats[n++] = (Sint8)k;
             }
         }
@@ -278,9 +304,12 @@ static void restock(void)
                 pick = hats[at];
                 if (pick == 12) {
                     roll = (int)(31.0F * unit());
-                    if (roll < 5 && market_item(MARKET_HAT, 14)->emblems <= emblems) {
+                    if (roll < 5 &&
+                        market_item(MARKET_HAT, 14)->emblems <= emblems) {
                         pick = 14;
-                    } else if (roll < 15 && market_item(MARKET_HAT, 13)->emblems <= emblems) {
+                    } else if (roll < 15 &&
+                               market_item(MARKET_HAT, 13)->emblems <=
+                                   emblems) {
                         pick = 13;
                     }
                 }
@@ -301,13 +330,14 @@ static void restock(void)
     for (i = 0; i < 3; i++) {
         const struct market_item *theme = market_item(MARKET_THEME, i);
 
-        if (theme != NULL && theme->emblems <= emblems && unit() < THEME_CHANCE) {
+        if (theme != NULL && theme->emblems <= emblems &&
+            unit() < THEME_CHANCE) {
             add(MARKET_THEME, i);
         }
     }
     stocked = TRUE;
-    restock_at = save_data.play_time + RESTOCK_BASE +
-                 (Sint32)(RESTOCK_SPREAD * unit());
+    restock_at =
+        save_data.play_time + RESTOCK_BASE + (Sint32)(RESTOCK_SPREAD * unit());
 }
 
 void market_open(void)
@@ -383,11 +413,14 @@ static Bool deliver(int category, int kind, int area, NJS_POINT3 *position,
     }
     switch (category) {
     case MARKET_FRUIT:
-        return garden_fruit_create(dc_fruit(kind), position, yaw, &velocity) != NULL;
+        return garden_fruit_create(dc_fruit(kind), position, yaw, &velocity) !=
+               NULL;
     case MARKET_SEED:
-        return garden_seed_create(dc_seed(kind), position, yaw, &velocity) != NULL;
+        return garden_seed_create(dc_seed(kind), position, yaw, &velocity) !=
+               NULL;
     case MARKET_HAT:
-        return garden_drop_headgear(HAT_FROM_BATTLE(kind), position, yaw, &velocity) != NULL;
+        return garden_drop_headgear(HAT_FROM_BATTLE(kind), position, yaw,
+                                    &velocity) != NULL;
     case MARKET_EGG:
         if (garden_chao_count(area) >= CHAO_PER_GARDEN ||
             (save = garden_unused_chao()) == NULL) {
@@ -427,7 +460,8 @@ static void delivery_step(struct task *task)
             at.x += 6.0F * njCos(yaw);
             at.z += 6.0F * njSin(yaw);
             at.y += 3.0F;
-            if (!deliver(b->inventory[i][0], b->inventory[i][1], area, &at, yaw)) {
+            if (!deliver(b->inventory[i][0], b->inventory[i][1], area, &at,
+                         yaw)) {
                 b->inventory[kept][0] = b->inventory[i][0];
                 b->inventory[kept][1] = b->inventory[i][1];
                 kept++;
@@ -472,7 +506,8 @@ void market_carry(struct task *held)
     case GARDEN_OBJECT_SEED:
     case GARDEN_OBJECT_HEADGEAR:
         carried_category = category;
-        carried_kind = held->work->ang.x; /* FRUIT_KIND, SEED_KIND, HEADGEAR_KIND */
+        carried_kind =
+            held->work->ang.x; /* FRUIT_KIND, SEED_KIND, HEADGEAR_KIND */
         break;
     }
 }
@@ -503,7 +538,9 @@ static int battle_kind(int category, int kind)
         if (kind >= HAT_FIRST_BATTLE && kind <= HAT_LAST_BATTLE) {
             return HAT_TO_BATTLE(kind);
         }
-        return kind == GARDEN_HEADGEAR_PUMPKIN ? 1 : kind == GARDEN_HEADGEAR_SKULL ? 2 : 16;
+        return kind == GARDEN_HEADGEAR_PUMPKIN ? 1
+               : kind == GARDEN_HEADGEAR_SKULL ? 2
+                                               : 16;
     }
     return -1;
 }

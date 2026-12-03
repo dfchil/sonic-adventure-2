@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #endif
 /* reads from the disc, and the head of the overlay in the stage slot. the
@@ -15,6 +16,7 @@
 #include <stddef.h>
 
 #ifdef NONMATCHING
+/* Battle's 2P stages, on this side alone */
 #include "engine/dc/ultimate/battle_stage.h"
 #endif
 #include "camera/camlin.h"
@@ -194,7 +196,8 @@ void loader_read_camera_files(void)
     memset(CAMSET_AREA, 0, CAMLIN_AREA_END - CAMSET_AREA);
     /* a Battle 2P stage reads its own cameras (battle_stage.h), as
      * BT_STGnnCAM: the Dreamcast's bosses hold STG53CAM to STG55CAM */
-    if (battle_stage_current() != 0 && battle_stage_file_number(stage) != stage) {
+    if (battle_stage_current() != 0 &&
+        battle_stage_file_number(stage) != stage) {
         sprintf(name, "bt_stg%02dcam.prs", battle_stage_file_number(stage));
     } else {
         sprintf(name, "stg%02dcam.prs", stage);
@@ -942,6 +945,7 @@ void overlay_run_init(void)
         OVERLAY_HEAD->init = NULL;
     }
 #ifdef NONMATCHING
+    /* the toggles follow the overlay that starts */
     ultimate_overlay_started();
 #endif
 }

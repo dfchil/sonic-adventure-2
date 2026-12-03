@@ -64,8 +64,8 @@ struct kart_alt_voices {
 };
 /* the place pass for a racer from old to new: the voice to play, 1 (holds
  * 1st) or 2 (holds last), or -1. steps is game_state.steps */
-int kart_alt_voice_step(struct kart_alt_voices *v, int old, int new_place, Bool player,
-                        Uint32 steps);
+int kart_alt_voice_step(struct kart_alt_voices *v, int old, int new_place,
+                        Bool player, Uint32 steps);
 /* the voice id of which (0 goal, 1 first, 2 last) for the kart model, the
  * hidden kart where hidden: -1 for none */
 int kart_alt_voice_id(int model, Bool hidden, int which);

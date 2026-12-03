@@ -16,6 +16,7 @@
 #include "chao/garden.h"
 #include "chao/garden_save.h"
 #ifdef NONMATCHING
+/* Battle's Chao levels, on this side alone */
 #include "engine/dc/ultimate/chao_growth.h"
 #endif
 #include "chao/identity.h"
@@ -177,7 +178,8 @@ Bool garden_file_stage(struct garden_card_request *request, const void *payload,
     /* a Dreamcast file ends after the Chao; the port's own carries the
      * Battle block after them (engine/dc/ultimate/battle_save.h) */
     if ((size != sizeof(garden_file_image.garden) + sizeof(garden_saved_chao) &&
-         size != sizeof(garden_file_image.garden) + sizeof(garden_file_image.chao) +
+         size != sizeof(garden_file_image.garden) +
+                     sizeof(garden_file_image.chao) +
                      sizeof(garden_file_image.battle)) ||
         request->size < 0 || size > (Uint32)request->size) {
         return FALSE;
@@ -298,6 +300,7 @@ void garden_file_write(void)
     njMemCopy(garden_file_image.chao, garden_saved_chao, chao_size);
     garden_card_request.data = &garden_file_image;
 #ifdef NONMATCHING
+    /* Battle's garden data follows the Chao in the file */
     memcpy(garden_file_image.battle, &garden_battle_world,
            sizeof(garden_file_image.battle));
     garden_card_request.size = sizeof(garden_file_image.garden) +
@@ -427,6 +430,7 @@ void garden_file_init(void)
     garden_seed_races();
     garden_seed_eggs();
 #ifdef NONMATCHING
+    /* Battle's garden data starts empty */
     garden_battle_init();
 #endif
 }

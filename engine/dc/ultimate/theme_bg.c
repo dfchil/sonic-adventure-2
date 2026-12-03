@@ -19,8 +19,8 @@
 
 /* the picture of each of the Dreamcast's themes (game_state.theme) */
 static const char *const pictures[THEMES] = {
-    NULL,        "AMY",   "OMOCHAO", "EGGMAN",    NULL,    "KNUCKLES", "MARIA",
-    "ROUGE",     "SHADOW", "SECRETARY", "SONIC",   "TAILS", NULL};
+    NULL,    "AMY",    "OMOCHAO",   "EGGMAN", NULL,    "KNUCKLES", "MARIA",
+    "ROUGE", "SHADOW", "SECRETARY", "SONIC",  "TAILS", NULL};
 
 static NJS_TEXNAME names[TILES];
 static NJS_TEXLIST texlist = {names, TILES};
@@ -55,8 +55,10 @@ NJS_TEXLIST *theme_bg_texlist(void)
         strcpy(path, "BT_BG_");
         strcat(path, pictures[theme]);
         strcat(path, english ? "_E.PRS" : ".PRS");
-        size = loader_read_prs_buffer(path, WORK_AREA, WORK_AREA_END - WORK_AREA);
-        loaded = size >= 0 && texture_load_pvm_memory(WORK_AREA, (Uint32)size, &texlist);
+        size =
+            loader_read_prs_buffer(path, WORK_AREA, WORK_AREA_END - WORK_AREA);
+        loaded = size >= 0 &&
+                 texture_load_pvm_memory(WORK_AREA, (Uint32)size, &texlist);
     }
     return loaded ? &texlist : NULL;
 }

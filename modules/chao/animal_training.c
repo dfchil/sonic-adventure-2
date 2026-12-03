@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #ifdef NONMATCHING
+/* Battle's Chao levels, on this side alone */
 #include "engine/dc/ultimate/chao_growth.h"
 #endif
 #include "chao/animal_training.h"
@@ -353,49 +354,51 @@ static int absorb_training_item(struct task *chao)
                  * tables (engine/dc/ultimate/chao_growth.h) */
                 if (!chao_growth_active()) {
 #endif
-                chao_add_skill(chao, CHAO_SWIM, reward->swim);
-                chao_add_skill(chao, CHAO_FLY, reward->fly);
-                chao_add_skill(chao, CHAO_RUN, reward->run);
-                chao_add_skill(chao, CHAO_POWER, reward->power);
-                switch (type) {
-                case CHAO_NORMAL_ADULT:
-                case CHAO_HERO_TYPE(CHAO_NORMAL_ADULT):
-                case CHAO_DARK_TYPE(CHAO_NORMAL_ADULT):
-                    choice = RANDOM_UNIT() * 3.999F;
-                    if (choice < 1.0F) {
-                        chao_add_skill(chao, CHAO_SWIM, reward->swim);
-                    } else if (choice < 2.0F) {
-                        chao_add_skill(chao, CHAO_FLY, reward->fly);
-                    } else if (choice < 3.0F) {
-                        chao_add_skill(chao, CHAO_RUN, reward->run);
-                    } else if (choice < 4.0F) {
-                        chao_add_skill(chao, CHAO_POWER, reward->power);
-                    }
-                    break;
-                case CHAO_SWIM_ADULT:
-                case CHAO_HERO_TYPE(CHAO_SWIM_ADULT):
-                case CHAO_DARK_TYPE(CHAO_SWIM_ADULT):
                     chao_add_skill(chao, CHAO_SWIM, reward->swim);
-                    break;
-                case CHAO_FLY_ADULT:
-                case CHAO_HERO_TYPE(CHAO_FLY_ADULT):
-                case CHAO_DARK_TYPE(CHAO_FLY_ADULT):
                     chao_add_skill(chao, CHAO_FLY, reward->fly);
-                    break;
-                case CHAO_RUN_ADULT:
-                case CHAO_HERO_TYPE(CHAO_RUN_ADULT):
-                case CHAO_DARK_TYPE(CHAO_RUN_ADULT):
                     chao_add_skill(chao, CHAO_RUN, reward->run);
-                    break;
-                case CHAO_POWER_ADULT:
-                case CHAO_HERO_TYPE(CHAO_POWER_ADULT):
-                case CHAO_DARK_TYPE(CHAO_POWER_ADULT):
                     chao_add_skill(chao, CHAO_POWER, reward->power);
-                    break;
-                default:
-                    break;
-                }
+                    switch (type) {
+                    case CHAO_NORMAL_ADULT:
+                    case CHAO_HERO_TYPE(CHAO_NORMAL_ADULT):
+                    case CHAO_DARK_TYPE(CHAO_NORMAL_ADULT):
+                        choice = RANDOM_UNIT() * 3.999F;
+                        if (choice < 1.0F) {
+                            chao_add_skill(chao, CHAO_SWIM, reward->swim);
+                        } else if (choice < 2.0F) {
+                            chao_add_skill(chao, CHAO_FLY, reward->fly);
+                        } else if (choice < 3.0F) {
+                            chao_add_skill(chao, CHAO_RUN, reward->run);
+                        } else if (choice < 4.0F) {
+                            chao_add_skill(chao, CHAO_POWER, reward->power);
+                        }
+                        break;
+                    case CHAO_SWIM_ADULT:
+                    case CHAO_HERO_TYPE(CHAO_SWIM_ADULT):
+                    case CHAO_DARK_TYPE(CHAO_SWIM_ADULT):
+                        chao_add_skill(chao, CHAO_SWIM, reward->swim);
+                        break;
+                    case CHAO_FLY_ADULT:
+                    case CHAO_HERO_TYPE(CHAO_FLY_ADULT):
+                    case CHAO_DARK_TYPE(CHAO_FLY_ADULT):
+                        chao_add_skill(chao, CHAO_FLY, reward->fly);
+                        break;
+                    case CHAO_RUN_ADULT:
+                    case CHAO_HERO_TYPE(CHAO_RUN_ADULT):
+                    case CHAO_DARK_TYPE(CHAO_RUN_ADULT):
+                        chao_add_skill(chao, CHAO_RUN, reward->run);
+                        break;
+                    case CHAO_POWER_ADULT:
+                    case CHAO_HERO_TYPE(CHAO_POWER_ADULT):
+                    case CHAO_DARK_TYPE(CHAO_POWER_ADULT):
+                        chao_add_skill(chao, CHAO_POWER, reward->power);
+                        break;
+                    default:
+                        break;
+                    }
 #ifdef NONMATCHING
+                    /* Battle's levels take the animal's points instead
+                     * (chao_growth.h) */
                 } else {
                     chao_growth_animal(chao, kind);
                 }

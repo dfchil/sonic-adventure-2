@@ -25,6 +25,9 @@ CHAO_AREA_SLOT = 0x0c9c0000
 PROGRAM = Struct('<8I')
 WRITE, ALLOC, EXEC = 1, 2, 4
 STT_OBJECT = 1
+# the garden's functions that only the port's side of an area calls, so that
+# no row of the area's symbols.txt, which is the disc's, names them
+PORT_IMPORTS = {'chaostgentrance': {'chao_current_area', 'sparkle_create'}}
 SHN_ABS = 0xfff1
 
 
@@ -261,7 +264,7 @@ def chao_imports(image, parent, wanted):
         target = world.get(name)
         # A renamed import can retain its original address under another name.
         # Portable-only APIs are type-checked by the area's paired LTO link.
-        if target is not None:
+        if target is not None and name not in PORT_IMPORTS.get(image, ()):
             if target not in targets or child.get(name, target) != target:
                 continue
         elif name in child:

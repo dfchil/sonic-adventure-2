@@ -13,9 +13,10 @@
 
 /* the blob of Battle's doors (BT_KINDER_DOORS.PRS): its root is a count,
  * then each door's object and motion, in this order of their rooms */
-static const Sint8 door_rooms[] = {
-    KINDER_HOUSE, KINDER_CORRIDOR, KINDER_BLACK_MARKET, KINDER_CLASSROOM,
-    KINDER_HEALTH_CENTER, KINDER_PRINCIPAL, KINDER_FORTUNE};
+static const Sint8 door_rooms[] = {KINDER_HOUSE,         KINDER_CORRIDOR,
+                                   KINDER_BLACK_MARKET,  KINDER_CLASSROOM,
+                                   KINDER_HEALTH_CENTER, KINDER_PRINCIPAL,
+                                   KINDER_FORTUNE};
 struct door_table {
     Uint32 count;
     struct {
@@ -75,7 +76,8 @@ void kinder_ultimate_start(void)
     }
     texture_load_pvm("AL_BT_KINDER_OBJ_TEX", &object_texlist);
     strcpy(path, "MSGALKINDERCO_");
-    path[14] = suffixes[language >= 0 && language < 6 ? language : 1] - 'a' + 'A';
+    path[14] =
+        suffixes[language >= 0 && language < 6 ? language : 1] - 'a' + 'A';
     path[15] = '\0';
     strcat(path, ".PRS");
     corridor_strings = loader_read_prs_alloc(path);
@@ -158,8 +160,7 @@ Sint32 kinder_ultimate_corridor_entrance(Sint32 entrance)
      * health center 5 and fortune house 6 */
     static const Sint8 battle[] = {0, 1, 3, 5, 6, 4};
 
-    if (!active || entrance < 0 ||
-        entrance >= (Sint32)sizeof(battle)) {
+    if (!active || entrance < 0 || entrance >= (Sint32)sizeof(battle)) {
         return entrance;
     }
     return battle[entrance];

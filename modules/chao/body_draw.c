@@ -4,6 +4,7 @@
 #include <sg_xpt.h>
 
 #ifdef NONMATCHING
+/* Battle's hats, on this side alone */
 #include "engine/dc/ultimate/hats.h"
 #endif
 #include "chao/palette.h"
@@ -30,6 +31,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* Battle's goods, on this side alone */
 #include "engine/dc/ultimate/goods.h"
 #endif
 
@@ -129,8 +131,8 @@ static void draw_node(struct task *chao, struct chao_node *node)
         }
         if (GOODS_SHELL_HAT_KIND(parameters->hat) != 0) {
             /* a bought egg's coloured shell (goods.h) */
-            goods_egg_look_begin(GOODS_SHELL_HAT_KIND(parameters->hat), &chao_hat_3, NULL,
-                                 &chao_body_texlist);
+            goods_egg_look_begin(GOODS_SHELL_HAT_KIND(parameters->hat),
+                                 &chao_hat_3, NULL, &chao_body_texlist);
             njCnkSimpleDrawObject(&chao_hat_3);
             goods_egg_look_end();
             goto drawn;
@@ -152,6 +154,7 @@ static void draw_node(struct task *chao, struct chao_node *node)
             break;
         }
 #ifdef NONMATCHING
+    /* past the Dreamcast's hats, where one of Battle's was drawn */
     drawn:;
 #endif
     } else if (drawing_node == CHAO_NODE_TRUNK && parameters->costume &&
@@ -160,25 +163,28 @@ static void draw_node(struct task *chao, struct chao_node *node)
         /* Battle colours the costume as the body: its jewels and monotone
          * (fn_59_3080), as an egg of that look draws them (goods.h) */
         if (goods_chao_look_kind(parameters->color, parameters->texture) != 0) {
-            goods_egg_look_begin(goods_chao_look_kind(parameters->color, parameters->texture),
-                                 chao_costume_models[parameters->type], NULL, &chao_body_texlist);
+            goods_egg_look_begin(
+                goods_chao_look_kind(parameters->color, parameters->texture),
+                chao_costume_models[parameters->type], NULL,
+                &chao_body_texlist);
             njCnkSimpleDrawObject(chao_costume_models[parameters->type]);
             goods_egg_look_end();
         } else {
 #endif
-        bind(&chao_body_texlist);
-        chao_bind_palette(chao, work->base.tick);
-        draw_control_set(NJD_CONTROL_3D_CONSTANT_MATERIAL);
-        color = (Uint8 *)mesh->plist + CHAO_DIFFUSE_OFFSET;
-        blue = color[0] * (1.0F / 255.0F);
-        green = color[1] * (1.0F / 255.0F);
-        red = color[2] * (1.0F / 255.0F);
-        alpha = color[3] * (1.0F / 255.0F);
-        constant_material_set(alpha, red, green, blue);
-        njCnkSimpleDrawObject(chao_costume_models[parameters->type]);
-        draw_control_clear(NJD_CONTROL_3D_CONSTANT_MATERIAL);
-        constant_material_set(0.0F, 0.0F, 0.0F, 0.0F);
+            bind(&chao_body_texlist);
+            chao_bind_palette(chao, work->base.tick);
+            draw_control_set(NJD_CONTROL_3D_CONSTANT_MATERIAL);
+            color = (Uint8 *)mesh->plist + CHAO_DIFFUSE_OFFSET;
+            blue = color[0] * (1.0F / 255.0F);
+            green = color[1] * (1.0F / 255.0F);
+            red = color[2] * (1.0F / 255.0F);
+            alpha = color[3] * (1.0F / 255.0F);
+            constant_material_set(alpha, red, green, blue);
+            njCnkSimpleDrawObject(chao_costume_models[parameters->type]);
+            draw_control_clear(NJD_CONTROL_3D_CONSTANT_MATERIAL);
+            constant_material_set(0.0F, 0.0F, 0.0F, 0.0F);
 #ifdef NONMATCHING
+            /* closes the test for a Battle look above */
         }
 #endif
 #ifdef NONMATCHING

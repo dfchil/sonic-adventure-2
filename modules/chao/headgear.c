@@ -3,6 +3,7 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 #ifdef NONMATCHING
+/* Battle's hats, on this side alone */
 #include "engine/dc/ultimate/hats.h"
 #endif
 #include "chao/body.h"
@@ -22,6 +23,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* Battle's goods, on this side alone */
 #include "engine/dc/ultimate/goods.h"
 #endif
 
@@ -213,26 +215,26 @@ static void headgear_draw(struct task *item)
             njSetTexture(&chao_body_texlist);
         } else if (GOODS_SHELL_HAT_KIND(HEADGEAR_KIND(work)) != 0) {
             /* a bought egg's coloured shell (goods.h) */
-            goods_egg_look_begin(GOODS_SHELL_HAT_KIND(HEADGEAR_KIND(work)), NULL,
-                                 egg_shell_top->model, &egg_texlist);
+            goods_egg_look_begin(GOODS_SHELL_HAT_KIND(HEADGEAR_KIND(work)),
+                                 NULL, egg_shell_top->model, &egg_texlist);
             njTranslate(NULL, 0, 0.4F, 0);
             njCnkSimpleDrawModel(egg_shell_top->model);
             goods_egg_look_end();
         } else
 #endif
-        switch (HEADGEAR_KIND(work)) {
-        case GARDEN_HEADGEAR_PUMPKIN:
-            njCnkEasyDrawObject(&garden_pumpkin_model);
-            break;
-        case GARDEN_HEADGEAR_SKULL:
-            njCnkEasyDrawObject(&chao_hat_2);
-            break;
-        case GARDEN_HEADGEAR_SHELL:
-            njSetTexture(&egg_texlist);
-            njTranslate(NULL, 0, 0.4F, 0);
-            njCnkEasyDrawModel(egg_shell_top->model);
-            break;
-        }
+            switch (HEADGEAR_KIND(work)) {
+            case GARDEN_HEADGEAR_PUMPKIN:
+                njCnkEasyDrawObject(&garden_pumpkin_model);
+                break;
+            case GARDEN_HEADGEAR_SKULL:
+                njCnkEasyDrawObject(&chao_hat_2);
+                break;
+            case GARDEN_HEADGEAR_SHELL:
+                njSetTexture(&egg_texlist);
+                njTranslate(NULL, 0, 0.4F, 0);
+                njCnkEasyDrawModel(egg_shell_top->model);
+                break;
+            }
         draw_control_clear(DRAW_CONTROL_SHADOW);
         njPopMatrixEx();
         if (((struct garden_entry *)item->force.p)->distance <

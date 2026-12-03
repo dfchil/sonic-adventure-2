@@ -68,7 +68,9 @@
 static Uint8 pad_recv_buffer[PAD_BUFFER_SIZE + BUFFER_ALIGN];
 static Uint8 pad_send_buffer[PAD_BUFFER_SIZE + BUFFER_ALIGN];
 static Uint8 gd_work[GDFS_WORK_SIZE(GD_FILES) + BUFFER_ALIGN];
-#ifndef NONMATCHING
+#ifdef NONMATCHING
+/* this side takes the directory from the heap (sbInitSystem) */
+#else
 static Uint8 gd_directory[GDFS_DIRREC_SIZE(GD_ENTRIES) + BUFFER_ALIGN];
 #endif
 static Uint8 gd_toc[GDFS_TOC_SIZE];

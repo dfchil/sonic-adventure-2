@@ -29,6 +29,7 @@
 #include "chao/work.h"
 #include "chao/world.h"
 #ifdef NONMATCHING
+/* Battle's Chao stats balloon, on this side alone */
 #include "engine/dc/ultimate/chao_balloon.h"
 #endif
 #include "collision/collision.h"
@@ -119,6 +120,7 @@ static void chao_actor_destroy(struct task *chao)
     chao_behavior_destroy(chao);
     garden_unregister_object(chao);
 #ifdef NONMATCHING
+    /* the stats balloon may point at this Chao */
     chao_balloon_forget(chao);
 #endif
 }

@@ -32,14 +32,18 @@ void goods_load(void)
         goods_release();
         return;
     }
-    size = loader_read_prs_buffer("AL_BT_GOODS_TEX.PRS", WORK_AREA, WORK_AREA_END - WORK_AREA);
-    if (size < 0 || !texture_load_pvm_memory(WORK_AREA, (Uint32)size, &textures)) {
+    size = loader_read_prs_buffer("AL_BT_GOODS_TEX.PRS", WORK_AREA,
+                                  WORK_AREA_END - WORK_AREA);
+    if (size < 0 ||
+        !texture_load_pvm_memory(WORK_AREA, (Uint32)size, &textures)) {
         goods_release();
         return;
     }
     ready = TRUE;
-    size = loader_read_prs_buffer("AL_BT_JEWEL_TEX.PRS", WORK_AREA, WORK_AREA_END - WORK_AREA);
-    jewels_ready = size >= 0 && texture_load_pvm_memory(WORK_AREA, (Uint32)size, &jewels);
+    size = loader_read_prs_buffer("AL_BT_JEWEL_TEX.PRS", WORK_AREA,
+                                  WORK_AREA_END - WORK_AREA);
+    jewels_ready =
+        size >= 0 && texture_load_pvm_memory(WORK_AREA, (Uint32)size, &jewels);
 }
 
 NJS_TEXLIST *goods_jewel_texlist(void)
@@ -104,7 +108,8 @@ NJS_CNK_OBJECT *goods_tree(int seed_kind, int which)
     if (!GOODS_SEED_IS_BATTLE(seed_kind) || which < 0 || which > 2) {
         return NULL;
     }
-    return goods_object(GOODS_TREE_STRONG + (seed_kind - GOODS_SEED_FIRST) * 3 + which);
+    return goods_object(GOODS_TREE_STRONG + (seed_kind - GOODS_SEED_FIRST) * 3 +
+                        which);
 }
 
 void goods_egg_gene(int egg_kind, struct chao_gene *gene)
@@ -125,16 +130,17 @@ void goods_egg_gene(int egg_kind, struct chao_gene *gene)
         texture = BATTLE_JEWEL(k - 53);
     }
     gene->color[0] = gene->color[1] =
-        (Uint8)(color ? BATTLE_BODY_COLOR(color) | (mono ? BATTLE_MONOTONE : 0) : 0);
+        (Uint8)(color ? BATTLE_BODY_COLOR(color) | (mono ? BATTLE_MONOTONE : 0)
+                      : 0);
     gene->texture[0] = gene->texture[1] = (Uint8)texture;
     gene->shiny[0] = gene->shiny[1] = (Uint8)shiny;
 }
 
 /* Battle's 13 colours (ChaoMain data + 0x30) */
 static const Uint32 battle_colors[13] = {
-    0xffffff00, 0xffffffff, 0xff966400, 0xff00d2fa, 0xffff78e6, 0xff3c46ff,
-    0xff8c8c8c, 0xff009600, 0xffff0000, 0xffaaff00, 0xffb400ff, 0xffff7d00,
-    0xff373737};
+    0xffffff00, 0xffffffff, 0xff966400, 0xff00d2fa, 0xffff78e6,
+    0xff3c46ff, 0xff8c8c8c, 0xff009600, 0xffff0000, 0xffaaff00,
+    0xffb400ff, 0xffff7d00, 0xff373737};
 
 #define LOOK_EDITS 512
 static Sint16 *edit_at[LOOK_EDITS];
@@ -152,7 +158,8 @@ static void change(Sint16 *at, Sint16 value)
 }
 
 /* color 0 leaves the material, texture -1 the texture ids */
-static void look_model(NJS_CNK_MODEL *model, Uint32 color, int texture, Bool env)
+static void look_model(NJS_CNK_MODEL *model, Uint32 color, int texture,
+                       Bool env)
 {
     Sint16 *cursor;
     int type;
@@ -192,7 +199,8 @@ static void look_model(NJS_CNK_MODEL *model, Uint32 color, int texture, Bool env
     }
 }
 
-static void look_object(NJS_CNK_OBJECT *object, Uint32 color, int texture, Bool env)
+static void look_object(NJS_CNK_OBJECT *object, Uint32 color, int texture,
+                        Bool env)
 {
     for (; object != NULL; object = object->sibling) {
         look_model(object->model, color, texture, env);
@@ -204,7 +212,8 @@ static Uint32 look_color; /* the constant material the look draws with */
 /* the draw control's material bits as begin found them, which end puts back */
 static Uint32 look_control;
 #define LOOK_CONTROL                                                           \
-    (NJD_CONTROL_3D_CONSTANT_MATERIAL | NJD_CONTROL_3D_CONSTANT_TEXTURE_MATERIAL)
+    (NJD_CONTROL_3D_CONSTANT_MATERIAL |                                        \
+     NJD_CONTROL_3D_CONSTANT_TEXTURE_MATERIAL)
 
 static int look(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model)
 {
@@ -221,7 +230,8 @@ static int look(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model)
     } else if (k >= 41 && k <= 53) {
         color = battle_colors[k - 41];
     } else if (k >= 54 && k <= 68) {
-        color = 0xffffffff, texture = BATTLE_JEWEL_MAP(BATTLE_JEWEL(k - 53)), env = TRUE;
+        color = 0xffffffff, texture = BATTLE_JEWEL_MAP(BATTLE_JEWEL(k - 53)),
+        env = TRUE;
     }
     if (texture >= 0 && goods_jewel_texlist() == NULL) {
         texture = -1, env = FALSE; /* tinted, without Battle's maps */
@@ -232,11 +242,12 @@ static int look(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model)
     return texture;
 }
 
-void goods_egg_look_begin(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model,
-                          NJS_TEXLIST *texlist)
+void goods_egg_look_begin(int egg_kind, NJS_CNK_OBJECT *object,
+                          NJS_CNK_MODEL *model, NJS_TEXLIST *texlist)
 {
     edits = 0;
-    njSetTexture(look(egg_kind, object, model) >= 0 ? goods_jewel_texlist() : texlist);
+    njSetTexture(look(egg_kind, object, model) >= 0 ? goods_jewel_texlist()
+                                                    : texlist);
     /* the egg models colour by their vertices, past their materials: a
      * constant material (as the costumes draw) takes the colour */
     look_control = _nj_control_3d_flag_ & LOOK_CONTROL;
@@ -247,11 +258,13 @@ void goods_egg_look_begin(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *m
         draw_control_clear(NJD_CONTROL_3D_CONSTANT_TEXTURE_MATERIAL);
         draw_control_set(NJD_CONTROL_3D_CONSTANT_MATERIAL);
         constant_material_set(1.0F, (look_color >> 16 & 0xff) / 255.0F,
-                              (look_color >> 8 & 0xff) / 255.0F, (look_color & 0xff) / 255.0F);
+                              (look_color >> 8 & 0xff) / 255.0F,
+                              (look_color & 0xff) / 255.0F);
     }
 }
 
-void goods_egg_look_more(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model)
+void goods_egg_look_more(int egg_kind, NJS_CNK_OBJECT *object,
+                         NJS_CNK_MODEL *model)
 {
     look(egg_kind, object, model);
 }

@@ -64,6 +64,8 @@ src/system/areas.h                               0x8cb00000                  1  
 src/system/areas.h                               0x0cbd0000  0x0cbe0000      3  anchor  MESSAGE_AREA          a mini event's messages, script and requests: MESSAGE_AREA, SCRIPT_AREA and REQUEST_AREA
 src/system/areas.h                               0x8cbe0000  0x8cc00000      5  anchor  CAMSET_AREA           a stage's camera files, as loader_read_camera_files reads them: CAMSET_AREA to CAMLIN_AREA_1
 src/system/areas.h                               0x8cc00000                  1  anchor  CAMLIN_AREA_END       the camera files' end
+src/system/areas.h                               0x8cc40000                  1  anchor  ULTIMATE_AREA         the Ultimate Edition's code and data, past the network SDK's BSS
+src/system/areas.h                               0x8cc80000                  1  anchor  ULTIMATE_AREA_END     the Ultimate Edition's end, where the heap starts
 modules/cart/track.c                             0x8c980000                  1  anchor  BUILD_AREA            where cart_build_course compiles the pieces' direct models, up to DEMO_AREA
 modules/chao/garden.c                            0x8c698700                  1  anchor  CHAO_MODEL_ARCHIVE    where the matching side's chao_init loads Chao_model.PRS, at CHAO_MODEL_SLOT
 modules/chao/garden.c                            0x8c8ba800                  1  anchor  CHAO_MOTION_ARCHIVE   where the matching side's chao_init loads Chao_motion.PRS, at CHAO_MOTION_SLOT

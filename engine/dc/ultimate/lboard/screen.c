@@ -23,25 +23,42 @@
 
 enum state {
     CLOSED = -1,
-    OPENING = 0,  /* the session's welcome and the upload awaited */
-    ASK = 3,      /* a query to send */
-    ASKED = 4,    /* its page awaited */
-    LIST = 7,     /* a page shown */
-    MESSAGE = 8,  /* no players, or not ranked */
-    BUSY = 9      /* no server */
+    OPENING = 0, /* the session's welcome and the upload awaited */
+    ASK = 3, /* a query to send */
+    ASKED = 4, /* its page awaited */
+    LIST = 7, /* a page shown */
+    MESSAGE = 8, /* no players, or not ranked */
+    BUSY = 9 /* no server */
 };
 enum mode { OVERALL, MY_SCORE };
 
 #define OPEN_FRAMES 1800 /* the welcome and the uploads, at most */
-#define PAGE_FRAMES 600  /* a page's answer, at most */
+#define PAGE_FRAMES 600 /* a page's answer, at most */
 
 /* LB_CELLS.BIN's cells, in order (tools/x360/assets.py) */
 enum cell {
-    ARROW_LEFT, ARROW_RIGHT, TITLE_BAR, CURSOR_BAR,
-    TITLE, TAB_OVERALL, TAB_FRIENDS, TAB_MY_SCORE, ENTRIES, HEAD_RANK, HEAD_NAME,
-    HEAD_TIME, HEAD_SCORE, FIRST_BOARD,
-    LOADING = FIRST_BOARD + LB_BOARDS, NO_PLAYERS, NOT_RANKED, NO_FRIENDS, SERVER_BUSY,
-    PROMPT_BACK, PROMPT_FILTER, CELLS
+    ARROW_LEFT,
+    ARROW_RIGHT,
+    TITLE_BAR,
+    CURSOR_BAR,
+    TITLE,
+    TAB_OVERALL,
+    TAB_FRIENDS,
+    TAB_MY_SCORE,
+    ENTRIES,
+    HEAD_RANK,
+    HEAD_NAME,
+    HEAD_TIME,
+    HEAD_SCORE,
+    FIRST_BOARD,
+    LOADING = FIRST_BOARD + LB_BOARDS,
+    NO_PLAYERS,
+    NOT_RANKED,
+    NO_FRIENDS,
+    SERVER_BUSY,
+    PROMPT_BACK,
+    PROMPT_FILTER,
+    CELLS
 };
 #define UI_TEXTURES 3
 /* the text archive: its 512 x 512 pages (the text, then the messages), and
@@ -49,11 +66,13 @@ enum cell {
  * count (tools/x360/assets.py Pages: no 1024 x 1024 texture, which the
  * menus' fragmented VRAM refused) */
 #define TEXT_TEXTURES 8
-static const Sint16 ui_sizes[UI_TEXTURES][2] = {{512, 512}, {512, 128}, {256, 64}};
+static const Sint16 ui_sizes[UI_TEXTURES][2] = {
+    {512, 512}, {512, 128}, {256, 64}};
 static const Sint16 page_size[2] = {512, 512};
 static const Sint16 prompt_size[2] = {256, 64};
 static const char *const text_files[TEXT_LANGUAGES] = {
-    "LB_TEXT_J.PRS", "LB_TEXT_E.PRS", "LB_TEXT_F.PRS", "LB_TEXT_S.PRS", "LB_TEXT_G.PRS"};
+    "LB_TEXT_J.PRS", "LB_TEXT_E.PRS", "LB_TEXT_F.PRS", "LB_TEXT_S.PRS",
+    "LB_TEXT_G.PRS"};
 /* the prompts' x by language: B Back, X Change Filter (the PC's 0xc77790) */
 static const Sint16 prompt_x[TEXT_LANGUAGES][2] = {
     {484, 284}, {484, 280}, {466, 270}, {478, 270}, {463, 265}};
@@ -68,19 +87,25 @@ struct glyph {
     Sint16 u0, v0, u1, v1, advance;
 };
 static const struct glyph glyphs[] = {
-    {'0', 416, 0, 440, 24, 23}, {'1', 442, 0, 466, 24, 12}, {'2', 468, 0, 492, 24, 23},
-    {'3', 0, 26, 24, 50, 23}, {'4', 26, 26, 50, 50, 22}, {'5', 52, 26, 76, 50, 23},
-    {'6', 78, 26, 102, 50, 23}, {'7', 104, 26, 128, 50, 22}, {'8', 130, 26, 154, 50, 23},
-    {'9', 156, 26, 180, 50, 23}, {':', 182, 26, 206, 50, 12},
-    {'A', 364, 26, 389, 50, 24}, {'B', 390, 26, 414, 50, 23}, {'C', 416, 26, 440, 50, 23},
-    {'D', 442, 26, 466, 50, 23}, {'E', 468, 26, 492, 50, 23}, {'F', 0, 52, 24, 76, 23},
-    {'G', 26, 52, 50, 76, 23}, {'H', 52, 52, 76, 76, 23}, {'I', 78, 52, 102, 76, 13},
-    {'J', 104, 52, 128, 76, 23}, {'K', 130, 52, 154, 76, 24}, {'L', 156, 52, 180, 76, 18},
-    {'M', 182, 52, 206, 76, 24}, {'N', 208, 52, 232, 76, 22}, {'O', 234, 52, 258, 76, 24},
-    {'P', 260, 52, 284, 76, 23}, {'Q', 286, 52, 310, 76, 24}, {'R', 312, 52, 336, 76, 23},
-    {'S', 338, 52, 362, 76, 23}, {'T', 364, 52, 388, 76, 22}, {'U', 390, 52, 414, 76, 24},
-    {'V', 416, 52, 440, 76, 24}, {'W', 442, 52, 466, 76, 24}, {'X', 468, 52, 492, 76, 23},
-    {'Y', 0, 78, 24, 102, 23}, {'Z', 26, 78, 50, 102, 21},
+    {'0', 416, 0, 440, 24, 23},  {'1', 442, 0, 466, 24, 12},
+    {'2', 468, 0, 492, 24, 23},  {'3', 0, 26, 24, 50, 23},
+    {'4', 26, 26, 50, 50, 22},   {'5', 52, 26, 76, 50, 23},
+    {'6', 78, 26, 102, 50, 23},  {'7', 104, 26, 128, 50, 22},
+    {'8', 130, 26, 154, 50, 23}, {'9', 156, 26, 180, 50, 23},
+    {':', 182, 26, 206, 50, 12}, {'A', 364, 26, 389, 50, 24},
+    {'B', 390, 26, 414, 50, 23}, {'C', 416, 26, 440, 50, 23},
+    {'D', 442, 26, 466, 50, 23}, {'E', 468, 26, 492, 50, 23},
+    {'F', 0, 52, 24, 76, 23},    {'G', 26, 52, 50, 76, 23},
+    {'H', 52, 52, 76, 76, 23},   {'I', 78, 52, 102, 76, 13},
+    {'J', 104, 52, 128, 76, 23}, {'K', 130, 52, 154, 76, 24},
+    {'L', 156, 52, 180, 76, 18}, {'M', 182, 52, 206, 76, 24},
+    {'N', 208, 52, 232, 76, 22}, {'O', 234, 52, 258, 76, 24},
+    {'P', 260, 52, 284, 76, 23}, {'Q', 286, 52, 310, 76, 24},
+    {'R', 312, 52, 336, 76, 23}, {'S', 338, 52, 362, 76, 23},
+    {'T', 364, 52, 388, 76, 22}, {'U', 390, 52, 414, 76, 24},
+    {'V', 416, 52, 440, 76, 24}, {'W', 442, 52, 466, 76, 24},
+    {'X', 468, 52, 492, 76, 23}, {'Y', 0, 78, 24, 102, 23},
+    {'Z', 26, 78, 50, 102, 21},
 };
 #define GLYPHS (sizeof(glyphs) / sizeof(glyphs[0]))
 #define GLYPH_SIZE 12.8F
@@ -120,12 +145,14 @@ static Uint16 get16(const Uint8 *p)
 
 static Uint32 get32(const Uint8 *p)
 {
-    return (Uint32)p[0] | (Uint32)p[1] << 8 | (Uint32)p[2] << 16 | (Uint32)p[3] << 24;
+    return (Uint32)p[0] | (Uint32)p[1] << 8 | (Uint32)p[2] << 16 |
+           (Uint32)p[3] << 24;
 }
 
 /* a cell of texels (u0, v0)-(u1, v1) on a texture of w x h, drawn its own
  * size from its top left */
-static void make_cell(NJS_TEXANIM *c, int texture, int w, int h, int u0, int v0, int u1, int v1)
+static void make_cell(NJS_TEXANIM *c, int texture, int w, int h, int u0, int v0,
+                      int u1, int v1)
 {
     c->sx = (Sint16)(u1 - u0);
     c->sy = (Sint16)(v1 - v0);
@@ -195,14 +222,16 @@ static Bool load_cells(void)
         int texture = c[1];
 
         cell_pvm[i] = c[0];
-        if (c[0] == 0 ? texture >= UI_TEXTURES : text.nbTexture > TEXT_TEXTURES) {
+        if (c[0] == 0 ? texture >= UI_TEXTURES
+                      : text.nbTexture > TEXT_TEXTURES) {
             loader_free(table);
             return FALSE;
         }
-        size = c[0] == 0 ? ui_sizes[texture]
-                         : texture == (int)text.nbTexture - 1 ? prompt_size : page_size;
-        make_cell(&cells[i], texture, size[0], size[1], get16(c + 2), get16(c + 4), get16(c + 6),
-                  get16(c + 8));
+        size = c[0] == 0                            ? ui_sizes[texture]
+               : texture == (int)text.nbTexture - 1 ? prompt_size
+                                                    : page_size;
+        make_cell(&cells[i], texture, size[0], size[1], get16(c + 2),
+                  get16(c + 4), get16(c + 6), get16(c + 8));
     }
     loader_free(table);
     return TRUE;
@@ -246,8 +275,8 @@ static Bool load(void)
     panel_cell.sx = 546;
     panel_cell.sy = 280;
     for (i = 0; i < (int)GLYPHS; i++) {
-        make_cell(&glyph_cells[i], FONT_TEXTURE, 512, 128, glyphs[i].u0, glyphs[i].v0,
-                  glyphs[i].u1, glyphs[i].v1);
+        make_cell(&glyph_cells[i], FONT_TEXTURE, 512, 128, glyphs[i].u0,
+                  glyphs[i].v0, glyphs[i].u1, glyphs[i].v1);
     }
     loaded = TRUE;
     lb_screen_failure = 0;
@@ -256,7 +285,8 @@ static Bool load(void)
 
 Bool lb_screen_available(void)
 {
-    return loader_file_size("LB_UI.PRS") > 0 && loader_file_size("LB_CELLS.BIN") > 0 &&
+    return loader_file_size("LB_UI.PRS") > 0 &&
+           loader_file_size("LB_CELLS.BIN") > 0 &&
            loader_file_size("LB_TEXT_E.PRS") > 0;
 }
 
@@ -364,7 +394,8 @@ static void controls(void)
     if (press & pad_cancel_buttons) {
         leave();
     } else if (press & (PDD_DGT_KL | PDD_DGT_KR)) {
-        board = (board + ((press & PDD_DGT_KR) ? 1 : LB_BOARDS - 1)) % LB_BOARDS;
+        board =
+            (board + ((press & PDD_DGT_KR) ? 1 : LB_BOARDS - 1)) % LB_BOARDS;
         start = 1;
         cursor = 0;
         again();
@@ -403,7 +434,8 @@ static void step(void)
     case OPENING:
         if (online_leaderboards_ready() && !lb_upload_busy()) {
             state = ASK;
-        } else if (++timer > OPEN_FRAMES || online_lobby_state() == ONLINE_LOBBY_FAILED) {
+        } else if (++timer > OPEN_FRAMES ||
+                   online_lobby_state() == ONLINE_LOBBY_FAILED) {
             state = BUSY;
         }
         break;
@@ -429,8 +461,8 @@ static void step(void)
 
 /* ---- the draw ------------------------------------------------------------ */
 
-static void draw_with(NJS_TEXLIST *list, NJS_TEXANIM *anim, int n, Float x, Float y, Float sx,
-                      Float sy)
+static void draw_with(NJS_TEXLIST *list, NJS_TEXANIM *anim, int n, Float x,
+                      Float y, Float sx, Float sy)
 {
     NJS_SPRITE sprite;
 
@@ -475,15 +507,16 @@ static void type(const char *s, Float x, Float y)
             if (c == '-') {
                 /* a dash: the colon's top dot, stretched */
                 scratch_cell = glyph_cells[10];
-                draw_with(&ui, &scratch_cell, 0, x + 1.0F, y + 1.0F, GLYPH_SIZE / 14.0F,
-                          GLYPH_SIZE / 30.0F);
+                draw_with(&ui, &scratch_cell, 0, x + 1.0F, y + 1.0F,
+                          GLYPH_SIZE / 14.0F, GLYPH_SIZE / 30.0F);
                 x += 8.0F;
             } else {
                 x += SPACE_ADVANCE * GLYPH_ADVANCE * 1.6F;
             }
             continue;
         }
-        draw_with(&ui, glyph_cells, (int)i, x, y, GLYPH_SIZE / glyph_cells[i].sx,
+        draw_with(&ui, glyph_cells, (int)i, x, y,
+                  GLYPH_SIZE / glyph_cells[i].sx,
                   GLYPH_SIZE / glyph_cells[i].sy);
         x += glyphs[i].advance * GLYPH_ADVANCE;
     }
@@ -491,7 +524,8 @@ static void type(const char *s, Float x, Float y)
 
 static void time_text(char *out, Uint32 v)
 {
-    sprintf(out, "%02d:%02d:%02d", (int)(v / 6000), (int)(v / 100 % 60), (int)(v % 100));
+    sprintf(out, "%02d:%02d:%02d", (int)(v / 6000), (int)(v / 100 % 60),
+            (int)(v % 100));
 }
 
 static void draw(void)
@@ -527,10 +561,13 @@ static void draw(void)
     case ASKED:
         /* the loading line, its dots one a quarter second */
         scratch_cell = cells[LOADING];
-        scratch_cell.u2 = (Sint16)(scratch_cell.u1 +
-                                   (loading_base[language] + 20 * (counter / 15)) / 2 * 256 / 512);
-        scratch_cell.sx = (Sint16)((loading_base[language] + 20 * (counter / 15)) / 2);
-        draw_with(&text, &scratch_cell, 0, 81.0F, 149.0F, 4.0F / 3.0F, 4.0F / 3.0F);
+        scratch_cell.u2 = (Sint16)(scratch_cell.u1 + (loading_base[language] +
+                                                      20 * (counter / 15)) /
+                                                         2 * 256 / 512);
+        scratch_cell.sx =
+            (Sint16)((loading_base[language] + 20 * (counter / 15)) / 2);
+        draw_with(&text, &scratch_cell, 0, 81.0F, 149.0F, 4.0F / 3.0F,
+                  4.0F / 3.0F);
         break;
     case LIST:
         for (i = 0; i < rows; i++) {

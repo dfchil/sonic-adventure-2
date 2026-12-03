@@ -16,6 +16,7 @@
 #include "chaostgkinder/services.h"
 #include "chaostgkinder/widget.h"
 #ifdef NONMATCHING
+/* Battle's Kindergarten, on this side alone */
 #include "engine/dc/ultimate/kinder_ultimate.h"
 #endif
 #include "collision/world.h"
@@ -83,6 +84,7 @@ static const struct kinder_object account_objects[] = {
 #include "chaostgkinder/rooms/text.inc"
 
 #ifdef NONMATCHING
+/* the fortune teller's room, which Battle has */
 static const struct kinder_entrance fortune_entrance = {
     {0.0F, 0.0F, 0.0F}, 0, 12743, {0.0F, 6.0F, 18.0F}, 0, 0};
 static const struct kinder_object fortune_objects[] = {
@@ -148,17 +150,29 @@ static const struct kinder_entrance battle_corridor_entrances[7] = {
     {{-78.0F, 0.0F, 17.0F}, 32768, BATTLE_VIEW, {0.0F, 0.0F, 0.0F}, 0, 0}};
 static const struct kinder_object battle_corridor_objects[7] = {
     {kinder_corridor_init, {0, 0, 0}, {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F}},
-    {kinder_door_init, {0, 0, KINDER_CORRIDOR}, {0.0F, 0.0F, -24.0F},
+    {kinder_door_init,
+     {0, 0, KINDER_CORRIDOR},
+     {0.0F, 0.0F, -24.0F},
      {0.0F, 0.0F, 0.0F}},
-    {kinder_door_init, {1, 0, KINDER_BLACK_MARKET}, {78.2F, 0.0F, -24.5F},
+    {kinder_door_init,
+     {1, 0, KINDER_BLACK_MARKET},
+     {78.2F, 0.0F, -24.5F},
      {0.0F, 0.0F, 0.0F}},
-    {kinder_door_init, {2, 40050, KINDER_CLASSROOM}, {57.0F, 0.0F, 67.6F},
+    {kinder_door_init,
+     {2, 40050, KINDER_CLASSROOM},
+     {57.0F, 0.0F, 67.6F},
      {0.0F, 0.0F, 0.0F}},
-    {kinder_door_init, {3, 25486, KINDER_HEALTH_CENTER}, {-57.0F, 0.0F, 67.6F},
+    {kinder_door_init,
+     {3, 25486, KINDER_HEALTH_CENTER},
+     {-57.0F, 0.0F, 67.6F},
      {0.0F, 0.0F, 0.0F}},
-    {kinder_door_init, {4, 18204, KINDER_FORTUNE}, {-87.0F, 0.0F, 15.3F},
+    {kinder_door_init,
+     {4, 18204, KINDER_FORTUNE},
+     {-87.0F, 0.0F, 15.3F},
      {0.0F, 0.0F, 0.0F}},
-    {kinder_door_init, {5, 0, KINDER_PRINCIPAL}, {0.0F, 0.0F, 88.3F},
+    {kinder_door_init,
+     {5, 0, KINDER_PRINCIPAL},
+     {0.0F, 0.0F, 88.3F},
      {0.0F, 0.0F, 0.0F}}};
 static const struct kinder_object market_objects[] = {
     {kinder_market_init, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}}};
@@ -279,6 +293,7 @@ static void load_room(struct task *task)
     const struct kinder_object *object;
     struct task_work *work;
 #ifdef NONMATCHING
+    /* a room's copy with Battle's doors */
     struct kinder_room ultimate_copy;
 #endif
 
@@ -292,15 +307,21 @@ static void load_room(struct task *task)
     for (room = kinder_rooms;
          room < kinder_rooms + KINDER_ROOMS && room->id != next_room; room++) {
     }
+#ifdef NONMATCHING
     if (room >= kinder_rooms + KINDER_ROOMS) {
         return;
     }
-#ifdef NONMATCHING
+    /* Battle's doors and rooms (kinder_ultimate.h) */
     room = ultimate_room(room, &ultimate_copy);
-#endif
     if (room->entrance_count <= next_entrance) {
         return;
     }
+#else
+    if (room >= kinder_rooms + KINDER_ROOMS ||
+        room->entrance_count <= next_entrance) {
+        return;
+    }
+#endif
     entrance = &room->entrances[next_entrance];
     messages = NULL;
     switch (room->id) {
@@ -377,6 +398,7 @@ static void load_room(struct task *task)
     case KINDER_PRINCIPAL:
     case KINDER_PLAYGROUND:
 #ifdef NONMATCHING
+    /* the fortune teller's room, which Battle has */
     case KINDER_FORTUNE:
 #endif
         camera_push_user_mode(0, kinder_room_camera);
@@ -542,6 +564,7 @@ static void kinder_room_stop(struct task *task)
     kinder_message_texture_release();
     world_land_stop();
 #ifdef NONMATCHING
+    /* Battle's Kindergarten goes with the overlay */
     kinder_ultimate_stop();
 #endif
     kinder_widgets_stop();

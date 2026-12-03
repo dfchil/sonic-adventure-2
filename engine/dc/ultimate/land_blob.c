@@ -8,7 +8,9 @@
 
 #define HEAD 16
 /* the blobs loaded, by their land: one room's at a time, and a spare */
-#define MOST 8 /* blobs open at once: a room's land and its doors, the Chao motions, the hats, the Stadium's or Karate's stage */
+#define MOST                                                                   \
+    8 /* blobs open at once: a room's land and its doors, the Chao motions,    \
+         the hats, the Stadium's or Karate's stage */
 
 static struct loaded {
     struct land_table *land;
@@ -24,8 +26,8 @@ static Uint32 relocate(Uint8 *blob, Uint32 root_bytes)
     memcpy(&size, blob + 4, 4);
     memcpy(&root, blob + 8, 4);
     memcpy(&count, blob + 12, 4);
-    if (memcmp(blob, "ULB1", 4) != 0 || root < HEAD || root + root_bytes > size ||
-        HEAD + count * 4 > size) {
+    if (memcmp(blob, "ULB1", 4) != 0 || root < HEAD ||
+        root + root_bytes > size || HEAD + count * 4 > size) {
         return 0;
     }
     for (i = 0; i < count; i++) {
@@ -68,8 +70,8 @@ struct land_table *ultimate_blob_load(const char *name, Uint32 root_bytes)
     return NULL;
 }
 
-struct land_table *ultimate_blob_place(const char *name, Uint8 *buffer, Uint32 capacity,
-                                       Uint32 root_bytes)
+struct land_table *ultimate_blob_place(const char *name, Uint8 *buffer,
+                                       Uint32 capacity, Uint32 root_bytes)
 {
     Sint32 size = loader_read_prs_buffer(name, buffer, capacity);
     Uint32 root;

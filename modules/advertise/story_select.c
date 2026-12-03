@@ -316,6 +316,7 @@ Bool story_select_step(void)
     case STEP_CONTINUE:
         if (!menu_works.work_03->moving) {
 #ifdef NONMATCHING
+            /* Full Story runs on from this story's end (player_toggles.h) */
             ultimate_full_story_arm(menu_works.work_03->story + SEQUENCE_HERO);
 #endif
             menu_start_sequence_at(

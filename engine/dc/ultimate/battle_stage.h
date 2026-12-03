@@ -34,11 +34,13 @@ NJS_TEXLIST *battle_stage_texlist(NJS_TEXLIST *texlist);
  * BT_INTROS.BIN), into ang_y and pos: the variant's place where one is
  * chosen, else the current stage's where dc_has is FALSE (the Dreamcast's
  * table lacks it). FALSE where Battle has none either */
-Bool battle_stage_intro(int table, int player, Bool dc_has, Sint32 *ang_y, NJS_POINT3 *pos);
+Bool battle_stage_intro(int table, int player, Bool dc_has, Sint32 *ang_y,
+                        NJS_POINT3 *pos);
 /* Battle's start place, as battle_stage_intro: place 0 one player, 1
  * player 0, 2 player 1, of a character's table (0 to 8 in the Dreamcast's
  * stage.c order; its BT_STARTS.BIN) */
-Bool battle_stage_start(int table, int place, Bool dc_has, Sint32 *ang_y, NJS_POINT3 *pos);
+Bool battle_stage_start(int table, int place, Bool dc_has, Sint32 *ang_y,
+                        NJS_POINT3 *pos);
 /* the variant's own lights file in place of its base's light file name, or
  * name */
 const char *battle_stage_light(const char *name);

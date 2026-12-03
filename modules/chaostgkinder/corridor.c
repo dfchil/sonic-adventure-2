@@ -5,6 +5,7 @@
 #include <shinobi.h>
 
 #ifdef NONMATCHING
+/* Battle's Kindergarten, on this side alone */
 #include "engine/dc/ultimate/kinder_ultimate.h"
 #endif
 #include "chao/garden_save.h"

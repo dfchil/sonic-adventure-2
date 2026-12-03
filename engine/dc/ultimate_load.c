@@ -48,5 +48,6 @@ void ultimate_load(void)
         sbExitSystem();
         syBtExit();
     }
-    memset(ultimate_bss_start, 0, (Uint32)(ultimate_bss_end - ultimate_bss_start));
+    memset(ultimate_bss_start, 0,
+           (Uint32)(ultimate_bss_end - ultimate_bss_start));
 }

@@ -17,6 +17,7 @@
 #include "advertise/versus_select.h"
 #include "main.h"
 #ifdef NONMATCHING
+/* online play, on this side alone */
 #include "engine/dc/online/online.h"
 #endif
 #include "system/game_state.h"
@@ -59,6 +60,7 @@ void menus_resume(void)
             new_menu_screen_resume();
             break;
 #ifdef NONMATCHING
+        /* a stage played online returns to the lobby */
         case MENU_RESUME_ONLINE:
             new_menu_screen_resume_online();
             break;

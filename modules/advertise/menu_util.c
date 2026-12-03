@@ -11,6 +11,7 @@
 #include "system/sequence.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* the simple toggles, on this side alone */
 #include "engine/dc/ultimate/toggles_simple.h"
 #endif
 

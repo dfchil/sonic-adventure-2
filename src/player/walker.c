@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the toggles and the player toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #include "engine/dc/ultimate/player_toggles.h"
 #endif
@@ -555,7 +556,8 @@ void walker_create_eggman(int slot)
     } else if (game_state.costume[slot] == COSTUME_BATTLE) {
         /* Battle's EWALK2, with the gun of Battle's own walker grafted on
          * (tools/battle/mdlfile.py graft) */
-        walker->by_character.mech.texlist = texture_load_pvm_alloc("BT_EWALK2TEX");
+        walker->by_character.mech.texlist =
+            texture_load_pvm_alloc("BT_EWALK2TEX");
         walker->by_character.mech.models = model_file_read("BT_EWALK2MDL.PRS");
         record->costume = COSTUME_BATTLE;
 #endif
@@ -2714,17 +2716,18 @@ static void ewalk_draw_shadows(struct task_work *work, struct player *record,
         if (model_table[EWALK_COCKPIT_SHADOW].object != NULL &&
             model_table[EWALK_FOOT_SHADOW].object != NULL) {
 #endif
-        njRotateY(NULL, HALF_TURN - work->ang.y);
-        njCnkModDrawObject(model_table[EWALK_COCKPIT_SHADOW].object);
-        matrix_load_parent();
-        njTranslateEx(&record->unk_200);
-        njRotateY(NULL, HALF_TURN - work->ang.y);
-        njCnkModDrawObject(model_table[EWALK_FOOT_SHADOW].object);
-        matrix_load_parent();
-        njTranslateEx(&record->unk_20c);
-        njRotateY(NULL, HALF_TURN - work->ang.y);
-        njCnkModDrawObject(model_table[EWALK_FOOT_SHADOW].object);
+            njRotateY(NULL, HALF_TURN - work->ang.y);
+            njCnkModDrawObject(model_table[EWALK_COCKPIT_SHADOW].object);
+            matrix_load_parent();
+            njTranslateEx(&record->unk_200);
+            njRotateY(NULL, HALF_TURN - work->ang.y);
+            njCnkModDrawObject(model_table[EWALK_FOOT_SHADOW].object);
+            matrix_load_parent();
+            njTranslateEx(&record->unk_20c);
+            njRotateY(NULL, HALF_TURN - work->ang.y);
+            njCnkModDrawObject(model_table[EWALK_FOOT_SHADOW].object);
 #ifdef NONMATCHING
+            /* closes the test for EWALK2 above */
         }
 #endif
     }

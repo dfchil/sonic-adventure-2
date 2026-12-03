@@ -11,13 +11,13 @@
 #include "engine/dc/online/netcore.h"
 
 enum link_phase {
-    LINK_OFF,        /* not started */
-    LINK_DIALING,    /* PPP dialing or negotiating */
-    LINK_LAN,        /* bringing the adapter's interface up */
-    LINK_RESOLVING,  /* looking the server's name up */
+    LINK_OFF, /* not started */
+    LINK_DIALING, /* PPP dialing or negotiating */
+    LINK_LAN, /* bringing the adapter's interface up */
+    LINK_RESOLVING, /* looking the server's name up */
     LINK_CONNECTING, /* TCP opening */
-    LINK_UP,         /* connected: the stream moves bytes */
-    LINK_FAILED      /* down: link_reason says why */
+    LINK_UP, /* connected: the stream moves bytes */
+    LINK_FAILED /* down: link_reason says why */
 };
 
 /* the device the link uses */
@@ -34,9 +34,9 @@ struct link {
     Sint16 socket;
     Sint32 ticket;
     Uint32 address; /* the server's, in network order */
-    Uint16 port;    /* the server's, in network order */
+    Uint16 port; /* the server's, in network order */
     Sint32 ppp;
-    Uint32 frames;  /* frames in the current phase */
+    Uint32 frames; /* frames in the current phase */
     Bool stack_up;
     Bool ppp_open;
     Bool resolver_open;

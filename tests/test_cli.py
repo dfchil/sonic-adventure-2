@@ -44,6 +44,7 @@ COMMANDS = {
     'dc_publish': (['stg01', 'build/dc'], 'config/stg01/splits.txt: No such file or directory'),
     'decls': (['a.c'], 'a.c: No such file or directory'),
     'disc': (['manifest.txt', 'disc.gdi', 'out'], 'manifest.txt: No such file or directory'),
+    'disc_add': (['disc', 'SONIC2/A.BIN=a.bin'], 'disc: no .gdi'),
     'flatten': (['a.c'], 'a.c: No such file or directory'),
     'floats': (['--shc', 'r08', 'a.i'], 'a.i: No such file or directory'),
     'fmacs': (['build/obj'], outside('config/compilers.mk')),

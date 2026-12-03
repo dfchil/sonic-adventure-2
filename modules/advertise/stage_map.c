@@ -579,6 +579,7 @@ static void stage_map_ranks_draw(struct cell_records *records)
         if (i == 0) {
             stage_map_sprite_draw(MISSION_ICON, 1.0F, &pos, NJD_SPRITE_ALPHA);
 #ifdef NONMATCHING
+            /* the all stages toggle shows every mission */
         } else if (records->stage->ranks[i - 1] == SAVE_RANK_NONE &&
                    !ALL_STAGES()) {
 #else
@@ -707,7 +708,8 @@ static Int play_as_owner(void)
     const struct stage_map_cell *cell = &stage_map_cells[stage_map_work.cursor];
 
     return ultimate_play_as_stage(cell->stage, cell->character)
-               ? cell->character : -1;
+               ? cell->character
+               : -1;
 }
 
 void stage_map_play_as_reset(void)
@@ -755,8 +757,9 @@ static void stage_map_play_as_draw(void)
     pos.y = stage_map_view.panels.y + ICONS_Y;
     pos.z = ICON_PRIORITY;
     if (ultimate_play_as_is_alt(owner, play_as_index)) {
-        type = owner == PLAYER_SONIC || owner == PLAYER_SHADOW ? 0
-               : owner == PLAYER_KNUCKLES || owner == PLAYER_ROUGE ? 1 : 2;
+        type = owner == PLAYER_SONIC || owner == PLAYER_SHADOW     ? 0
+               : owner == PLAYER_KNUCKLES || owner == PLAYER_ROUGE ? 1
+                                                                   : 2;
         menu_tint_begin(1.0F, play_as_tints[type][play_as_index & 1][0],
                         play_as_tints[type][play_as_index & 1][1],
                         play_as_tints[type][play_as_index & 1][2]);
@@ -1040,13 +1043,13 @@ static void stage_map_step(struct task *task)
                 break;
             default:
                 if (records.chao->played[PLAYER_SONIC] +
-                    records.chao->played[PLAYER_SHADOW] +
-                    records.chao->played[PLAYER_TAILS] +
-                    records.chao->played[PLAYER_EGGMAN] +
-                    records.chao->played[PLAYER_KNUCKLES] +
-                    records.chao->played[PLAYER_ROUGE] +
-                    records.chao->played[PLAYER_TAILS_MECH] +
-                    records.chao->played[PLAYER_EGGMAN_MECH]
+                        records.chao->played[PLAYER_SHADOW] +
+                        records.chao->played[PLAYER_TAILS] +
+                        records.chao->played[PLAYER_EGGMAN] +
+                        records.chao->played[PLAYER_KNUCKLES] +
+                        records.chao->played[PLAYER_ROUGE] +
+                        records.chao->played[PLAYER_TAILS_MECH] +
+                        records.chao->played[PLAYER_EGGMAN_MECH]
 #ifdef NONMATCHING
                     /* in an online room, Chao World opens as a stage does
                      * where anyone there has been */
@@ -1181,6 +1184,7 @@ static void stage_map_draw(struct task *task)
     if (stage_map_work.missions.shown) {
         stage_map_missions_draw();
 #ifdef NONMATCHING
+        /* the character the picker chose */
         stage_map_play_as_draw();
 #endif
         if (stage_map_work.missions.bright) {
@@ -1423,6 +1427,7 @@ Int stage_map_start(void)
         stage = STAGE_RELAY_FIRST;
     }
 #ifdef NONMATCHING
+    /* the menus start with no character picked */
     ultimate_play_as_clear();
 #endif
     switch (records.kind) {
@@ -1505,6 +1510,7 @@ Int stage_map_mission_open(void)
     switch (records.kind) {
     case RECORDS_STAGE:
 #ifdef NONMATCHING
+        /* the all stages toggle opens every mission */
         if (mission == MISSION_FIRST ||
             save_data.stages[stage].ranks[mission - 1] || ALL_STAGES()) {
 #else
@@ -1521,6 +1527,7 @@ Int stage_map_mission_open(void)
             cart = SAVE_CART_OTHERS;
         }
 #ifdef NONMATCHING
+        /* the all stages toggle opens every mission */
         if (mission == MISSION_FIRST ||
             save_data.cart_stage[cart].ranks[mission - 1] || ALL_STAGES()) {
 #else

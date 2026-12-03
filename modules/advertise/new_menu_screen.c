@@ -22,6 +22,7 @@
 #include "advertise/versus_select.h"
 #include "advertise/world_ranking_menu.h"
 #ifdef NONMATCHING
+/* the leaderboards, on this side alone */
 #include "engine/dc/ultimate/lboard.h"
 #endif
 #include "main.h"
@@ -36,6 +37,7 @@
 #include "system/sequence.h"
 #include "system/text.h"
 #ifdef NONMATCHING
+/* the online lobby, on this side alone */
 #include "engine/dc/online/lobby.h"
 #endif
 
@@ -87,12 +89,12 @@ enum {
     STEP_EXTRAS,
     STEP_EXTRAS_CHOSEN,
     STEP_OPTIONS, /* start the options once the buttons have swung out */
-    STEP_INTERNET, /* leave the game once the buttons have swung out */
 #ifdef NONMATCHING
     STEP_ONLINE_SWING, /* open the lobby once the buttons have swung out */
-    STEP_ONLINE,       /* the lobby runs */
-    STEP_LEADERBOARD   /* the leaderboards' screen runs (lboard.h) */
+    STEP_ONLINE, /* the lobby runs */
+    STEP_LEADERBOARD, /* the leaderboards' screen runs (lboard.h) */
 #endif
+    STEP_INTERNET /* leave the game once the buttons have swung out */
 };
 
 static NJS_POINT3 help_pos = {0.0F, 400.0F, -12.0F};
@@ -149,7 +151,8 @@ void new_menu_screen_start(void)
 #ifdef NONMATCHING
     /* WORLD RANKING opens the PC/360 leaderboards where the disc holds their
      * art; the menu sends the save's bests (the PC's upload at the menu) */
-    menu_works.work_05->extras.refused[NEW_MENU_EXTRAS_RANKING] = !lboard_available();
+    menu_works.work_05->extras.refused[NEW_MENU_EXTRAS_RANKING] =
+        !lboard_available();
     lboard_menu_entered();
 #else
     menu_works.work_05->extras.refused[NEW_MENU_EXTRAS_RANKING] = TRUE;
@@ -243,6 +246,7 @@ Bool new_menu_screen_step(void)
             message_sprite_draw(HELP_INTERNET, &help_pos, 1.0F);
             break;
 #ifdef NONMATCHING
+        /* the online button's help */
         case NEW_MENU_TOP_ONLINE:
             message_sprite_draw_text("\tPlay together online.", &help_pos,
                                      1.0F);
@@ -263,8 +267,9 @@ Bool new_menu_screen_step(void)
                    top_rows[row] != menu_works.work_05->top.cursor) {
                 row++;
             }
-            if (pad_press_repeat[0] & PDD_DGT_KU ? row > 0
-                                                 : row < NEW_MENU_TOP_BUTTONS - 1) {
+            if (pad_press_repeat[0] & PDD_DGT_KU
+                    ? row > 0
+                    : row < NEW_MENU_TOP_BUTTONS - 1) {
                 row += pad_press_repeat[0] & PDD_DGT_KU ? -1 : 1;
                 menu_works.work_05->top.cursor = top_rows[row];
                 sound_play(SOUND_CURSOR_ID, NULL, 0, 0);
@@ -352,6 +357,7 @@ Bool new_menu_screen_step(void)
                 }
                 break;
 #ifdef NONMATCHING
+            /* the online button opens the lobby */
             case NEW_MENU_TOP_ONLINE:
                 sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
                 menu_works.work_05->top.shown = FALSE;
@@ -810,6 +816,7 @@ static Bool new_menu_screen_has_choice(struct new_menu_group *group,
 }
 
 #ifdef NONMATCHING
+/* back from a stage played online, the lobby opens again */
 void new_menu_screen_resume_online(void)
 {
     menu_snapshot_restore();

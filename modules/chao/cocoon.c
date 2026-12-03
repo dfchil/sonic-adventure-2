@@ -24,6 +24,7 @@
 #include "chao/work.h"
 #include "chao/world.h"
 #ifdef NONMATCHING
+/* the toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #endif
 #include "draw/lines.h"

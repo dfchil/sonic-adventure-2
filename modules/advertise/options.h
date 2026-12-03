@@ -12,9 +12,10 @@ enum options_item {
     OPTIONS_ITEM_SOUND, /* stereo or mono */
     OPTIONS_ITEM_LANGUAGE, /* the text's language and the voices' */
     OPTIONS_ITEM_THEME,
-    /* enters MENU_MODE_TV_SETTING. the wheel holds this last item only once
-     * options_work.tv_setting_shown is 1 */
+/* enters MENU_MODE_TV_SETTING. the wheel holds this last item only once
+ * options_work.tv_setting_shown is 1 */
 #ifdef NONMATCHING
+    /* the Ultimate Edition's row */
     OPTIONS_ITEM_ULTIMATE,
 #endif
     OPTIONS_ITEM_TV_SETTING,

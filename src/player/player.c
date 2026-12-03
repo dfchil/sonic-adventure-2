@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the simple toggles, on this side alone */
 #include "engine/dc/ultimate/toggles_simple.h"
 #endif
 /* the players: their tables, their records, and the steps every character
@@ -8347,6 +8348,7 @@ void player_anim_step(struct player_anim *anim)
         motion = motion_table[anim->actions[index].motion].motion;
         anim->frame += anim->actions[index].rate;
 #ifdef NONMATCHING
+        /* a frame that can't wrap would loop forever (ANIM_FRAME_STUCK) */
         if (ANIM_FRAME_STUCK(anim->frame, (Float)motion->nbFrame - 1.0F)) {
             anim->frame = 0.0F;
             break;
@@ -8363,6 +8365,7 @@ void player_anim_step(struct player_anim *anim)
         motion = motion_table[anim->actions[index].motion].motion;
         anim->frame += anim->speed->x * anim->actions[index].rate;
 #ifdef NONMATCHING
+        /* a frame that can't wrap would loop forever (ANIM_FRAME_STUCK) */
         if (ANIM_FRAME_STUCK(anim->frame, (Float)motion->nbFrame)) {
             anim->frame = 0.0F;
             break;
@@ -8379,6 +8382,7 @@ void player_anim_step(struct player_anim *anim)
         motion = motion_table[anim->actions[index].motion].motion;
         anim->frame += *anim->pace * anim->actions[index].rate;
 #ifdef NONMATCHING
+        /* a frame that can't wrap would loop forever (ANIM_FRAME_STUCK) */
         if (ANIM_FRAME_STUCK(anim->frame, (Float)motion->nbFrame)) {
             anim->frame = 0.0F;
             break;

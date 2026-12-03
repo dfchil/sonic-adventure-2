@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the toggles' page, on this side alone */
 #include "engine/dc/ultimate/toggles_page.h"
 #endif
 /* the options. their panel is menu_works.work_08, options_draw.h's
@@ -29,7 +30,10 @@
 #include "sound/sound.h"
 #include "sound/voice_set.h"
 #include "system/areas.h"
+#ifdef NONMATCHING
+/* the event flags that open Battle's themes */
 #include "system/flags.h"
+#endif
 #include "system/game_state.h"
 #include "system/pad.h"
 #include "system/task.h"
@@ -108,9 +112,10 @@ enum options_step {
     /* wait, then write the save once a drive's device changes and
      * save_check then passes. leave unwritten once the warning ends */
     STEP_SAVE_WARNING = 19,
-    /* show the file item's warning until it ends. a memory card put in fades
-     * it out */
+/* show the file item's warning until it ends. a memory card put in fades
+ * it out */
 #ifdef NONMATCHING
+    /* the Ultimate Edition's page runs */
     STEP_ULTIMATE = 21,
 #endif
     STEP_CARD_WARNING = 20
@@ -118,6 +123,7 @@ enum options_step {
 
 static void options_find_themes(void);
 #ifdef NONMATCHING
+/* the themes' secret the port adds, defined below */
 static void options_stick_secret(void);
 #endif
 
@@ -142,6 +148,7 @@ void options_start(void)
     menu_works.work_08->text_row = game_state.text_language > TEXT_JAPANESE;
     options_changed = FALSE;
 #ifdef NONMATCHING
+    /* the Ultimate Edition's page starts closed */
     ultimate_page_close();
 #endif
     options_find_themes();
@@ -176,6 +183,7 @@ Bool options_step(void)
 
     menu_works.work_08->vibration.bright = file_select_vibration_present();
 #ifdef NONMATCHING
+    /* the themes' secret the port adds */
     options_stick_secret();
 #endif
     switch (menu_control.step) {
@@ -227,6 +235,7 @@ Bool options_step(void)
                         menu_works.work_08->item = OPTIONS_ITEM_TV_SETTING;
                     } else {
 #ifdef NONMATCHING
+                        /* the Ultimate Edition's row is the last */
                         menu_works.work_08->item = OPTIONS_ITEM_ULTIMATE;
 #else
                         menu_works.work_08->item = OPTIONS_ITEM_THEME;
@@ -328,6 +337,7 @@ Bool options_step(void)
                     voice_set_play(THEMES_VOICES);
                     break;
 #ifdef NONMATCHING
+                /* open the Ultimate Edition's page */
                 case OPTIONS_ITEM_ULTIMATE:
                     menu_works.work_08->items.bright = FALSE;
                     menu_works.work_08->items.shown = FALSE;
@@ -353,13 +363,16 @@ Bool options_step(void)
         }
         break;
 #ifdef NONMATCHING
-    case STEP_ULTIMATE:
-        {
-            int result = ultimate_page_step();
-            if (result > 0) options_changed = TRUE;
-            if (result < 0) menu_control.step = STEP_SHOW_ITEMS;
+    /* step the Ultimate Edition's page */
+    case STEP_ULTIMATE: {
+        int result = ultimate_page_step();
+        if (result > 0) {
+            options_changed = TRUE;
         }
-        break;
+        if (result < 0) {
+            menu_control.step = STEP_SHOW_ITEMS;
+        }
+    } break;
 #endif
     case STEP_SOUND_OPEN:
         /* @hack spelling: an empty branch for a moving panel, where a test
@@ -706,10 +719,14 @@ static Sint16 stick_turns[2];
 static Bool at_edge(int edge, Sint16 x, Sint16 y)
 {
     switch (edge) {
-    case 0: return y > STICK_EDGE;
-    case 1: return x > STICK_EDGE;
-    case 2: return y < -STICK_EDGE;
-    default: return x < -STICK_EDGE;
+    case 0:
+        return y > STICK_EDGE;
+    case 1:
+        return x > STICK_EDGE;
+    case 2:
+        return y < -STICK_EDGE;
+    default:
+        return x < -STICK_EDGE;
     }
 }
 
@@ -816,6 +833,8 @@ static void options_find_themes(void)
     }
 }
 #ifdef NONMATCHING
+/* ends the renaming above, which keeps the original's search beside this
+ * side's */
 #undef options_find_themes
 #endif
 

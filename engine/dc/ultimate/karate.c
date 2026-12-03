@@ -35,13 +35,20 @@
 #include "system/task.h"
 
 /* fn_71_5020's places: the player's Chao on the left facing right */
-static const NJS_POINT3 corners[2] = {{-5.0F, 8.0F, 19.0F}, {5.0F, 8.0F, 19.0F}};
+static const NJS_POINT3 corners[2] = {{-5.0F, 8.0F, 19.0F},
+                                      {5.0F, 8.0F, 19.0F}};
 
 /* STAGE_SPAWN: the round's fighters are made a frame after the last ones
  * are killed (task_kill ends them at the frame's end), so no more than two
  * Chao bodies are ever held: four at once failed to build */
 enum karate_stage {
-    STAGE_MENU, STAGE_SPAWN, STAGE_INTRO, STAGE_FIGHT, STAGE_RESULT, STAGE_EMBLEM, STAGE_LEAVE
+    STAGE_MENU,
+    STAGE_SPAWN,
+    STAGE_INTRO,
+    STAGE_FIGHT,
+    STAGE_RESULT,
+    STAGE_EMBLEM,
+    STAGE_LEAVE
 };
 /* the intro: the round's caption, then FIGHT; the result: TIME OUT or
  * MATCH OVER, then WIN, LOSE or DRAW */
@@ -176,7 +183,8 @@ static void karate_draw(struct task *task)
     hud.caption = KARATE_CAPTION_NONE;
     if (stage == STAGE_INTRO) {
         hud.caption = mode == KARATE_MODE_TOURNAMENT && timer < ROUND_FRAMES
-                          ? KARATE_CAPTION_ROUND : KARATE_CAPTION_FIGHT;
+                          ? KARATE_CAPTION_ROUND
+                          : KARATE_CAPTION_FIGHT;
     } else if (stage == STAGE_RESULT) {
         if (timer < OVER_FRAMES) {
             hud.caption = match.seconds == 0 ? KARATE_CAPTION_TIME_OUT
@@ -187,7 +195,8 @@ static void karate_draw(struct task *task)
                    round + 1 == KARATE_ROUNDS) {
             hud.caption = KARATE_CAPTION_CHAMPION;
         } else {
-            hud.caption = match.winner == 0 ? KARATE_CAPTION_WIN : KARATE_CAPTION_LOSE;
+            hud.caption =
+                match.winner == 0 ? KARATE_CAPTION_WIN : KARATE_CAPTION_LOSE;
         }
     }
     karate_hud_draw(&hud);
@@ -269,7 +278,8 @@ static void menu_step(void)
         preview_record = shown;
         if (shown != NULL) {
             at = corners[side];
-            fighters[side] = garden_spawn_chao(shown, &at, side == 0 ? 0 : 0x8000);
+            fighters[side] =
+                garden_spawn_chao(shown, &at, side == 0 ? 0 : 0x8000);
             if (fighters[side] != NULL) {
                 karate_fighter_start(&match.fighter[side], fighters[side], side,
                                      &corners[side]);
@@ -318,7 +328,8 @@ static void karate_step(struct task *task)
         /* the fighters stand ready while the captions show */
         karate_fighter_hold(&match.fighter[0]);
         karate_fighter_hold(&match.fighter[1]);
-        if (++timer >= (mode == KARATE_MODE_TOURNAMENT ? ROUND_FRAMES : 0) + FIGHT_FRAMES) {
+        if (++timer >= (mode == KARATE_MODE_TOURNAMENT ? ROUND_FRAMES : 0) +
+                           FIGHT_FRAMES) {
             stage = STAGE_FIGHT;
             timer = 0;
         }
@@ -339,7 +350,8 @@ static void karate_step(struct task *task)
                 new_emblem = ultimate_karate_emblem_set(level);
                 music_play_name("C_BTL_CH.ADX");
             } else {
-                music_play_name(match.winner == 0 ? "C_BTL_WN.ADX" : "C_BTL_LS.ADX");
+                music_play_name(match.winner == 0 ? "C_BTL_WN.ADX"
+                                                  : "C_BTL_LS.ADX");
             }
         }
         break;

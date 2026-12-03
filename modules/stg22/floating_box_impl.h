@@ -311,6 +311,7 @@ static void box_knock(struct task *task)
 /* player 0's upgrades as the box tests them. TOGGLE_CHARACTER_SELECT:
  * Shadow standing in on Sonic's stage counts the bounce bracelet */
 #ifdef NONMATCHING
+/* a character picked on the stage map breaks boxes with upgrades of its own */
 #include "engine/dc/ultimate/player_toggles.h"
 #define BOX_UPGRADES() ultimate_break_upgrades(player_records[0])
 #else

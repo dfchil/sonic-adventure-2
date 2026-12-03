@@ -4,12 +4,29 @@
 #include <string.h>
 
 enum {
-    HELLO = 1, HOST, LIST, JOIN, QUICK, LEAVE, STATE, EVENT, CHAT, PING,
+    HELLO = 1,
+    HOST,
+    LIST,
+    JOIN,
+    QUICK,
+    LEAVE,
+    STATE,
+    EVENT,
+    CHAT,
+    PING,
     SPECTATE
 };
 enum {
-    WELCOME = 65, ROOMS, JOINED, PEER, R_STATE, R_EVENT, R_CHAT, PONG,
-    NEW_HOST, REFUSED,
+    WELCOME = 65,
+    ROOMS,
+    JOINED,
+    PEER,
+    R_STATE,
+    R_EVENT,
+    R_CHAT,
+    PONG,
+    NEW_HOST,
+    REFUSED,
     FEATURES = 77
 };
 
@@ -103,8 +120,8 @@ static void handle(struct netcore *net, int kind, const uint8_t *p, int size)
     case WELCOME:
         if (size == 2 || size == 6) {
             net->id = (uint16_t)get16(p);
-            net->token = size == 6 ? get16(p + 2) | (uint32_t)get16(p + 4) << 16
-                                   : 0;
+            net->token =
+                size == 6 ? get16(p + 2) | (uint32_t)get16(p + 4) << 16 : 0;
             net->phase = NETCORE_LOBBY;
         }
         break;
@@ -239,15 +256,15 @@ void netcore_poll(struct netcore *net)
     for (;;) {
         int need = net->in_size < 2 ? 2 : 2 + (int)get16(net->in);
 
-        if (net->in_size >= 2 && (get16(net->in) < 1 ||
-                                  get16(net->in) > NETCORE_FRAME_MAX)) {
+        if (net->in_size >= 2 &&
+            (get16(net->in) < 1 || get16(net->in) > NETCORE_FRAME_MAX)) {
             fail(net);
             return;
         }
         if (net->in_size < need) {
-            moved = net->stream.receive(net->stream.context,
-                                        net->in + net->in_size,
-                                        need - net->in_size);
+            moved =
+                net->stream.receive(net->stream.context, net->in + net->in_size,
+                                    need - net->in_size);
             if (moved < 0) {
                 fail(net);
                 return;
@@ -363,8 +380,7 @@ void netcore_datagram(struct netcore *net, const uint8_t *bytes, int size)
     peer->states++;
 }
 
-void netcore_event(struct netcore *net, int event, const void *bytes,
-                   int size)
+void netcore_event(struct netcore *net, int event, const void *bytes, int size)
 {
     uint8_t head[2];
 

@@ -24,15 +24,15 @@
  * these offsets (Battle's lbl_73_rodata_ less 0x14c8) */
 #define ROWS 15
 #define COLUMNS 16
-#define FRAME 0x100       /* 48 sprites */
-#define BAR 0x400         /* 4, tiled 20 across */
-#define SIDE 0x440        /* 2, tiled 12 down */
-#define FIELD 0x460       /* 1, tiled 16 by 15 */
-#define TITLE 0x470       /* 3, in the language's letters */
-#define BACK_KEY 0x4a0    /* 4, and lit at 0x4e0 */
+#define FRAME 0x100 /* 48 sprites */
+#define BAR 0x400 /* 4, tiled 20 across */
+#define SIDE 0x440 /* 2, tiled 12 down */
+#define FIELD 0x460 /* 1, tiled 16 by 15 */
+#define TITLE 0x470 /* 3, in the language's letters */
+#define BACK_KEY 0x4a0 /* 4, and lit at 0x4e0 */
 #define FORWARD_KEY 0x520 /* 4, and lit at 0x560 */
-#define OK_KEY 0x5a0      /* 4, and lit at 0x5e0 */
-#define CANCEL_KEY 0x620  /* 3, and lit at 0x660 */
+#define OK_KEY 0x5a0 /* 4, and lit at 0x5e0 */
+#define CANCEL_KEY 0x620 /* 3, and lit at 0x660 */
 #define CANCEL_TEXT 0x650 /* 1, and lit at 0x690 */
 #define LAYOUT_SIZE 0x6a0
 
@@ -43,8 +43,8 @@
 #define AD_TEXTURES 20
 
 #define NAME_MOST 7
-#define BLINK 0x28  /* the cursor's blink, of which it shows 0x14 steps */
-#define CELL 22     /* a key's pitch on the screen */
+#define BLINK 0x28 /* the cursor's blink, of which it shows 0x14 steps */
+#define CELL 22 /* a key's pitch on the screen */
 /* the keys at the right of the grid: column 16 is back, 17 forward, and
  * key 1 OK and key 2 cancel there */
 #define BACK_COLUMN 16
@@ -63,10 +63,10 @@ static Uint8 *layout;
 
 static struct naming {
     Bool open;
-    int result;       /* KINDER_NAMING_ once it closes */
-    Sint8 cursor;     /* where the next letter goes */
+    int result; /* KINDER_NAMING_ once it closes */
+    Sint8 cursor; /* where the next letter goes */
     Sint8 length;
-    Sint16 key;       /* the side key (0 back/forward, 1 OK, 2 cancel) */
+    Sint16 key; /* the side key (0 back/forward, 1 OK, 2 cancel) */
     Sint16 row, column;
     Sint16 blink, caret_blink;
     char name[NAME_MOST + 1];
@@ -140,7 +140,11 @@ static Bool mark(Uint8 key)
     last = (Sint8 *)&naming.name[naming.cursor - 1];
     if (key == 0xf0) {
         switch (*last) {
-        case -0x32: case -0x2f: case -0x2c: case -0x29: case -0x26:
+        case -0x32:
+        case -0x2f:
+        case -0x2c:
+        case -0x29:
+        case -0x26:
             *last += 2;
             return TRUE;
         }
@@ -153,9 +157,24 @@ static Bool mark(Uint8 key)
     case -0x3e:
         *last = -0x3c;
         return TRUE;
-    case -0x56: case -0x54: case -0x52: case -0x50: case -0x4e: case -0x4c:
-    case -0x4a: case -0x48: case -0x46: case -0x44: case -0x42: case -0x40:
-    case -0x3b: case -0x39: case -0x32: case -0x2f: case -0x2c: case -0x29:
+    case -0x56:
+    case -0x54:
+    case -0x52:
+    case -0x50:
+    case -0x4e:
+    case -0x4c:
+    case -0x4a:
+    case -0x48:
+    case -0x46:
+    case -0x44:
+    case -0x42:
+    case -0x40:
+    case -0x3b:
+    case -0x39:
+    case -0x32:
+    case -0x2f:
+    case -0x2c:
+    case -0x29:
     case -0x26:
         *last += 1;
         return TRUE;
@@ -184,7 +203,8 @@ static void press_key(void)
             naming.length--;
         }
         naming.name[naming.length] = '\0';
-        naming.result = naming.length == 0 ? KINDER_NAMING_CANCEL : KINDER_NAMING_OK;
+        naming.result =
+            naming.length == 0 ? KINDER_NAMING_CANCEL : KINDER_NAMING_OK;
         naming.open = FALSE;
     } else if (naming.key == 2) {
         naming.result = KINDER_NAMING_CANCEL;
@@ -208,13 +228,18 @@ static void press_key(void)
 static void show_name(void)
 {
     static const struct kinder_message_label field = {
-        -1, KINDER_MESSAGE_LABEL_LITERAL | KINDER_MESSAGE_LABEL_CENTER, 0,
-        0xff302020, 0xff302020, 0, NULL, {510.0F, 112.0F, 0.6F}, 1.0F, 150.0F, NULL};
+        -1,         KINDER_MESSAGE_LABEL_LITERAL | KINDER_MESSAGE_LABEL_CENTER,
+        0,          0xff302020,
+        0xff302020, 0,
+        NULL,       {510.0F, 112.0F, 0.6F},
+        1.0F,       150.0F,
+        NULL};
     struct kinder_message_label text = field;
     int i;
 
     for (i = 0; i < naming.length && naming.name[i] != '\0'; i++) {
-        shown[i] = naming.name[i] == '_' ? ' ' : (char)((Uint8)naming.name[i] + 0x20);
+        shown[i] =
+            naming.name[i] == '_' ? ' ' : (char)((Uint8)naming.name[i] + 0x20);
     }
     shown[i] = '\0';
     if (label != NULL) {
@@ -295,7 +320,8 @@ int kinder_naming_step(void)
             sound_play(MENU_SOUND_BACK, NULL, 0, 0);
         }
     }
-    if (changed || memcmp(before, naming.name, sizeof(before)) != 0 || !naming.open) {
+    if (changed || memcmp(before, naming.name, sizeof(before)) != 0 ||
+        !naming.open) {
         changed = FALSE;
         show_name();
     }
@@ -328,7 +354,8 @@ static void sprites(int offset, int count, int across, int down)
     for (i = 0; i < count; i++, s += 8) {
         for (y = 0; y < down; y++) {
             for (x = 0; x < across; x++) {
-                sprite(s, (Float)(x * (s[1] - s[0])), (Float)(y * (s[3] - s[2])));
+                sprite(s, (Float)(x * (s[1] - s[0])),
+                       (Float)(y * (s[3] - s[2])));
             }
         }
     }
@@ -413,15 +440,20 @@ void kinder_naming_draw(void)
              naming.row * CELL + 0x4c, naming.row * CELL + 0x61, WHITE);
         njSetQuadTexture(FRAME_TEXTURE, WHITE);
     }
-    sprites(blink && naming.column == BACK_COLUMN && naming.key == 0 ? BACK_KEY + 0x40
-                                                                     : BACK_KEY, 4, 1, 1);
-    sprites(blink && naming.column == FORWARD_COLUMN && naming.key == 0 ? FORWARD_KEY + 0x40
-                                                                        : FORWARD_KEY,
+    sprites(blink && naming.column == BACK_COLUMN && naming.key == 0
+                ? BACK_KEY + 0x40
+                : BACK_KEY,
+            4, 1, 1);
+    sprites(blink && naming.column == FORWARD_COLUMN && naming.key == 0
+                ? FORWARD_KEY + 0x40
+                : FORWARD_KEY,
             4, 1, 1);
     sprites(blink && side && naming.key == 1 ? OK_KEY + 0x40 : OK_KEY, 4, 1, 1);
-    sprites(blink && side && naming.key == 2 ? CANCEL_KEY + 0x40 : CANCEL_KEY, 3, 1, 1);
+    sprites(blink && side && naming.key == 2 ? CANCEL_KEY + 0x40 : CANCEL_KEY,
+            3, 1, 1);
     njSetQuadTexture(letters, WHITE);
-    sprites(blink && side && naming.key == 2 ? CANCEL_TEXT + 0x40 : CANCEL_TEXT, 1, 1, 1);
+    sprites(blink && side && naming.key == 2 ? CANCEL_TEXT + 0x40 : CANCEL_TEXT,
+            1, 1, 1);
     njQuadTextureEnd();
     /* the alphabet and the name, in the Chao font */
     njSetTexture(&chao_common_texlist);
@@ -432,14 +464,15 @@ void kinder_naming_draw(void)
             if (row == naming.row && column == naming.column && blink) {
                 continue; /* drawn larger below */
             }
-            glyph(layout[row * COLUMNS + column], 0x39 + column * CELL, 0x4c + row * CELL,
-                  WHITE);
+            glyph(layout[row * COLUMNS + column], 0x39 + column * CELL,
+                  0x4c + row * CELL, WHITE);
         }
     }
     if (!side && blink) {
         /* the key the cursor is on, a size larger, as Battle lights it */
         big_glyph(layout[naming.row * COLUMNS + naming.column],
-                  0x39 + naming.column * CELL - 4, 0x4c + naming.row * CELL - 4);
+                  0x39 + naming.column * CELL - 4,
+                  0x4c + naming.row * CELL - 4);
     }
     (void)i;
     njQuadTextureEnd();
@@ -447,7 +480,8 @@ void kinder_naming_draw(void)
         njSetTexture(&ad_texlist);
         njQuadTextureStart(TRUE);
         njSetQuadTexture(FRAME_TEXTURE, WHITE);
-        rect(0x1af + naming.cursor * CELL, 0x1b3 + naming.cursor * CELL, 0x82, 0x9c, WHITE);
+        rect(0x1af + naming.cursor * CELL, 0x1b3 + naming.cursor * CELL, 0x82,
+             0x9c, WHITE);
         njQuadTextureEnd();
     }
 }

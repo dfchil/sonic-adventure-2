@@ -7,6 +7,7 @@
 #include "chao/work.h"
 #include "system/task.h"
 #ifdef NONMATCHING
+/* Battle's goods, on this side alone */
 #include "engine/dc/ultimate/goods.h"
 #endif
 
@@ -19,17 +20,50 @@
 
 /* the diffuse of each body color, by chao_parameters.color */
 static const Uint32 body_palette[] = {
-    0xffffffff, 0xff3f3f3f, 0xff7f7f7f, 0xffffffff, 0xff7f7fff, 0xff7fff7f,
-    0xffff7f7f, 0xffff0000, 0xff007fff, 0xff00c84c, 0xffff00c8, 0xffffc800,
-    0xff00c8ff, 0xffb080ff, 0xffff0000, 0xffff7f7f, 0xffff7f00, 0xffffff00,
-    0xff00bb00, 0xff22ff22, 0xff0000ff, 0xff5555ff, 0xffff00ff, 0xffff66ff,
-    0xffcc4400, 0xff333333, 0xff888888, 0xffffffff,
+    0xffffffff,
+    0xff3f3f3f,
+    0xff7f7f7f,
+    0xffffffff,
+    0xff7f7fff,
+    0xff7fff7f,
+    0xffff7f7f,
+    0xffff0000,
+    0xff007fff,
+    0xff00c84c,
+    0xffff00c8,
+    0xffffc800,
+    0xff00c8ff,
+    0xffb080ff,
+    0xffff0000,
+    0xffff7f7f,
+    0xffff7f00,
+    0xffffff00,
+    0xff00bb00,
+    0xff22ff22,
+    0xff0000ff,
+    0xff5555ff,
+    0xffff00ff,
+    0xffff66ff,
+    0xffcc4400,
+    0xff333333,
+    0xff888888,
+    0xffffffff,
 #ifdef NONMATCHING
     /* Battle's 13 colours (ChaoMain data + 0x30), as 28 to 40: yellow,
      * white, brown, sky blue, pink, blue, grey, green, red, lime, purple,
      * orange, black (goods.h BATTLE_BODY_COLOR) */
-    0xffffff00, 0xffffffff, 0xff966400, 0xff00d2fa, 0xffff78e6, 0xff3c46ff,
-    0xff8c8c8c, 0xff009600, 0xffff0000, 0xffaaff00, 0xffb400ff, 0xffff7d00,
+    0xffffff00,
+    0xffffffff,
+    0xff966400,
+    0xff00d2fa,
+    0xffff78e6,
+    0xff3c46ff,
+    0xff8c8c8c,
+    0xff009600,
+    0xffff0000,
+    0xffaaff00,
+    0xffb400ff,
+    0xffff7d00,
     0xff373737,
 #endif
 };
@@ -824,10 +858,12 @@ void chao_apply_body_material(struct task *chao)
                 chao_set_shiny_material(chao);
             } else if (parameters->texture > 0 && parameters->texture < 16) {
                 if (jewel_colors[parameters->texture] != NO_JEWEL_COLOR) {
-                    chao_set_body_color(chao, jewel_colors[parameters->texture]);
+                    chao_set_body_color(chao,
+                                        jewel_colors[parameters->texture]);
                     parameters->color = color;
                 }
-                chao_set_jewel_texture(chao, jewel_textures[parameters->texture]);
+                chao_set_jewel_texture(chao,
+                                       jewel_textures[parameters->texture]);
             }
             return;
         }

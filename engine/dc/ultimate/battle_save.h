@@ -14,8 +14,8 @@
 
 /* a Chao's Karate record, as Battle's AL_KARATE_PERSONAL_INFO */
 struct chao_karate {
-    Uint8 rank;       /* the tournament level it has cleared */
-    Uint8 level;      /* its fighting level */
+    Uint8 rank; /* the tournament level it has cleared */
+    Uint8 level; /* its fighting level */
     Uint8 tournament; /* the tournament it is in */
     Uint8 pad;
     Uint16 battles, wins, losses, draws;
@@ -30,7 +30,7 @@ struct chao_karate {
 struct garden_item_save {
     Uint8 category; /* GARDEN_ITEM_NONE for an empty slot */
     Uint8 kind;
-    Uint8 garden;   /* CHAO_AREA_ of the garden it lies in */
+    Uint8 garden; /* CHAO_AREA_ of the garden it lies in */
     Uint8 pad;
     NJS_POINT3 position;
 };

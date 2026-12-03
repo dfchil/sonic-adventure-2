@@ -62,9 +62,9 @@ struct super_files {
  * shadow (7) and the quills (21: the jiggle's). their super twins lie
  * super_body - body further on. during a super draw they stand in, so the
  * callback keeps unk_230 and the rest on the super body */
-static const Uint8 sonic_nodes[] = {1, 2, 3, 4, 5, 8, 9, 10, 11, 12,
-                                    15, 16, 17, 18, 22, 23, 24};
-static const Uint8 shadow_nodes[] = {1, 2, 3, 4, 5, 8, 9, 10, 11, 12,
+static const Uint8 sonic_nodes[] = {1,  2,  3,  4,  5,  8,  9,  10, 11,
+                                    12, 15, 16, 17, 18, 22, 23, 24};
+static const Uint8 shadow_nodes[] = {1,  2,  3,  4,  5,  8,  9,  10, 11, 12,
                                      15, 16, 17, 18, 22, 23, 24, 25, 26};
 #define NODES_MOST (sizeof(shadow_nodes))
 
@@ -347,9 +347,8 @@ static void update(int slot, struct super_slot *s, struct task *task)
             (player_pad_records[slot].press & PDD_DGT_KU)) {
             if (s->super) {
                 leave(s, record, TRUE);
-            } else if (local_unlocked &&
-                       ring_count(slot) >= SUPER_FORM_RINGS && !missed &&
-                       work->mode != PLAYER_MODE_EVENT) {
+            } else if (local_unlocked && ring_count(slot) >= SUPER_FORM_RINGS &&
+                       !missed && work->mode != PLAYER_MODE_EVENT) {
                 enter(s, record, TRUE);
             }
         }

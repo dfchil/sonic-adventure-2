@@ -30,8 +30,8 @@ static Bool active;
 
 /* Battle's skill order to the Dreamcast's */
 static const Sint8 dc_skill[BATTLE_SKILLS] = {
-    CHAO_SWIM, CHAO_FLY, CHAO_RUN, CHAO_POWER, CHAO_STAMINA, CHAO_LUCK,
-    CHAO_INTELLIGENCE};
+    CHAO_SWIM,    CHAO_FLY,  CHAO_RUN,         CHAO_POWER,
+    CHAO_STAMINA, CHAO_LUCK, CHAO_INTELLIGENCE};
 
 int chao_growth_dc_skill(int battle)
 {
@@ -73,9 +73,11 @@ struct chao_growth *chao_growth_of(struct task *chao)
         memset(growth, 0, sizeof(*growth));
         growth->version = CHAO_GROWTH_VERSION;
         for (i = 0; i < BATTLE_SKILLS; i++) {
-            growth->grade[i] = (Uint8)(chao_tuning.skill_step > 0
-                ? work->profile.parameters.best_stats[dc_skill[i]] / chao_tuning.skill_step
-                : 0);
+            growth->grade[i] =
+                (Uint8)(chao_tuning.skill_step > 0
+                            ? work->profile.parameters.best_stats[dc_skill[i]] /
+                                  chao_tuning.skill_step
+                            : 0);
             if (growth->grade[i] > 5) {
                 growth->grade[i] = 5;
             }
@@ -87,17 +89,20 @@ struct chao_growth *chao_growth_of(struct task *chao)
 /* Battle's sub_730730: a level's points, by the skill's grade */
 static void level_up(struct task *chao, struct chao_growth *growth, int i)
 {
-    int gain = 3 * growth->grade[i] + (int)(rand() * (5.0F / (RAND_MAX + 1.0F))) + 11;
+    int gain =
+        3 * growth->grade[i] + (int)(rand() * (5.0F / (RAND_MAX + 1.0F))) + 11;
     struct chao_parameters *p = &CHAO_WORK(chao)->profile.parameters;
     int points = p->stats[dc_skill[i]] + gain;
 
-    p->stats[dc_skill[i]] = (Uint16)(points > POINTS_MOST ? POINTS_MOST : points);
+    p->stats[dc_skill[i]] =
+        (Uint16)(points > POINTS_MOST ? POINTS_MOST : points);
 }
 
 static void grow(struct task *chao, const Sint16 *row, int divide, Bool finish)
 {
     struct chao_growth *growth = chao_growth_of(chao);
-    /* the ULTIMATE page's CHAO GROWTH: gains x1, x2 or x4, losses as they are */
+    /* the ULTIMATE page's CHAO GROWTH: gains x1, x2 or x4, losses as they are
+     */
     int shift = ultimate_toggle_value(TOGGLE_CHAO_GROWTH);
     int i, exp, gain;
 
@@ -144,33 +149,57 @@ void chao_growth_animal(struct task *chao, int kind)
 static Sint8 fruit_row(int kind)
 {
     switch (kind) {
-    case 0: case 1: case 2: case GARDEN_FRUIT_NEUTRAL:
+    case 0:
+    case 1:
+    case 2:
+    case GARDEN_FRUIT_NEUTRAL:
         return 0;
-    case GARDEN_FRUIT_HERO_TREE_1: case GARDEN_FRUIT_HERO_TREE_2:
-    case GARDEN_FRUIT_HERO_TREE_3: case GARDEN_FRUIT_HERO_GARDEN:
+    case GARDEN_FRUIT_HERO_TREE_1:
+    case GARDEN_FRUIT_HERO_TREE_2:
+    case GARDEN_FRUIT_HERO_TREE_3:
+    case GARDEN_FRUIT_HERO_GARDEN:
         return 1;
-    case GARDEN_FRUIT_DARK_TREE_1: case GARDEN_FRUIT_DARK_TREE_2:
-    case GARDEN_FRUIT_DARK_TREE_3: case GARDEN_FRUIT_DARK_GARDEN:
+    case GARDEN_FRUIT_DARK_TREE_1:
+    case GARDEN_FRUIT_DARK_TREE_2:
+    case GARDEN_FRUIT_DARK_TREE_3:
+    case GARDEN_FRUIT_DARK_GARDEN:
         return 2;
-    case GARDEN_FRUIT_ACTIVE: return 3;
-    case GARDEN_FRUIT_CALM: return 4;
-    case GARDEN_FRUIT_HERO: return 5;
-    case GARDEN_FRUIT_DARK: return 6;
-    case GARDEN_FRUIT_ROUND: return 7;
-    case GARDEN_FRUIT_TRIANGLE: return 8;
-    case GARDEN_FRUIT_SQUARE: return 9;
-    case GARDEN_FRUIT_HEART: return 10;
-    case GARDEN_FRUIT_CHAO: return 11;
-    case GARDEN_FRUIT_SMART: return 12;
+    case GARDEN_FRUIT_ACTIVE:
+        return 3;
+    case GARDEN_FRUIT_CALM:
+        return 4;
+    case GARDEN_FRUIT_HERO:
+        return 5;
+    case GARDEN_FRUIT_DARK:
+        return 6;
+    case GARDEN_FRUIT_ROUND:
+        return 7;
+    case GARDEN_FRUIT_TRIANGLE:
+        return 8;
+    case GARDEN_FRUIT_SQUARE:
+        return 9;
+    case GARDEN_FRUIT_HEART:
+        return 10;
+    case GARDEN_FRUIT_CHAO:
+        return 11;
+    case GARDEN_FRUIT_SMART:
+        return 12;
     /* Battle's own: Strong and Tasty share the Active and Calm rows above;
      * the Mushroom's two rows, Mint candy's, the Grapes' */
-    case GARDEN_FRUIT_STRONG: return 3;
-    case GARDEN_FRUIT_TASTY: return 4;
-    case GARDEN_FRUIT_MUSHROOM: return 20;
-    case GARDEN_FRUIT_MUSHROOM_2: return 21;
-    case GARDEN_FRUIT_MINT_CANDY: return 22;
-    case GARDEN_FRUIT_GRAPES: return 23;
-    default: return -1;
+    case GARDEN_FRUIT_STRONG:
+        return 3;
+    case GARDEN_FRUIT_TASTY:
+        return 4;
+    case GARDEN_FRUIT_MUSHROOM:
+        return 20;
+    case GARDEN_FRUIT_MUSHROOM_2:
+        return 21;
+    case GARDEN_FRUIT_MINT_CANDY:
+        return 22;
+    case GARDEN_FRUIT_GRAPES:
+        return 23;
+    default:
+        return -1;
     }
 }
 

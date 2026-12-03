@@ -22,10 +22,10 @@ extern struct lobby_rows lobby_rows;
 /* what lobby_step asks of the new menu */
 enum lobby_result {
     LOBBY_STAY,
-    LOBBY_BACK,   /* back to the top buttons */
-    LOBBY_PLAY,   /* the stage is set: leave the menus */
-    LOBBY_STORY,  /* the host opens the story select */
-    LOBBY_STAGES  /* the host opens the stage select */
+    LOBBY_BACK, /* back to the top buttons */
+    LOBBY_PLAY, /* the stage is set: leave the menus */
+    LOBBY_STORY, /* the host opens the story select */
+    LOBBY_STAGES /* the host opens the stage select */
 };
 
 /* open the lobby: connect where the session isn't running */

@@ -19,6 +19,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* Battle's goods, on this side alone */
 #include "engine/dc/ultimate/goods.h"
 #endif
 
@@ -213,7 +214,7 @@ static void seed_draw(struct task *seed)
             }
         } else
 #endif
-        njCnkEasyDrawModel(garden_seed_models[SEED_KIND(work)]->model);
+            njCnkEasyDrawModel(garden_seed_models[SEED_KIND(work)]->model);
         draw_control_clear(SEED_DRAW_CONTROL);
         if (((struct garden_entry *)seed->force.p)->distance <
             chao_tuning.full_shadow_distance) {

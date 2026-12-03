@@ -76,8 +76,8 @@ static Float omochao_frame;
 static NJS_TEXNAME omochao_names[OMOCHAO_TEXTURES];
 static NJS_TEXLIST omochao_texlist = {omochao_names, OMOCHAO_TEXTURES};
 static Bool omochao_textures;
-static Bool passed;      /* Race was chosen: the next opening is the entrance */
-static Bool leaving;     /* chosen: the buttons close, then the area changes */
+static Bool passed; /* Race was chosen: the next opening is the entrance */
+static Bool leaving; /* chosen: the buttons close, then the area changes */
 static int leave_area;
 static int selected;
 static Bool camera_pending;
@@ -122,8 +122,8 @@ static void stadium_camera(struct camera_stack *stack, struct camera_slot *slot)
 /* a sprite at x, y, anchored as Battle's fn_59_AFC: 0 its middle, 1 its
  * right, -1 its left; scale stretches its width, and squash its height about
  * its middle (fn_59_F14) */
-static void sprite_squashed(int index, Float x, Float y, int across, Float scale,
-                            Float squash, Uint32 color)
+static void sprite_squashed(int index, Float x, Float y, int across,
+                            Float scale, Float squash, Uint32 color)
 {
     const struct sprite *s = &sprites[index];
     NJS_QUAD_TEXTURE q;
@@ -184,12 +184,12 @@ enum button_mode {
 struct button {
     int mode;
     int timer;
-    Float width;  /* the bar's width, or an event button's pieces */
-    Float grow;   /* its step and full width; the shrink's step */
+    Float width; /* the bar's width, or an event button's pieces */
+    Float grow; /* its step and full width; the shrink's step */
     Float full;
     Float shrink;
-    Float alpha;  /* the label's */
-    Angle angle;  /* the selected exit's pulse */
+    Float alpha; /* the label's */
+    Angle angle; /* the selected exit's pulse */
     Float glow;
 };
 static struct button buttons[BUTTONS];
@@ -326,10 +326,14 @@ static void stadium_draw(struct task *task)
     if (DRAWN(title)) {
         bar(9, TITLE_Y, 0.5F * title->width);
         sx = pulse(title);
-        sprite_squashed(28, MENU_X - 196.0F, TITLE_Y, -1, sx, 2.0F - sx, LABEL_COLOR(title));
-        sprite_squashed(29, MENU_X + 196.0F, TITLE_Y, 1, sx, 2.0F - sx, LABEL_COLOR(title));
-        sprite_squashed(12, MENU_X - 207.0F, TITLE_Y, 0, sx, 2.0F - sx, LABEL_COLOR(title));
-        sprite_squashed(12, MENU_X + 207.0F, TITLE_Y, 0, sx, 2.0F - sx, LABEL_COLOR(title));
+        sprite_squashed(28, MENU_X - 196.0F, TITLE_Y, -1, sx, 2.0F - sx,
+                        LABEL_COLOR(title));
+        sprite_squashed(29, MENU_X + 196.0F, TITLE_Y, 1, sx, 2.0F - sx,
+                        LABEL_COLOR(title));
+        sprite_squashed(12, MENU_X - 207.0F, TITLE_Y, 0, sx, 2.0F - sx,
+                        LABEL_COLOR(title));
+        sprite_squashed(12, MENU_X + 207.0F, TITLE_Y, 0, sx, 2.0F - sx,
+                        LABEL_COLOR(title));
     }
     event_button(CHOICE_RACE, RACE_Y, 26);
     event_button(CHOICE_KARATE, KARATE_Y, 27);
@@ -338,7 +342,8 @@ static void stadium_draw(struct task *task)
     if (DRAWN(exit)) {
         bar(LIT(exit, CHOICE_EXIT) ? 6 : 19, EXIT_Y, 0.5F * exit->width);
         sx = pulse(exit);
-        sprite_squashed(30, MENU_X, EXIT_Y, 0, sx, 2.0F - sx, LABEL_COLOR(exit));
+        sprite_squashed(30, MENU_X, EXIT_Y, 0, sx, 2.0F - sx,
+                        LABEL_COLOR(exit));
     }
 }
 
@@ -448,21 +453,26 @@ Bool stadium_open(struct task *task, Uint32 land_buffer)
     if (land == NULL) {
         return FALSE;
     }
-    size = loader_read_prs_buffer(menu_file, WORK_AREA, WORK_AREA_END - WORK_AREA);
-    if (size < 0 || !texture_load_pvm_memory(WORK_AREA, (Uint32)size, &menu_texlist)) {
+    size =
+        loader_read_prs_buffer(menu_file, WORK_AREA, WORK_AREA_END - WORK_AREA);
+    if (size < 0 ||
+        !texture_load_pvm_memory(WORK_AREA, (Uint32)size, &menu_texlist)) {
         ultimate_land_free(land);
         land = NULL;
         return FALSE;
     }
     /* the Omochao is optional: the Stadium opens without it */
-    omochao = (struct omochao_blob *)ultimate_blob_load("BT_STADIUM_OMOCHAO.PRS",
-                                                       sizeof(struct omochao_blob));
+    omochao = (struct omochao_blob *)ultimate_blob_load(
+        "BT_STADIUM_OMOCHAO.PRS", sizeof(struct omochao_blob));
     if (omochao != NULL && omochao->count < 1) {
         ultimate_land_free((struct land_table *)omochao);
         omochao = NULL;
     }
-    size = loader_read_prs_buffer("AL_BT_STADIUM_OBJ_TEX.PRS", WORK_AREA, WORK_AREA_END - WORK_AREA);
-    omochao_textures = size >= 0 && texture_load_pvm_memory(WORK_AREA, (Uint32)size, &omochao_texlist);
+    size = loader_read_prs_buffer("AL_BT_STADIUM_OBJ_TEX.PRS", WORK_AREA,
+                                  WORK_AREA_END - WORK_AREA);
+    omochao_textures =
+        size >= 0 &&
+        texture_load_pvm_memory(WORK_AREA, (Uint32)size, &omochao_texlist);
     omochao_frame = 0.0F;
     music_stop();
     world_land_start(land);

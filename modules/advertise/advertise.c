@@ -1,10 +1,12 @@
 #ifdef NONMATCHING
+/* the toggles and the player toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #include "engine/dc/ultimate/player_toggles.h"
 #endif
 /* ADVERTISE.PRS's init and exit, which its head names. the program runs the
  * fake title or the menus */
 #ifdef NONMATCHING
+/* Battle's menu themes, on this side alone */
 #include "engine/dc/ultimate/theme_bg.h"
 #endif
 #include "advertise/advertise.h"
@@ -83,6 +85,7 @@ void advertise_init(void)
 void advertise_exit(void)
 {
 #ifdef NONMATCHING
+    /* the menu theme's picture goes with the menus */
     theme_bg_release();
 #endif
     messenger_messages_free();

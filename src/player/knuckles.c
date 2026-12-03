@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the toggles and the player toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #include "engine/dc/ultimate/player_toggles.h"
 #endif
@@ -7659,8 +7660,9 @@ static void hunt_step(struct task *task)
         /* fall through */
     case HUNT_PLACE:
 #ifdef NONMATCHING
-        hunt_all_pieces = ultimate_toggle_value(TOGGLE_HUNT_RADAR) ==
-                          HUNT_RADAR_ALL_PIECES;
+        /* the radar toggle: every piece at once, as in Sonic Adventure */
+        hunt_all_pieces =
+            ultimate_toggle_value(TOGGLE_HUNT_RADAR) == HUNT_RADAR_ALL_PIECES;
 #endif
         if (state->mission == MISSION_HD) {
             hunt->mode = HUNT_PLAY;

@@ -1,6 +1,7 @@
 /* text sprites, their fonts, the message window and timed texts. a timed text
  * is a task that shows a sprite for a time */
 #ifdef NONMATCHING
+/* the toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #endif
 #include <machine.h>
@@ -29,12 +30,12 @@
 #ifdef NONMATCHING
 /* TOGGLE_TEXT_SPEED FAST: a timed page lasts half its time. a press-to-turn
  * page (time < 0) waits for its press as before */
-#define TEXT_SPEED_HALVE(task)                                                \
-    do {                                                                      \
-        if (WINDOW(task)->time >= 0 &&                                        \
-            ultimate_toggle_value(TOGGLE_TEXT_SPEED) == 1) {                  \
-            WINDOW(task)->count = (WINDOW(task)->count + 1) / 2;              \
-        }                                                                     \
+#define TEXT_SPEED_HALVE(task)                                                 \
+    do {                                                                       \
+        if (WINDOW(task)->time >= 0 &&                                         \
+            ultimate_toggle_value(TOGGLE_TEXT_SPEED) == 1) {                   \
+            WINDOW(task)->count = (WINDOW(task)->count + 1) / 2;               \
+        }                                                                      \
     } while (0)
 #endif
 
@@ -1401,6 +1402,7 @@ static struct task *message_window_create_unowned(int kind, const char *text,
                 WINDOW(task)->count = PRESS_COUNT;
             }
 #ifdef NONMATCHING
+            /* the text speed toggle */
             TEXT_SPEED_HALVE(task);
 #endif
             WINDOW(task)->kind = kind;
@@ -1524,6 +1526,7 @@ message_window_create_at_voice(int kind, const char *text, int time,
                 WINDOW(task)->count = PRESS_COUNT;
             }
 #ifdef NONMATCHING
+            /* the text speed toggle */
             TEXT_SPEED_HALVE(task);
 #endif
             WINDOW(task)->kind = kind;
@@ -1671,6 +1674,7 @@ static void message_window_step(struct task *task)
                 WINDOW(task)->count = PRESS_COUNT;
             }
 #ifdef NONMATCHING
+            /* the text speed toggle */
             TEXT_SPEED_HALVE(task);
 #endif
             if (voice >= 0) {

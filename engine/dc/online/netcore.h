@@ -31,11 +31,11 @@ struct netcore_stream {
 };
 
 enum netcore_phase {
-    NETCORE_OFF,     /* no stream */
-    NETCORE_HELLO,   /* the hello sent, the welcome awaited */
-    NETCORE_LOBBY,   /* welcomed, in no room */
-    NETCORE_ROOM,    /* in a room */
-    NETCORE_FAILED   /* the stream failed or the server refused us */
+    NETCORE_OFF, /* no stream */
+    NETCORE_HELLO, /* the hello sent, the welcome awaited */
+    NETCORE_LOBBY, /* welcomed, in no room */
+    NETCORE_ROOM, /* in a room */
+    NETCORE_FAILED /* the stream failed or the server refused us */
 };
 
 /* a peer in this console's room, by its wire slot */
@@ -78,10 +78,10 @@ struct netcore {
     uint8_t refused; /* the server's last REFUSED reason, or 0 */
     uint8_t features; /* the server's FEATURES bits, or 0 before them */
     uint16_t id;
-    uint16_t seq;   /* the next datagram state's sequence number */
+    uint16_t seq; /* the next datagram state's sequence number */
     uint32_t token; /* the WELCOME's datagram token, or 0 */
     uint16_t room;
-    uint8_t slot;      /* this console's wire slot, or NETCORE_WATCHER */
+    uint8_t slot; /* this console's wire slot, or NETCORE_WATCHER */
     uint8_t host_slot;
     struct netcore_peer peers[NETCORE_SLOTS];
     struct netcore_room rooms[24];
@@ -118,8 +118,7 @@ void netcore_datagram(struct netcore *net, const uint8_t *bytes, int size);
 /* the room's traffic. state goes out at most each call; a port sends it at
  * its own rate */
 void netcore_state(struct netcore *net, const void *state, int size);
-void netcore_event(struct netcore *net, int event, const void *bytes,
-                   int size);
+void netcore_event(struct netcore *net, int event, const void *bytes, int size);
 void netcore_chat(struct netcore *net, const char *text);
 void netcore_ping(struct netcore *net, uint32_t stamp);
 /* a frame of kind with bytes, in the lobby or a room alone: the

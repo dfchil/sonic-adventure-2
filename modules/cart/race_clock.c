@@ -5,6 +5,7 @@
 #include <shinobi.h>
 
 #ifdef NONMATCHING
+/* the hidden karts, on this side alone */
 #include <string.h>
 
 #include "engine/dc/ultimate/kart_alt.h"
@@ -103,7 +104,8 @@ static struct kart_alt_voices race_voices[CART_RACERS];
 
 static void race_voice(struct cart_vehicle *kart, int which)
 {
-    int voice = kart_alt_voice_id(kart->start.model, kart_alt_slot(kart->start.model), which);
+    int voice = kart_alt_voice_id(kart->start.model,
+                                  kart_alt_slot(kart->start.model), which);
 
     if (voice >= 0) {
         voice_play_priority_2(voice);
@@ -115,6 +117,7 @@ void cart_clock_start(void)
 {
     struct task *task;
 #ifdef NONMATCHING
+    /* no racer has spoken yet */
     memset(race_voices, 0, sizeof(race_voices));
 #endif
     task = task_create(TASK_WORK, 2, clock_step, "startGoalExec");
@@ -293,6 +296,7 @@ static void clock_step(struct task *task)
                                               cart_race.time.second,
                                               cart_race.time.hundredths);
 #ifdef NONMATCHING
+                        /* a hidden kart's record (kart_alt.h) */
                         kart_alt_record(game_state.kart_course, &before);
 #endif
                         if ((game_state.card_warning = save_check(0)) == 0) {
@@ -463,15 +467,17 @@ static void clock_step(struct task *task)
     for (i = 0; i < count; i++) {
         kart = cart_racers[order[i]]->motion.p;
 #ifdef NONMATCHING
+        /* a hidden kart's driver speaks at a change of place */
         {
             int old = kart->place;
             int voice;
 
             kart->place = count - i;
-            voice = kart_alt_voice_step(&race_voices[order[i]], old, kart->place,
-                                        kart->start.player_controlled && !cart_clock_held &&
-                                            !cart_finished,
-                                        game_state.steps);
+            voice =
+                kart_alt_voice_step(&race_voices[order[i]], old, kart->place,
+                                    kart->start.player_controlled &&
+                                        !cart_clock_held && !cart_finished,
+                                    game_state.steps);
             if (voice > 0) {
                 race_voice(kart, voice);
             }

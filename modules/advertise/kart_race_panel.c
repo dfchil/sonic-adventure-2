@@ -6,6 +6,7 @@
 
 #include "advertise/kart_race_cells.h"
 #ifdef NONMATCHING
+/* the hidden karts, on this side alone */
 #include "advertise/kart_race.h"
 #include "engine/dc/ultimate/kart_alt.h"
 #endif
@@ -356,7 +357,8 @@ static void kart_race_sprite_draw(Int cell, Float scale, NJS_POINT3 *pos,
 /* Battle's hidden karts (kart_alt.h): a HIDE portrait, by its cell in
  * kart_alt_portrait_cells; the HIDE portrait of each menu driver; and the
  * player whose pick a view shows */
-static void kart_race_hidden_draw(Int cell, Float scale, NJS_POINT3 *pos, Int attr)
+static void kart_race_hidden_draw(Int cell, Float scale, NJS_POINT3 *pos,
+                                  Int attr)
 {
     NJS_SPRITE sprite;
 
@@ -675,18 +677,22 @@ static void kart_race_courses_draw(void)
             pos.z += 1.0F;
 #ifdef NONMATCHING
             /* a time set with a hidden kart shows its HIDE portrait */
-            if (kart_alt_record_bit(kart_race_work.course, i) && kart_alt_portraits() != NULL) {
+            if (kart_alt_record_bit(kart_race_work.course, i) &&
+                kart_alt_portraits() != NULL) {
                 kart_race_hidden_draw(
                     kart_alt_character_cell(
-                        save_data.kart_records[kart_race_work.course].best[i].character),
+                        save_data.kart_records[kart_race_work.course]
+                            .best[i]
+                            .character),
                     1.0F, &pos, MENU_SPRITE_ATTR);
             } else
 #endif
-            kart_race_sprite_draw(
-                character_cells[save_data.kart_records[kart_race_work.course]
-                                    .best[i]
-                                    .character],
-                1.0F, &pos, MENU_SPRITE_ATTR);
+                kart_race_sprite_draw(
+                    character_cells[save_data
+                                        .kart_records[kart_race_work.course]
+                                        .best[i]
+                                        .character],
+                    1.0F, &pos, MENU_SPRITE_ATTR);
             /* @hack spelling: the time copied a field at a time, where a copy
              * of the record would do */
             time.minute = save_data.kart_records[kart_race_work.course]
@@ -808,9 +814,10 @@ static void kart_race_drivers_draw(Int view, Int driver)
         if (i == driver) {
 #ifdef NONMATCHING
             /* the pick's HIDE portrait where it takes the hidden kart */
-            if (kart_race_hidden_pick(VIEW_PLAYER(view)) && kart_alt_portraits() != NULL) {
-                kart_race_hidden_draw(hidden_driver_cells[i], PICKED_SCALE, &pos,
-                                      MENU_SPRITE_ATTR);
+            if (kart_race_hidden_pick(VIEW_PLAYER(view)) &&
+                kart_alt_portraits() != NULL) {
+                kart_race_hidden_draw(hidden_driver_cells[i], PICKED_SCALE,
+                                      &pos, MENU_SPRITE_ATTR);
             } else {
                 kart_race_sprite_draw(previews[i].icon, PICKED_SCALE, &pos,
                                       MENU_SPRITE_ATTR);
@@ -827,7 +834,8 @@ static void kart_race_drivers_draw(Int view, Int driver)
             if (kart_alt_open(i)) {
                 pos.y -= HIDDEN_ARROW_RISE;
                 pos.z += 1.0F;
-                kart_race_sprite_draw(ARROW_CELL, PICKED_SCALE, &pos, MENU_SPRITE_ATTR);
+                kart_race_sprite_draw(ARROW_CELL, PICKED_SCALE, &pos,
+                                      MENU_SPRITE_ATTR);
                 pos.z -= 1.0F;
                 pos.y += HIDDEN_ARROW_RISE;
             }
@@ -936,8 +944,10 @@ static void kart_race_panel_step(struct task *task)
 #ifdef NONMATCHING
         /* a hidden kart's own stats */
         for (i = 0; i < SIDES; i++) {
-            if (kart_race_hidden_pick(i) && kart_race_work.picks[i].driver >= 0) {
-                const Sint32 *stats = kart_alt_driver_stats(kart_race_work.picks[i].driver);
+            if (kart_race_hidden_pick(i) &&
+                kart_race_work.picks[i].driver >= 0) {
+                const Sint32 *stats =
+                    kart_alt_driver_stats(kart_race_work.picks[i].driver);
 
                 menu_works.work_13->picks[i].stat_0 = stats[0];
                 menu_works.work_13->picks[i].stat_1 = stats[1];
@@ -1153,6 +1163,7 @@ void kart_race_panel_release(void)
         njReleaseTexture(&backdrop_texlist);
         njReleaseTexture(&kart_texlist);
 #ifdef NONMATCHING
+        /* the hidden karts' icons go with the panel's textures */
         kart_alt_release();
 #endif
         kart_race_work.loaded = FALSE;

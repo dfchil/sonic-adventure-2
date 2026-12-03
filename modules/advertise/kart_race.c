@@ -22,6 +22,7 @@
 #include "system/pad.h"
 #include "system/sequence.h"
 #ifdef NONMATCHING
+/* the hidden karts, on this side alone */
 #include "engine/dc/ultimate/kart_alt.h"
 #endif
 
@@ -161,6 +162,7 @@ Bool kart_race_step(void)
          * throughout kart_race_step, where menu_works.work_13 would do */
         kart_race_work.download_backdrop = FALSE;
 #ifdef NONMATCHING
+        /* no hidden kart is chosen yet */
         kart_race_hidden[FIRST_PLAYER] = FALSE;
         kart_race_hidden[SECOND_PLAYER] = FALSE;
 #endif
@@ -193,6 +195,7 @@ Bool kart_race_step(void)
         break;
     case STEP_DRIVERS:
 #ifdef NONMATCHING
+        /* Y and Up choose a hidden kart (kart_alt.h) */
         kart_race_hidden_step(FIRST_PLAYER);
         if (menu_works.work_13->two_players) {
             kart_race_hidden_step(SECOND_PLAYER);
@@ -474,6 +477,7 @@ Bool kart_race_step(void)
         game_state.next_mode = GAME_MODE_STAGE;
         game_state.kart_course = menu_works.work_13->course;
 #ifdef NONMATCHING
+        /* the race reads who drives a hidden kart from these bits */
         KART_ALT_BITS = (Uint8)((kart_race_hidden[FIRST_PLAYER] ? 1 : 0) |
                                 (menu_works.work_13->two_players &&
                                          kart_race_hidden[SECOND_PLAYER]

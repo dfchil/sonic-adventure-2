@@ -146,6 +146,7 @@ Bool stage_map_menu_step(void)
                         menu_works.work_02->missions.bright = TRUE;
                         menu_works.work_02->mission = MISSION_FIRST;
 #ifdef NONMATCHING
+                        /* the character picker starts at the stage's own */
                         stage_map_play_as_reset();
 #endif
                         menu_control.step = STEP_MISSIONS;

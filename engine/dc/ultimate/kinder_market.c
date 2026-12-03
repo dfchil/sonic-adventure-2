@@ -38,13 +38,13 @@ enum market_line {
     BL_LOT_OF_EMBLEMS = 13,
     BL_COME_AGAIN = 14,
     BL_GOOD_ITEMS = 15,
-    BL_COST = 16,      /* It will cost %d rings. */
-    BL_BUY = 17,       /* Do you want to buy %s? */
+    BL_COST = 16, /* It will cost %d rings. */
+    BL_BUY = 17, /* Do you want to buy %s? */
     BL_THANKS = 18,
     BL_MORE_RINGS = 19,
-    BL_FULL = 20,      /* You can carry up to %d items. */
+    BL_FULL = 20, /* You can carry up to %d items. */
     BL_CANT_BUY = 23,
-    BL_BUY_FOR = 24,   /* I will buy it with %d rings. */
+    BL_BUY_FOR = 24, /* I will buy it with %d rings. */
     BL_SOLD = 25,
     BL_NO_TRADE = 27,
     BL_NOTHING = 28,
@@ -53,17 +53,17 @@ enum market_line {
 };
 
 enum market_step {
-    MARKET_TALK,    /* a page shows: A goes on to after */
+    MARKET_TALK, /* a page shows: A goes on to after */
     MARKET_MENU,
     MARKET_LIST,
-    MARKET_ASK,     /* the price, then do you want to buy it */
+    MARKET_ASK, /* the price, then do you want to buy it */
     MARKET_ASK_SELL, /* the price offered for what the player carries */
     MARKET_LEAVE
 };
 
 /* where a page goes on to */
 enum market_after {
-    AFTER_WHAT,     /* What can I do for you? and the menu */
+    AFTER_WHAT, /* What can I do for you? and the menu */
     AFTER_RINGS,
     AFTER_LIST,
     AFTER_BRING,
@@ -90,12 +90,12 @@ enum market_after {
 
 struct market_room {
     int step, after;
-    Sint8 selected;          /* the menu's or the list's selected button */
-    int top;                 /* the list's first row shown */
-    int row;                 /* the row asked about */
+    Sint8 selected; /* the menu's or the list's selected button */
+    int top; /* the list's first row shown */
+    int row; /* the row asked about */
     struct task *task;
-    struct task *menu;       /* the panel and buttons, rebuilt as they change */
-    Sint32 *item_names;      /* MsgAlItem */
+    struct task *menu; /* the panel and buttons, rebuilt as they change */
+    Sint32 *item_names; /* MsgAlItem */
     char choice_text[CHOICES][32];
     char row_text[ROWS][48];
     char rings_text[24];
@@ -248,7 +248,8 @@ static void open_menu(void)
         return;
     }
     panel(CHOICES * (BUTTON_HEIGHT + ROW_GAP) + 54.0F);
-    buttons(CHOICES, (char (*)[48])room->choice_text, sizeof(room->choice_text[0]));
+    buttons(CHOICES, (char (*)[48])room->choice_text,
+            sizeof(room->choice_text[0]));
     room->selected = 0;
     room->step = MARKET_MENU;
 }
@@ -317,8 +318,9 @@ static void go_on(void)
         talk(BL_COME_AGAIN, 0, NULL, AFTER_LEAVE);
         break;
     case AFTER_ASK:
-        say(BL_BUY, 0, item_name(market_stock_category(room->row),
-                                 market_stock_kind(room->row)));
+        say(BL_BUY, 0,
+            item_name(market_stock_category(room->row),
+                      market_stock_kind(room->row)));
         kinder_dialog_show_arrow();
         room->step = MARKET_ASK;
         break;
@@ -350,7 +352,8 @@ static void buy(void)
         flag_set(market_theme_flag(market_stock_kind(room->row)));
         market_stock_take(room->row);
         sound_play(SERVICE_RESULT_SOUND, NULL, 0, 0);
-        talk(BL_THANKS, 0, NULL, market_stock_count() > 0 ? AFTER_LIST : AFTER_WHAT);
+        talk(BL_THANKS, 0, NULL,
+             market_stock_count() > 0 ? AFTER_LIST : AFTER_WHAT);
     } else if (market_inventory_count() >= MARKET_INVENTORY) {
         talk(BL_FULL, MARKET_INVENTORY, NULL, AFTER_LIST);
     } else {
@@ -359,7 +362,8 @@ static void buy(void)
                              market_stock_kind(room->row));
         market_stock_take(room->row);
         sound_play(SERVICE_RESULT_SOUND, NULL, 0, 0);
-        talk(BL_THANKS, 0, NULL, market_stock_count() > 0 ? AFTER_LIST : AFTER_WHAT);
+        talk(BL_THANKS, 0, NULL,
+             market_stock_count() > 0 ? AFTER_LIST : AFTER_WHAT);
     }
 }
 
@@ -532,11 +536,14 @@ void kinder_market_init(struct task *task)
     strcat(path, kinder_message_suffixes[game_state.text_language]);
     strcat(path, ".PRS");
     room->item_names = loader_read_prs_alloc(path);
-    strncpy(room->choice_text[0], kinder_message_text(BL_SHOPPING, KINDER_SERVICE_BANK),
+    strncpy(room->choice_text[0],
+            kinder_message_text(BL_SHOPPING, KINDER_SERVICE_BANK),
             sizeof(room->choice_text[0]) - 1);
-    strncpy(room->choice_text[1], kinder_message_text(BL_SELL, KINDER_SERVICE_BANK),
+    strncpy(room->choice_text[1],
+            kinder_message_text(BL_SELL, KINDER_SERVICE_BANK),
             sizeof(room->choice_text[1]) - 1);
-    strncpy(room->choice_text[2], kinder_message_text(BL_BACK, KINDER_SERVICE_BANK),
+    strncpy(room->choice_text[2],
+            kinder_message_text(BL_BACK, KINDER_SERVICE_BANK),
             sizeof(room->choice_text[2]) - 1);
     task->step = market_step;
     task->destructor = market_destroy;

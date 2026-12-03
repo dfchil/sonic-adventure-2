@@ -16,6 +16,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* the toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #endif
 
@@ -83,6 +84,7 @@ void chao_age(struct task *chao)
     int i;
     int lifespan;
 #ifdef NONMATCHING
+    /* what a year takes from the lifespan, which a toggle changes */
     int fall;
 #endif
 

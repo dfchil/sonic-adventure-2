@@ -10,6 +10,7 @@
 #endif
 
 #ifdef NONMATCHING
+/* Battle's 2P stages, on this side alone */
 #include "engine/dc/ultimate/battle_stage.h"
 #endif
 #include "camera/camera.h"
@@ -1310,7 +1311,8 @@ struct set_head *set_read_stage(const char *prefix, int min_entries)
     if (prefix == NULL) {
 #ifdef NONMATCHING
         /* a Battle 2P stage reads its own layouts (battle_stage.h) */
-        sprintf(stage_prefix, "set%04d", battle_stage_file_number(stage_current_id()));
+        sprintf(stage_prefix, "set%04d",
+                battle_stage_file_number(stage_current_id()));
 #else
         sprintf(stage_prefix, "set%04d", stage_current_id());
 #endif

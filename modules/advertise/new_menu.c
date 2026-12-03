@@ -9,6 +9,7 @@
 #include "advertise/menus.h"
 #include "advertise/new_menu.h"
 #ifdef NONMATCHING
+/* the online lobby, on this side alone */
 #include "engine/dc/online/lobby.h"
 #endif
 #include "draw/lines.h"
@@ -166,7 +167,7 @@ static struct button_layout top_layout[NEW_MENU_TOP_BUTTONS] = {
 #define ONLINE_LEFT 61
 static const Sint16 online_letters[ONLINE_LETTERS][3] = {
     /* u, width, v */
-    {47, 26, 126}, {161, 25, 126}, {138, 18, 0},
+    {47, 26, 126},  {161, 25, 126}, {138, 18, 0},
     {122, 10, 126}, {161, 25, 126}, {212, 30, 168},
 };
 static NJS_TEXANIM online_cells[ONLINE_LETTERS * 2];
@@ -261,6 +262,7 @@ static void new_menu_button_draw(Int button, Float level, Float scale,
         point.z = OTHER_PRIORITY;
     }
 #ifdef NONMATCHING
+    /* the original has no online button: its cells are the port's */
     if (button == NEW_MENU_TOP_ONLINE) {
         NJS_SPRITE sprite;
         Int i;
@@ -278,8 +280,8 @@ static void new_menu_button_draw(Int button, Float level, Float scale,
         }
     } else
 #endif
-    if (refused &&
-        button_cells[button][new_menu_work.language][CELL_REFUSED] >= 0) {
+        if (refused &&
+            button_cells[button][new_menu_work.language][CELL_REFUSED] >= 0) {
         new_menu_sprite_draw(
             button_cells[button][new_menu_work.language][CELL_REFUSED], scale,
             &point, MENU_SPRITE_ATTR);
@@ -454,6 +456,7 @@ static void new_menu_draw(struct task *task)
         }
     }
 #ifdef NONMATCHING
+    /* the lobby's rows */
     if (lobby_rows.shown) {
         NJS_POINT3 plate;
 
@@ -542,6 +545,7 @@ void new_menu_create(void)
         cell[i].cy = cell[i].sy / 2;
     }
 #ifdef NONMATCHING
+    /* the online button's cells, which no file holds */
     online_cells_make();
 #endif
 }

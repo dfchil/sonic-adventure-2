@@ -17,13 +17,14 @@
 
 #include "engine/dc/online/dhcp.h"
 #include "engine/dc/online/link.h"
+/* ppp_modem_device, the modem ppp_serial.c drives: the internal one or the
+ * serial port's */
+#include "sdk/network/ppp_modem.h"
 #include "system/frame.h"
 
 /* the network SDK's BSS, which config/1st_read/image.ld places past the
  * heap */
 extern Uint8 online_net_bss_start[], online_net_bss_end[];
-/* the modem ppp_serial.c drives: the internal one or the serial port's */
-extern MD_DEVICE ppp_modem_device;
 extern int vsVSyncLoopCount;
 
 /* the daemons' turns in a vertical blank while the link comes up, and
@@ -248,8 +249,7 @@ static Sint16 gram_receive(Sint16 status, AT_UDPPRM *packet)
         return 1;
     }
     if (status == AT_UDP_GET_BUFFER) {
-        if ((Uint8)(gram_in - gram_out) >= GRAMS ||
-            packet->len > GRAM_MAX) {
+        if ((Uint8)(gram_in - gram_out) >= GRAMS || packet->len > GRAM_MAX) {
             return 1; /* full, or no state: dropped */
         }
         packet->usrbuff = grams[slot];
@@ -442,10 +442,8 @@ static void step_dialing(void)
     }
     switch (status.phase) {
     case AvepppConnectEstablished:
-        AvepppGetDns(&my_ip, &his_ip, &my_dns1, &my_dns2, &his_dns1,
-                     &his_dns2);
-        resolve(my_dns1 ? htonl((Uint32)my_dns1)
-                        : isp.dnsServerAddress1.s_addr,
+        AvepppGetDns(&my_ip, &his_ip, &my_dns1, &my_dns2, &his_dns1, &his_dns2);
+        resolve(my_dns1 ? htonl((Uint32)my_dns1) : isp.dnsServerAddress1.s_addr,
                 my_dns2 ? htonl((Uint32)my_dns2)
                         : isp.dnsServerAddress2.s_addr);
         break;
@@ -462,9 +460,8 @@ static void step_dialing(void)
         } else {
             fail(status.last_error == AvepppErrorNoDialTone ? "NO DIAL TONE"
                  : status.last_error == AvepppErrorBusy     ? "LINE BUSY"
-                 : status.last_error == AvepppErrorAuth
-                     ? "LOGIN REFUSED"
-                     : "NO CONNECTION");
+                 : status.last_error == AvepppErrorAuth     ? "LOGIN REFUSED"
+                                                            : "NO CONNECTION");
         }
         break;
     default:
@@ -488,8 +485,8 @@ void link_step(void)
         step_lan();
         break;
     case LINK_RESOLVING:
-        switch (ADNS_LookUp(online_link.ticket,
-                            (Uint8 *)&online_link.address)) {
+        switch (
+            ADNS_LookUp(online_link.ticket, (Uint8 *)&online_link.address)) {
         case eOK:
             online_link.ticket = -1;
             enter(LINK_CONNECTING);
@@ -521,8 +518,7 @@ void link_step(void)
             gram_open();
             enter(LINK_UP);
         } else if (stat.stat != TCPS_SYN_SENT &&
-                   stat.stat != TCPS_SYN_RECEIVED &&
-                   stat.stat != TCPS_CLOSED) {
+                   stat.stat != TCPS_SYN_RECEIVED && stat.stat != TCPS_CLOSED) {
             fail("SERVER REFUSED");
         } else if (online_link.frames > CONNECT_FRAMES) {
             fail("SERVER TIMED OUT");

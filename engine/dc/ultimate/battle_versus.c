@@ -99,7 +99,8 @@ static int battles = 1;
 
 static Bool load_pvm(const char *file, NJS_TEXLIST *list)
 {
-    Sint32 size = loader_read_prs_buffer(file, WORK_AREA, WORK_AREA_END - WORK_AREA);
+    Sint32 size =
+        loader_read_prs_buffer(file, WORK_AREA, WORK_AREA_END - WORK_AREA);
 
     return size >= 0 && texture_load_pvm_memory(WORK_AREA, (Uint32)size, list);
 }
@@ -261,8 +262,8 @@ void battle_versus_chosen(int *stage, int *chosen_type)
     *chosen_type = type;
 }
 
-static void draw_cell(NJS_TEXLIST *tlist, NJS_TEXANIM *tanim, int index, Float x, Float y,
-                      Float scale, Float bright)
+static void draw_cell(NJS_TEXLIST *tlist, NJS_TEXANIM *tanim, int index,
+                      Float x, Float y, Float scale, Float bright)
 {
     NJS_SPRITE sprite;
 
@@ -282,8 +283,8 @@ static void draw_cell(NJS_TEXLIST *tlist, NJS_TEXANIM *tanim, int index, Float x
 
 /* the cursor's frame and the tab's ring are opaque, black inside: added to
  * what is under them, as Battle draws them */
-static void draw_added(NJS_TEXLIST *tlist, NJS_TEXANIM *tanim, int index, Float x, Float y,
-                       Float scale)
+static void draw_added(NJS_TEXLIST *tlist, NJS_TEXANIM *tanim, int index,
+                       Float x, Float y, Float scale)
 {
     njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
     njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_ONE);
@@ -305,7 +306,8 @@ void battle_versus_draw(void)
     /* the types' tabs, the chosen one ringed */
     for (t = 0; t < TYPES; t++) {
         x = TAB_X + t * TAB_STEP;
-        draw_cell(&icons, icon_cells, t, x, TAB_Y, 1.0F, t == type ? 1.0F : 0.45F);
+        draw_cell(&icons, icon_cells, t, x, TAB_Y, 1.0F,
+                  t == type ? 1.0F : 0.45F);
         if (t == type) {
             draw_added(&icons, icon_cells, ICON_RING, x, TAB_Y, 1.0F);
         }
@@ -313,30 +315,37 @@ void battle_versus_draw(void)
     /* the type's tiers: a label, then its stages' pictures */
     for (r = 0; r < TIERS; r++) {
         y = GRID_Y + r * TIER_STEP;
-        draw_cell(&art, cells, (english ? TIER_ENGLISH_CELL : TIER_JAPANESE_CELL) + r,
-                  TIER_X - size * 0.5F, y, PICTURE_SCALE, r == tier ? 1.0F : 0.6F);
+        draw_cell(
+            &art, cells, (english ? TIER_ENGLISH_CELL : TIER_JAPANESE_CELL) + r,
+            TIER_X - size * 0.5F, y, PICTURE_SCALE, r == tier ? 1.0F : 0.6F);
         for (s = 0; s < SLOTS; s++) {
             stage = stage_at(type, r, s);
             if (stage == NO_STAGE) {
                 continue;
             }
             x = GRID_X + s * SLOT_STEP;
-            draw_cell(&art, cells, open_at(type, r, s) ? table[type][r][s][PICTURE] : SECRET_CELL,
-                      x, y, PICTURE_SCALE, r == tier && s == slot ? 1.0F : 0.6F);
+            draw_cell(
+                &art, cells,
+                open_at(type, r, s) ? table[type][r][s][PICTURE] : SECRET_CELL,
+                x, y, PICTURE_SCALE, r == tier && s == slot ? 1.0F : 0.6F);
             if (r == tier && s == slot) {
                 draw_added(&art, cells, CURSOR_CELL, x, y, PICTURE_SCALE);
             }
         }
     }
     /* the number of battles, the chosen count lit */
-    draw_cell(&art, option_cells[english], OPTION_LABEL, OPTION_X, OPTION_Y, OPTION_SCALE, 1.0F);
-    draw_cell(&art, option_cells[english], OPTION_ONE, OPTION_X + 186.0F * OPTION_SCALE, OPTION_Y,
-              OPTION_SCALE, battles == 1 ? 1.0F : 0.2F);
-    draw_cell(&art, option_cells[english], OPTION_THREE, OPTION_X + 218.0F * OPTION_SCALE,
-              OPTION_Y, OPTION_SCALE, battles == 3 ? 1.0F : 0.2F);
+    draw_cell(&art, option_cells[english], OPTION_LABEL, OPTION_X, OPTION_Y,
+              OPTION_SCALE, 1.0F);
+    draw_cell(&art, option_cells[english], OPTION_ONE,
+              OPTION_X + 186.0F * OPTION_SCALE, OPTION_Y, OPTION_SCALE,
+              battles == 1 ? 1.0F : 0.2F);
+    draw_cell(&art, option_cells[english], OPTION_THREE,
+              OPTION_X + 218.0F * OPTION_SCALE, OPTION_Y, OPTION_SCALE,
+              battles == 3 ? 1.0F : 0.2F);
     /* the lit stage's name, where it is open */
     if (open_at(type, tier, slot)) {
         r = table[type][tier][slot][english ? NAME_ENGLISH : NAME_JAPANESE];
-        draw_cell(&art, cells, r, (640.0F - (cells[r].sx + 1)) * 0.5F, NAME_Y, 1.0F, 1.0F);
+        draw_cell(&art, cells, r, (640.0F - (cells[r].sx + 1)) * 0.5F, NAME_Y,
+                  1.0F, 1.0F);
     }
 }

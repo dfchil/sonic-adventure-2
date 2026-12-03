@@ -13,6 +13,7 @@
 #include <string.h>
 
 #ifdef NONMATCHING
+/* Battle's 2P stages, on this side alone */
 #include "engine/dc/ultimate/battle_stage.h"
 #endif
 #include "camera/camera.h"
@@ -616,6 +617,7 @@ Uint32 world_build_land(struct land_table *land, Uint32 buf)
     int left;
 
 #ifdef NONMATCHING
+    /* a Battle 2P stage's land takes the stage's place */
     land = battle_stage_land(land);
 #endif
     if (game_state.split_screen == 1) {
@@ -756,6 +758,7 @@ Uint32 world_build_land_at_origin(struct land_table *land, Uint32 buf)
                  * alias at H'0C000000, as in world_build_land (CMP/HS R1,R9 at
                  * 0x8c02acb6) */
 #ifdef NONMATCHING
+                /* a Battle stage's land may end past the stage's own */
                 if (next >= (Uint32)battle_stage_build_end()) {
 #else
                 if (next >= (Uint32)DEMO_AREA) {

@@ -55,8 +55,9 @@ NJS_CNK_OBJECT *goods_object(int index);
     ((texture) >= BATTLE_JEWEL_FIRST && (texture) < BATTLE_JEWEL_FIRST + 16)
 NJS_TEXLIST *goods_jewel_texlist(void);
 #define BATTLE_JEWEL_MAP(texture)                                              \
-    ((texture) - BATTLE_JEWEL_FIRST + 1 <= 9 ? (texture) - BATTLE_JEWEL_FIRST  \
-                                             : (texture) - BATTLE_JEWEL_FIRST + 1)
+    ((texture) - BATTLE_JEWEL_FIRST + 1 <= 9                                   \
+         ? (texture) - BATTLE_JEWEL_FIRST                                      \
+         : (texture) - BATTLE_JEWEL_FIRST + 1)
 /* goods_jewel_texlist's plain white texture, for monotone Chao */
 #define BATTLE_WHITE_TEXTURE 17
 /* Battle's tone (its gene +0xd9): here bit 7 of a colour byte, in both
@@ -83,10 +84,11 @@ void goods_egg_gene(int egg_kind, struct chao_gene *gene);
  * Battle egg kind's look (fn_59_3188): flat colour, tinted, jewel. begin
  * changes the models and sets the texture list where the look needs
  * Battle's (else texlist), end puts them back. Shine on eggs isn't drawn */
-void goods_egg_look_begin(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model,
-                          NJS_TEXLIST *texlist);
+void goods_egg_look_begin(int egg_kind, NJS_CNK_OBJECT *object,
+                          NJS_CNK_MODEL *model, NJS_TEXLIST *texlist);
 /* begin's look on more models, kept to the same end */
-void goods_egg_look_more(int egg_kind, NJS_CNK_OBJECT *object, NJS_CNK_MODEL *model);
+void goods_egg_look_more(int egg_kind, NJS_CNK_OBJECT *object,
+                         NJS_CNK_MODEL *model);
 void goods_egg_look_end(void);
 /* the egg look that draws a Chao's colour and texture bytes (a costume, as
  * fn_59_3080 colours it): a Battle jewel 1 to 15, or a monotone Battle

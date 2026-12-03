@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the simple toggles, on this side alone */
 #include "engine/dc/ultimate/toggles_simple.h"
 #endif
 /* the score, each player's rings and lives, and the stage's clock, with the
@@ -1756,6 +1757,7 @@ static void hud_draw_clock(int scoreless)
     hud_number_draw(&clock_colon_2);
     hud_number_draw(&clock_hundredths);
 #ifdef NONMATCHING
+    /* the story's total, which a toggle shows */
     hud_draw_story_total(y);
 #endif
 }

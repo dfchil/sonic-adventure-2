@@ -28,17 +28,30 @@
 #define CELLS 35
 #define ADV_TEXTURES 9
 #define FONT_TEXTURES 7
-#define FONT_TEXTURE 1  /* ad_22ascii */
+#define FONT_TEXTURE 1 /* ad_22ascii */
 #define FONT_CELL 22
 #define FONT_COLUMNS 23
 
 /* the cells (lbl_71_data_1980) */
 enum {
-    CELL_TITLE = 2, CELL_SCROLL_LEFT = 1, CELL_SCROLL_RIGHT = 4,
-    CELL_SELECT = 5, CELL_MODE = 6, CELL_CHAO = 7, CELL_LEVEL = 8,
-    CELL_A = 9, CELL_B = 10, CELL_OK = 11, CELL_CANCEL = 12,
-    CELL_TOURNAMENT = 13, CELL_INTERLEAGUE = 14, CELL_QUIT = 20,
-    CELL_PLAIN = 21, CELL_LIT = 24, CELL_BEGINNER = 27, CELL_GO_BACK = 34
+    CELL_TITLE = 2,
+    CELL_SCROLL_LEFT = 1,
+    CELL_SCROLL_RIGHT = 4,
+    CELL_SELECT = 5,
+    CELL_MODE = 6,
+    CELL_CHAO = 7,
+    CELL_LEVEL = 8,
+    CELL_A = 9,
+    CELL_B = 10,
+    CELL_OK = 11,
+    CELL_CANCEL = 12,
+    CELL_TOURNAMENT = 13,
+    CELL_INTERLEAGUE = 14,
+    CELL_QUIT = 20,
+    CELL_PLAIN = 21,
+    CELL_LIT = 24,
+    CELL_BEGINNER = 27,
+    CELL_GO_BACK = 34
 };
 /* msgChaoKarate's lines */
 #define LINE_SELECT_MODE 7
@@ -63,13 +76,13 @@ static Sint32 *lines;
 static Bool loaded;
 
 static struct menu {
-    int screen;      /* an enum karate_screen */
+    int screen; /* an enum karate_screen */
     int cursor;
-    int mode;        /* KARATE_MODE_ */
+    int mode; /* KARATE_MODE_ */
     int level;
-    int best_rank;   /* the chosen Chao's: Super opens at 15 */
-    int garden;      /* the chooser's garden, CHAO_AREA_NEUTRAL to DARK */
-    int picker;      /* whose turn in 2P: 0, then 1 */
+    int best_rank; /* the chosen Chao's: Super opens at 15 */
+    int garden; /* the chooser's garden, CHAO_AREA_NEUTRAL to DARK */
+    int picker; /* whose turn in 2P: 0, then 1 */
     struct chao_save *list[CHAO_SAVE_SLOTS];
     int count;
     struct chao_save *chosen[2];
@@ -77,7 +90,8 @@ static struct menu {
 
 static Bool load_pvm(const char *file, NJS_TEXLIST *list)
 {
-    Sint32 size = loader_read_prs_buffer(file, WORK_AREA, WORK_AREA_END - WORK_AREA);
+    Sint32 size =
+        loader_read_prs_buffer(file, WORK_AREA, WORK_AREA_END - WORK_AREA);
 
     return size >= 0 && texture_load_pvm_memory(WORK_AREA, (Uint32)size, list);
 }
@@ -103,7 +117,9 @@ Bool karate_menu_load(void)
     memcpy(hud, data, sizeof(hud));
     loader_free(data);
     if (!load_pvm(game_state.text_language == TEXT_JAPANESE
-                      ? "AL_BT_KARATE_ADV_J.PRS" : "AL_BT_KARATE_ADV_E.PRS", &adv)) {
+                      ? "AL_BT_KARATE_ADV_J.PRS"
+                      : "AL_BT_KARATE_ADV_E.PRS",
+                  &adv)) {
         return FALSE;
     }
     if (!load_pvm("AL_BT_TEX_COMMON.PRS", &font)) {
@@ -111,10 +127,11 @@ Bool karate_menu_load(void)
         return FALSE;
     }
     strcpy(path, "MSGCHAOKARATE");
-    strcat(path, game_state.text_language == TEXT_JAPANESE ? "_J"
-                 : game_state.text_language == TEXT_FRENCH ? "_F"
-                 : game_state.text_language == TEXT_GERMAN ? "_G"
-                 : game_state.text_language == TEXT_SPANISH ? "_S" : "_E");
+    strcat(path, game_state.text_language == TEXT_JAPANESE  ? "_J"
+                 : game_state.text_language == TEXT_FRENCH  ? "_F"
+                 : game_state.text_language == TEXT_GERMAN  ? "_G"
+                 : game_state.text_language == TEXT_SPANISH ? "_S"
+                                                            : "_E");
     strcat(path, ".PRS");
     lines = loader_read_prs_alloc(path);
     loaded = TRUE;
@@ -327,7 +344,8 @@ int karate_menu_step(void)
             if (menu.cursor == 2) {
                 return KARATE_MENU_QUIT;
             }
-            menu.mode = menu.cursor == 0 ? KARATE_MODE_TOURNAMENT : KARATE_MODE_INTERLEAGUE;
+            menu.mode = menu.cursor == 0 ? KARATE_MODE_TOURNAMENT
+                                         : KARATE_MODE_INTERLEAGUE;
             open_chao(0);
         } else if (pad_press_repeat[0] & pad_cancel_buttons) {
             sound_play(MENU_SOUND_BACK, NULL, 0, 0);
@@ -356,7 +374,8 @@ int karate_menu_step(void)
             /* one Chao can't fight itself: both fighters would be live on
              * the one record */
             sound_play(MENU_SOUND_REFUSED, NULL, 0, 0);
-        } else if ((pad_press_repeat[pad] & pad_choose_buttons) && menu.count > 0) {
+        } else if ((pad_press_repeat[pad] & pad_choose_buttons) &&
+                   menu.count > 0) {
             sound_play(SOUND_CHOOSE_ID, NULL, 0, 0);
             save = menu.list[menu.cursor];
             menu.chosen[menu.picker] = save;
@@ -371,7 +390,8 @@ int karate_menu_step(void)
                 menu.best_rank = record != NULL ? record->rank : 0;
                 menu.screen = KARATE_SCREEN_LEVEL;
                 menu.cursor = record != NULL && record->level < levels_open()
-                                  ? record->level : 0;
+                                  ? record->level
+                                  : 0;
             }
         } else if (pad_press_repeat[pad] & pad_cancel_buttons) {
             sound_play(MENU_SOUND_BACK, NULL, 0, 0);
@@ -387,7 +407,8 @@ int karate_menu_step(void)
     case KARATE_SCREEN_LEVEL:
         /* Battle's GO BACK follows the levels */
         move(&menu.cursor, levels_open() + 1, 0);
-        if ((pad_press_repeat[0] & pad_choose_buttons) && menu.cursor == levels_open()) {
+        if ((pad_press_repeat[0] & pad_choose_buttons) &&
+            menu.cursor == levels_open()) {
             sound_play(MENU_SOUND_BACK, NULL, 0, 0);
             menu.chosen[0] = NULL;
             open_chao(0);
@@ -429,7 +450,8 @@ static const struct button level_buttons[5] = {
     {31, 34, 100, 32, 283.0F, 359.0F, 320.0F, 368.0F},
 };
 /* the Chao screen's GO BACK (lbl_71_data_1CFC) */
-static const struct button chao_back = {31, 34, 100, 32, 132.0F, 382.0F, 168.0F, 392.0F};
+static const struct button chao_back = {31,     34,     100,    32,
+                                        132.0F, 382.0F, 168.0F, 392.0F};
 
 #define DIM 0.7F
 
@@ -486,7 +508,8 @@ static void button(const struct button *b, Bool chosen)
 
 void karate_menu_draw(void)
 {
-    static const char *gardens[] = {"", "CHAO GARDEN", "HERO GARDEN", "DARK GARDEN"};
+    static const char *gardens[] = {"", "CHAO GARDEN", "HERO GARDEN",
+                                    "DARK GARDEN"};
     NJS_POLYGON_VTX v[4];
     char name[8];
     const char *help = "";
@@ -511,7 +534,8 @@ void karate_menu_draw(void)
         /* Battle's help runs on through its next line (lbl_71_data_1D48):
          * "Tournament of 5." and "Compete against 5 rivals.", "Quit Chao
          * Karate and return" and " to the garden." */
-        help = menu.cursor == 0 ? joined(LINE_TOURNAMENT_HELP - 1, LINE_TOURNAMENT_HELP)
+        help = menu.cursor == 0
+                   ? joined(LINE_TOURNAMENT_HELP - 1, LINE_TOURNAMENT_HELP)
                : menu.cursor == 1 ? line(LINE_INTERLEAGUE_HELP)
                                   : joined(LINE_QUIT_HELP, LINE_QUIT_HELP + 1);
         break;
@@ -525,10 +549,12 @@ void karate_menu_draw(void)
         break;
     case KARATE_SCREEN_CHAO:
         kind = 1;
-        text(gardens[menu.garden], 320.0F - text_width(gardens[menu.garden], 0.9F) * 0.5F,
-             128.0F, 0.9F, 0xffffff80);
+        text(gardens[menu.garden],
+             320.0F - text_width(gardens[menu.garden], 0.9F) * 0.5F, 128.0F,
+             0.9F, 0xffffff80);
         if (menu.mode == KARATE_MODE_INTERLEAGUE) {
-            text(menu.picker == 0 ? "1P" : "2P", 120.0F, 128.0F, 0.9F, 0xffff6060);
+            text(menu.picker == 0 ? "1P" : "2P", 120.0F, 128.0F, 0.9F,
+                 0xffff6060);
         }
         for (i = 0; i < menu.count && i < 5; i++) {
             int at = menu.cursor < 5 ? i : menu.cursor - 4 + i;
@@ -539,8 +565,9 @@ void karate_menu_draw(void)
             /* 2P's list greys 1P's Chao, which it can't take */
             text(name, 320.0F - text_width(name, 0.8F) * 0.5F,
                  ROWS_TOP + i * 40.0F - 9.0F, 0.8F,
-                 menu.picker == 1 && menu.list[at] == menu.chosen[0] ? 0x80303030
-                                                                     : 0xff303030);
+                 menu.picker == 1 && menu.list[at] == menu.chosen[0]
+                     ? 0x80303030
+                     : 0xff303030);
         }
         button(&chao_back, FALSE);
         help = line(LINE_SELECT_CHAO);
@@ -568,7 +595,8 @@ void karate_menu_draw(void)
     v[0].z = v[1].z = v[2].z = v[3].z = 2.0F;
     v[0].col = v[1].col = v[2].col = v[3].col = 0xff000000;
     njDrawPolygon(v, 4, 0);
-    text(help, 320.0F - text_width(help, 0.8F) * 0.5F, 421.0F, 0.8F, 0xffffffff);
+    text(help, 320.0F - text_width(help, 0.8F) * 0.5F, 421.0F, 0.8F,
+         0xffffffff);
 }
 
 /* the match art (lbl_71_data_C58 on al_karate_adv_tex's ad_battle03). the
@@ -610,8 +638,9 @@ static void bt_cell(const NJS_TEXANIM *table, int n, Float x, Float y,
     sprite.ang = 0;
     sprite.tlist = &adv;
     sprite.tanim = (NJS_TEXANIM *)table;
-    njDrawSprite2D(&sprite, n, pri,
-                   (Uint32)(table[n].attr & (NJD_SPRITE_HFLIP | NJD_SPRITE_ALPHA)));
+    njDrawSprite2D(
+        &sprite, n, pri,
+        (Uint32)(table[n].attr & (NJD_SPRITE_HFLIP | NJD_SPRITE_ALPHA)));
 }
 
 static void hud_cell_at(int n, Float x, Float y, Float pri)
@@ -668,8 +697,8 @@ static Float share_of(Float share)
     return share < 0.0F ? 0.0F : share > 1.0F ? 1.0F : share;
 }
 
-#define HP_BACK 0x99000000  /* ad_battle03 (216..224, 40..56) */
-#define HP_FILL 0xffffaa00  /* (90..94, 208..224) */
+#define HP_BACK 0x99000000 /* ad_battle03 (216..224, 40..56) */
+#define HP_FILL 0xffffaa00 /* (90..94, 208..224) */
 #define ZEAL_FILL 0xffff22cc /* (74..78, 208..224) */
 
 /* Battle's match HUD at its own places: the plates and the TIME dial
@@ -679,8 +708,10 @@ static Float share_of(Float share)
  * fn_71_38F4 DRAW at 200; fn_71_3C4C GRAND CHAMPION at 180) */
 void karate_hud_draw(const struct karate_hud *h)
 {
-    static const Float plates[6] = {14.0F, 24.0F, 268.0F, 320.0F, 372.0F, 616.0F};
-    static const Float zeal[7] = {20.0F, 29.0F, 267.0F, 288.0F, 352.0F, 373.0F, 611.0F};
+    static const Float plates[6] = {14.0F,  24.0F,  268.0F,
+                                    320.0F, 372.0F, 616.0F};
+    static const Float zeal[7] = {20.0F,  29.0F,  267.0F, 288.0F,
+                                  352.0F, 373.0F, 611.0F};
     static int blink;
     NJS_SPRITE sprite;
     Float x, y, share;
@@ -712,8 +743,9 @@ void karate_hud_draw(const struct karate_hud *h)
         if (side == 0) {
             text(h->names[0], 33.0F, 67.0F, 19.2F / FONT_CELL, 0xffffffff);
         } else {
-            text(h->names[1], 608.0F - text_width(h->names[1], 19.2F / FONT_CELL),
-                 67.0F, 19.2F / FONT_CELL, 0xffffffff);
+            text(h->names[1],
+                 608.0F - text_width(h->names[1], 19.2F / FONT_CELL), 67.0F,
+                 19.2F / FONT_CELL, 0xffffffff);
         }
         /* Zeal */
         share = share_of(h->zeal[side]);
@@ -737,12 +769,14 @@ void karate_hud_draw(const struct karate_hud *h)
     /* the rounds of a tournament: those won, then the rest */
     if (h->round >= 0) {
         for (i = 0; i < 5; i++) {
-            hud_cell_at(i < h->round ? 20 : 19, 31.0F + i * 28.0F, 83.0F, -4.5F);
+            hud_cell_at(i < h->round ? 20 : 19, 31.0F + i * 28.0F, 83.0F,
+                        -4.5F);
         }
     }
     /* the TIME dial; its last five seconds blink while the match runs */
     hud_cell_at(0, 276.0F, 29.0F, -4.4F);
-    if (!(h->caption == KARATE_CAPTION_NONE && h->seconds < 6 && blink % 20 < 10)) {
+    if (!(h->caption == KARATE_CAPTION_NONE && h->seconds < 6 &&
+          blink % 20 < 10)) {
         n = h->seconds < 0 ? 0 : h->seconds > 99 ? 99 : h->seconds;
         sprite.p.y = 65.0F;
         sprite.p.z = 0.0F;

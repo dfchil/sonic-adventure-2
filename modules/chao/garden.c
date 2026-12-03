@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include "engine/dc/crash.h"
 #ifdef NONMATCHING
+/* online play, Battle's Chao stats balloon, Battle's Chao motions, Battle's
+ * goods, Battle's hats and Battle's Black Market, on this side alone */
 #include "engine/dc/online/online.h"
 #include "engine/dc/ultimate/chao_balloon.h"
 #include "engine/dc/ultimate/chao_motions.h"
@@ -25,7 +27,10 @@
 #include "chao/garden_state.h"
 #include "chao/icon.h"
 #include "chao/model.h"
+#ifdef NONMATCHING
+/* CHAO_ANIM_COUNT, past which Battle's motions lie */
 #include "chao/motion_ids.h"
+#endif
 #include "chao/garden_save.h"
 #include "chao/race_state.h"
 #include "chao/residents.h"
@@ -317,6 +322,7 @@ void chao_exit(void)
     }
     particle_core_stop();
 #ifdef NONMATCHING
+    /* the garden's Battle files go with it */
     chao_balloon_release();
     chao_motions_release();
     hats_release();

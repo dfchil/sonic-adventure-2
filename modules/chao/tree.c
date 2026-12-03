@@ -27,6 +27,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* Battle's goods, on this side alone */
 #include "engine/dc/ultimate/goods.h"
 #endif
 
@@ -255,6 +256,7 @@ int garden_active_fruit_count(void)
 static void garden_tree_clone_model(struct garden_tree *work)
 {
 #ifdef NONMATCHING
+    /* a Battle tree has no model where the disc lacks Battle's files */
     NJS_CNK_OBJECT *sapling = tree_model(work->kind, TREE_MODEL_SAPLING);
     work->copy = sapling != NULL ? garden_clone_object(sapling) : NULL;
 #else
@@ -712,10 +714,11 @@ static void draw_tree_node(struct garden_tree *work, NJS_CNK_OBJECT *node)
     if (node->model) {
 #ifdef NONMATCHING
         /* Battle's Tasty tree has 10 branches to the 5 phases */
-        njRotateX(NULL, (Angle)(work->branch_amplitude *
-                                njSin(work->branch_phase +
-                                      tree_branch_phases[work->branch_index % 5]) *
-                                ANGLE_PER_DEGREE));
+        njRotateX(NULL,
+                  (Angle)(work->branch_amplitude *
+                          njSin(work->branch_phase +
+                                tree_branch_phases[work->branch_index % 5]) *
+                          ANGLE_PER_DEGREE));
 #else
         njRotateX(NULL, (Angle)(work->branch_amplitude *
                                 njSin(work->branch_phase +
@@ -773,12 +776,15 @@ static void draw_tree_node(struct garden_tree *work, NJS_CNK_OBJECT *node)
                      * shaped fruit on the Dreamcast's */
                     int fruit_kind = tree_fruit_kind(work->kind);
                     if (fruit_kind == GARDEN_FRUIT_STRONG) {
-                        njCnkEasyDrawModel(goods_object(GOODS_FRUIT_STRONG)->model);
+                        njCnkEasyDrawModel(
+                            goods_object(GOODS_FRUIT_STRONG)->model);
                     } else if (fruit_kind == GARDEN_FRUIT_TASTY) {
-                        njCnkEasyDrawModel(goods_object(GOODS_FRUIT_TASTY)->model);
+                        njCnkEasyDrawModel(
+                            goods_object(GOODS_FRUIT_TASTY)->model);
                     } else {
                         njSetTexture(&egg_texlist);
-                        njCnkEasyDrawModel(garden_fruit_models[fruit_kind]->model);
+                        njCnkEasyDrawModel(
+                            garden_fruit_models[fruit_kind]->model);
                         njSetTexture(work->texture);
                     }
                     break;
@@ -966,6 +972,7 @@ static void garden_tree_draw(struct task *tree)
         njRotateY(NULL, work->base.ang.y);
         njScale(NULL, 1.5F, 1.5F, 1.5F);
 #ifdef NONMATCHING
+        /* Battle's seeds have models of their own */
         if (tree_seed_model(work->kind) != NULL) {
             njCnkEasyDrawModel(tree_seed_model(work->kind)->model);
         }
@@ -1165,6 +1172,7 @@ struct task *garden_plant_tree(NJS_POINT3 *position,
         }
     }
 #ifdef NONMATCHING
+    /* Battle's seeds take Battle's textures */
     if (GOODS_SEED_IS_BATTLE(work->kind - 1)) {
         work->texture = goods_texlist();
     }

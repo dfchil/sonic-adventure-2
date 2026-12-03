@@ -39,6 +39,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* Battle's goods, on this side alone */
 #include "engine/dc/ultimate/goods.h"
 #endif
 
@@ -784,8 +785,9 @@ static void egg_step(struct task *egg)
 }
 
 #ifdef NONMATCHING
+/* the caller chooses the simple draw, which a Battle egg's look needs */
 #define EGG_DRAW_MOTION(object, motion, frame)                                 \
-    (simple ? njCnkSimpleDrawMotion((object), (motion), (frame))              \
+    (simple ? njCnkSimpleDrawMotion((object), (motion), (frame))               \
             : njCnkEasyDrawMotion((object), (motion), (frame)))
 #define EGG_DRAW_OBJECT(object)                                                \
     (simple ? njCnkSimpleDrawObject(object) : njCnkEasyDrawObject(object))
@@ -811,7 +813,8 @@ static void egg_draw(struct task *egg)
 #ifdef NONMATCHING
         /* a bought egg's Battle look (goods.h); one model or another
          * draws below, so all three take it */
-        if (CHAO_WORK(egg)->save != NULL && GOODS_EGG_KIND(CHAO_WORK(egg)->save) != 0) {
+        if (CHAO_WORK(egg)->save != NULL &&
+            GOODS_EGG_KIND(CHAO_WORK(egg)->save) != 0) {
             int kind = GOODS_EGG_KIND(CHAO_WORK(egg)->save);
             goods_egg_look_begin(kind, egg_whole_model, NULL, &egg_texlist);
             goods_egg_look_more(kind, egg_open_model, NULL);
@@ -831,16 +834,15 @@ static void egg_draw(struct task *egg)
         njScale(NULL, width, height, width);
         switch (work->mode) {
         case EGG_CRACK:
-            EGG_DRAW_MOTION(egg_whole_model, egg_shake_motion,
-                                state->frame);
+            EGG_DRAW_MOTION(egg_whole_model, egg_shake_motion, state->frame);
             break;
         case EGG_HATCH_POP:
             EGG_DRAW_MOTION(egg_open_model, &egg_hatch_motion_206,
-                                state->frame);
+                            state->frame);
             break;
         case EGG_HATCH_LOOK:
             EGG_DRAW_MOTION(egg_open_model, &egg_hatch_motion_205,
-                                state->frame);
+                            state->frame);
             break;
         case EGG_BREAK:
         case EGG_EMPTY:
@@ -866,6 +868,7 @@ static void egg_draw(struct task *egg)
         }
         njPopMatrix(1);
 #ifdef NONMATCHING
+        /* ends a Battle egg's look */
         goods_egg_look_end();
 #endif
     }
@@ -964,6 +967,7 @@ struct task *chao_create_egg_with_profile(struct chao_gene *gene,
     state->origin = origin;
     state->unk_0c = 0;
 #ifdef NONMATCHING
+    /* an egg starts with no bought shell (goods.h) */
     state->shell_kind = 0;
 #endif
     state->shakes_left = SHAKES_NEEDED;

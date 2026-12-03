@@ -22,6 +22,7 @@
 #include "system/game_state.h"
 #include "system/texture.h"
 #ifdef NONMATCHING
+/* the hidden karts, on this side alone */
 #include "engine/dc/ultimate/kart_alt.h"
 #endif
 
@@ -87,7 +88,8 @@ static void hidden_karts_start(void)
         kept_slots[player] = slot;
         kept_models[player] = cart_setup.models[slot];
         kept_tunings[player] = cart_tunings[slot];
-        cart_setup.models[slot].object = kart_alt_object(slot - CART_MODEL_SONIC);
+        cart_setup.models[slot].object =
+            kart_alt_object(slot - CART_MODEL_SONIC);
         cart_setup.models[slot].second = cart_setup.models[slot].object;
         cart_setup.models[slot].textures = kart_alt_textures();
         cart_tunings[slot] = *kart_alt_tuning(slot - CART_MODEL_SONIC);
@@ -143,6 +145,7 @@ void cart_load_course(void)
 #endif
     cart_load_model_textures();
 #ifdef NONMATCHING
+    /* the hidden karts' files load before the race */
     hidden_karts_start();
 #endif
     cart_build_course(cart_setup.pieces, cart_setup.piece_count);
@@ -184,6 +187,7 @@ void cart_unload_course(int mode)
     }
     camera_stop();
 #ifdef NONMATCHING
+    /* the hidden karts' files go with the race */
     hidden_karts_end();
 #endif
     cart_release_models();

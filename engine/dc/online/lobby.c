@@ -51,7 +51,7 @@ struct row {
 static struct row rows[MOST_ROOMS + 4];
 static Sint32 row_count;
 static Sint32 cursor; /* in rows */
-static Sint32 top;    /* the first row shown */
+static Sint32 top; /* the first row shown */
 static Sint32 steps;
 static Sint32 shown_state = -1;
 static NJS_POINT3 help_pos = {0.0F, 400.0F, TEXT_PRIORITY};

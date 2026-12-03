@@ -11,6 +11,7 @@
 #include "chaostgentrance/entrance.h"
 #include "chaostgentrance/land.h"
 #ifdef NONMATCHING
+/* Chao Karate and Battle's Chao Stadium, on this side alone */
 #include "chao/garden.h"
 #include "engine/dc/ultimate/karate.h"
 #include "engine/dc/ultimate/stadium.h"
@@ -129,7 +130,8 @@ static void entrance_stop(struct task *task)
 void chaostgentrance_step(struct task *task)
 {
 #ifdef NONMATCHING
-    /* from the Neutral Garden's cave, Battle's Stadium first (ULTIMATE.md, step 7) */
+    /* from the Neutral Garden's cave, Battle's Stadium first (ULTIMATE.md, step
+     * 7) */
     if (chao_current_area() == CHAO_AREA_ENTRANCE && karate_wanted() &&
         karate_open(task, (Uint32)CHAO_LAND_BUFFER(entrance_land_buffer))) {
         return;

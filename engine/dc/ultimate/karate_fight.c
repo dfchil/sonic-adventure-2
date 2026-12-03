@@ -77,9 +77,18 @@ static char rival_names[32][8];
 #define MOVES 53
 #define MOVE_BYTES 0x2c
 enum {
-    MOVE_READY = 0, MOVE_CHARGE = 1, MOVE_CHARGE_KEEN = 2, MOVE_WIND_UP = 3,
-    MOVE_SPECIAL = 4, MOVE_SPECIAL_HEAVY = 5, MOVE_PUNCH = 7, MOVE_PUNCH_HEAVY = 8,
-    MOVE_HIT = 9, MOVE_HIT_MEDIUM = 10, MOVE_HIT_HEAVY = 11, MOVE_DOWN = 12,
+    MOVE_READY = 0,
+    MOVE_CHARGE = 1,
+    MOVE_CHARGE_KEEN = 2,
+    MOVE_WIND_UP = 3,
+    MOVE_SPECIAL = 4,
+    MOVE_SPECIAL_HEAVY = 5,
+    MOVE_PUNCH = 7,
+    MOVE_PUNCH_HEAVY = 8,
+    MOVE_HIT = 9,
+    MOVE_HIT_MEDIUM = 10,
+    MOVE_HIT_HEAVY = 11,
+    MOVE_DOWN = 12,
     MOVE_DISCOURAGED = 20
 };
 static Uint8 *moves;
@@ -96,7 +105,8 @@ static Uint16 be16(const Uint8 *at)
 
 static Uint32 be32(const Uint8 *at)
 {
-    return ((Uint32)at[0] << 24) | ((Uint32)at[1] << 16) | ((Uint32)at[2] << 8) | at[3];
+    return ((Uint32)at[0] << 24) | ((Uint32)at[1] << 16) |
+           ((Uint32)at[2] << 8) | at[3];
 }
 
 static Float move_float(int move, int field)
@@ -176,9 +186,9 @@ Bool karate_rivals_load(void)
 }
 
 /* Battle's skill order in its points rows to the Dreamcast's skills */
-static const Sint8 point_skill[7] = {
-    CHAO_SWIM, CHAO_FLY, CHAO_RUN, CHAO_POWER, CHAO_STAMINA, CHAO_LUCK,
-    CHAO_INTELLIGENCE};
+static const Sint8 point_skill[7] = {CHAO_SWIM,        CHAO_FLY,     CHAO_RUN,
+                                     CHAO_POWER,       CHAO_STAMINA, CHAO_LUCK,
+                                     CHAO_INTELLIGENCE};
 
 void karate_rival_record(int level, int round, struct chao_save *save,
                          const struct chao_save *base, const char **name)
@@ -240,7 +250,9 @@ void karate_rival_record(int level, int round, struct chao_save *save,
         /* points * (1 + 0.05 - 0.1 rand), as fn_71_11038 */
         jitter = 1.0F + (0.05F - 0.1F * unit());
         value = (int)(be16(points + i * 2) * jitter);
-        p->stats[point_skill[i]] = (Uint16)(value < 0 ? 0 : value > 9999 ? 9999 : value);
+        p->stats[point_skill[i]] = (Uint16)(value < 0      ? 0
+                                            : value > 9999 ? 9999
+                                                           : value);
     }
     memcpy(p->name, rival_names[row[3] & 31], sizeof(p->name) - 1);
     if (name != NULL) {
@@ -269,8 +281,8 @@ static void face(struct karate_fighter *f)
     }
 }
 
-void karate_fighter_start(struct karate_fighter *f, struct task *chao,
-                          int side, const NJS_POINT3 *position)
+void karate_fighter_start(struct karate_fighter *f, struct task *chao, int side,
+                          const NJS_POINT3 *position)
 {
     const struct chao_parameters *p = &CHAO_WORK(chao)->profile.parameters;
 
@@ -283,7 +295,8 @@ void karate_fighter_start(struct karate_fighter *f, struct task *chao,
     f->evasion = BASE + p->stats[CHAO_FLY];
     f->speed = (BASE + SPEED_PER_RUN * p->stats[CHAO_RUN]) / BASE;
     f->attack = ATTACK_BASE + p->stats[CHAO_POWER];
-    f->accuracy = BASE + p->stats[CHAO_SWIM] / 2.0F - p->stats[CHAO_POWER] / 3.0F;
+    f->accuracy =
+        BASE + p->stats[CHAO_SWIM] / 2.0F - p->stats[CHAO_POWER] / 3.0F;
     f->intelligence = p->stats[CHAO_INTELLIGENCE];
     f->luck = p->stats[CHAO_LUCK];
     f->hp = f->hp_most = BASE + p->stats[CHAO_STAMINA];
@@ -294,8 +307,10 @@ void karate_fighter_start(struct karate_fighter *f, struct task *chao,
     face(f);
     chao_set_behavior(chao, hold_behavior);
     /* fn_71_F8F8: the stance by luck */
-    play_move(chao, f->luck < 300.0F ? MOVE_READY
-                    : f->luck < 500.0F ? MOVE_CHARGE : MOVE_CHARGE_KEEN,
+    play_move(chao,
+              f->luck < 300.0F   ? MOVE_READY
+              : f->luck < 500.0F ? MOVE_CHARGE
+                                 : MOVE_CHARGE_KEEN,
               CHAO_ANIM_BOXING1);
     /* shape it again: its palette went to the slot it had before the
      * garden registered it, and its own slot would stay unset (dark) */
@@ -371,9 +386,12 @@ static void strike(struct karate_match *m, struct karate_fighter *f,
     if (f->hp <= 0.0F) {
         play_move(f->chao, MOVE_DOWN, CHAO_ANIM_FUTTOBU);
     } else {
-        play_move(f->chao, damage >= HEAVY_BLOW ? MOVE_HIT_HEAVY
-                           : damage >= MEDIUM_BLOW ? MOVE_HIT_MEDIUM : MOVE_HIT,
-                  damage >= MEDIUM_BLOW ? CHAO_ANIM_FUTTOBU : CHAO_ANIM_GENKOTU_YARARE);
+        play_move(f->chao,
+                  damage >= HEAVY_BLOW    ? MOVE_HIT_HEAVY
+                  : damage >= MEDIUM_BLOW ? MOVE_HIT_MEDIUM
+                                          : MOVE_HIT,
+                  damage >= MEDIUM_BLOW ? CHAO_ANIM_FUTTOBU
+                                        : CHAO_ANIM_GENKOTU_YARARE);
     }
 }
 
@@ -401,12 +419,14 @@ static void fighter_step(struct karate_match *m, struct karate_fighter *f)
         if (f->step == 0) {
             f->step = 1;
             /* fn_71_FAB8 */
-            play_move(f->chao, f->luck >= 500.0F ? MOVE_CHARGE_KEEN : MOVE_CHARGE,
+            play_move(f->chao,
+                      f->luck >= 500.0F ? MOVE_CHARGE_KEEN : MOVE_CHARGE,
                       CHAO_ANIM_BOXING1);
             /* a flagging Chao may lose heart, more so behind */
             if (f->zeal < DISCOURAGE_FROM) {
-                p = (DISCOURAGE_FROM - f->zeal) /
-                    (leader(m) == f->side ? DISCOURAGE_LEADER : DISCOURAGE_OTHER);
+                p = (DISCOURAGE_FROM - f->zeal) / (leader(m) == f->side
+                                                       ? DISCOURAGE_LEADER
+                                                       : DISCOURAGE_OTHER);
                 if (unit() < p) {
                     enter(f, KARATE_DISCOURAGED);
                     break;
@@ -414,15 +434,18 @@ static void fighter_step(struct karate_match *m, struct karate_fighter *f)
             }
         }
         f->charge += f->speed * (1.0F + 0.15F * unit() - 0.3F);
-        threshold = f->attack >= HEAVY_ATTACK ? CHARGE_FULL * HEAVY_CHARGE : CHARGE_FULL;
+        threshold = f->attack >= HEAVY_ATTACK ? CHARGE_FULL * HEAVY_CHARGE
+                                              : CHARGE_FULL;
         if (f->charge >= threshold) {
             enter(f, KARATE_ATTACK);
             f->special = unit() >= 0.5F;
             /* fn_71_FCC8: the wind-up, then the blow */
             play_move(f->chao, MOVE_WIND_UP, CHAO_ANIM_BOXING1);
             f->move = f->special
-                          ? (f->attack > HEAVY_ATTACK ? MOVE_SPECIAL_HEAVY : MOVE_SPECIAL)
-                          : (f->attack > HEAVY_ATTACK ? MOVE_PUNCH_HEAVY : MOVE_PUNCH);
+                          ? (f->attack > HEAVY_ATTACK ? MOVE_SPECIAL_HEAVY
+                                                      : MOVE_SPECIAL)
+                          : (f->attack > HEAVY_ATTACK ? MOVE_PUNCH_HEAVY
+                                                      : MOVE_PUNCH);
         }
         break;
     case KARATE_ATTACK:
@@ -447,7 +470,8 @@ static void fighter_step(struct karate_match *m, struct karate_fighter *f)
                 gap = -gap;
             }
             /* fn_71_EA20 */
-            p = HIT_BASE + HIT_RATIO * (f->accuracy / (f->accuracy + other->evasion));
+            p = HIT_BASE +
+                HIT_RATIO * (f->accuracy / (f->accuracy + other->evasion));
             if (p > 1.0F) {
                 p = 1.0F;
             }
@@ -486,7 +510,8 @@ static void fighter_step(struct karate_match *m, struct karate_fighter *f)
     case KARATE_STRUCK:
         pos->x += (f->home.x - pos->x) * 0.2F;
         f->charge += 0.5F * f->speed * (1.0F + 0.1F * unit() - 0.2F);
-        if (f->timer >= (f->struck_hard ? STAGGER_FRAMES * 2 : STAGGER_FRAMES)) {
+        if (f->timer >=
+            (f->struck_hard ? STAGGER_FRAMES * 2 : STAGGER_FRAMES)) {
             enter(f, f->zeal <= 0.0F ? KARATE_DISCOURAGED : KARATE_CHARGE);
         }
         break;
@@ -494,15 +519,21 @@ static void fighter_step(struct karate_match *m, struct karate_fighter *f)
         if (f->step == 0) {
             f->step = 1;
             f->charge = 0.0F;
-            play_move(f->chao, MOVE_DISCOURAGED, CHAO_ANIM_CRY_STAND_SHIKUSHIKU);
+            play_move(f->chao, MOVE_DISCOURAGED,
+                      CHAO_ANIM_CRY_STAND_SHIKUSHIKU);
         }
         /* fn_71_106F0: after a while, one of Battle's sulks */
         if (f->timer == 60) {
             Float roll = unit();
 
-            play_move(f->chao, roll < 0.2F ? 0x15 : roll < 0.4F ? 0x1c
-                               : roll < 0.5F ? 0x18 : roll < 0.6F ? 0x1a
-                               : roll < 0.7F ? 0x17 : roll < 0.8F ? 0x1b : 0x1c,
+            play_move(f->chao,
+                      roll < 0.2F   ? 0x15
+                      : roll < 0.4F ? 0x1c
+                      : roll < 0.5F ? 0x18
+                      : roll < 0.6F ? 0x1a
+                      : roll < 0.7F ? 0x17
+                      : roll < 0.8F ? 0x1b
+                                    : 0x1c,
                       CHAO_ANIM_CRY_STAND_SHIKUSHIKU);
         }
         /* the player cheers with A; Battle's rivals recover in time */

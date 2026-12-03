@@ -1,6 +1,7 @@
 #include <sg_xpt.h>
 
 #ifdef NONMATCHING
+/* Battle's Chao motions, on this side alone */
 #include "engine/dc/ultimate/chao_motions.h"
 #endif
 #include "chao/motion.h"

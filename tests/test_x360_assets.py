@@ -332,11 +332,17 @@ class AssetsRunTest(unittest.TestCase):
             (count,) = struct.unpack_from('<H', table)
             self.assertEqual(count, 57)
             self.assertEqual(len(table), 2 + 57 * 10)
-            # texture sizes: UI 0 panel, 1 parts 512x128, 2 font; TEXT 0
-            # 1024, 1 messages 512, 2 prompts 256x64
-            sizes = {(0, 1): (512, 128), (1, 0): (1024, 1024), (1, 1): (512, 512), (1, 2): (256, 64)}
+            # texture sizes: UI 0 panel, 1 parts 512x128, 2 font; TEXT the
+            # text's 512 pages, then messages 512, then prompts 256x64
             cells = [struct.unpack_from('<BBHHHH', table, 2 + 10 * i) for i in range(count)]
-            self.assertEqual([c[:2] for c in cells], [(0, 1)] * 4 + [(1, 0)] * 46 + [(1, 1)] * 5 + [(1, 2)] * 2)
+            self.assertEqual([c[0] for c in cells], [0] * 4 + [1] * 53)
+            text = [c[1] for c in cells[4:50]]
+            pages = max(text) + 1
+            self.assertEqual(set(text), set(range(pages)))
+            self.assertEqual([c[1] for c in cells[:4]], [1] * 4)
+            self.assertEqual([c[1] for c in cells[50:]], [pages] * 5 + [pages + 1] * 2)
+            sizes = {(0, 1): (512, 128), (1, pages + 1): (256, 64)}
+            sizes.update({(1, page): (512, 512) for page in range(pages + 1)})
             for pvm, texture, u0, v0, u1, v1 in cells:
                 w, h = sizes[pvm, texture]
                 self.assertTrue(0 <= u0 < u1 <= w and 0 <= v0 < v1 <= h, (pvm, texture, u0, v0, u1, v1))

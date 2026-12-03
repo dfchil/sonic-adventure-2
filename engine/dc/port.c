@@ -25,7 +25,8 @@ int port_chosen[TOGGLES];
 volatile struct port_inject port_inject;
 volatile struct port_inject port_inject_b;
 
-static void inject_pad(PDS_PERIPHERAL *pad, volatile struct port_inject *from, Uint32 *last)
+static void inject_pad(PDS_PERIPHERAL *pad, volatile struct port_inject *from,
+                       Uint32 *last)
 {
     Uint32 on = from->on;
 
@@ -63,7 +64,8 @@ void port_pad(void)
         inject_pad(pad, &port_inject, &last_a);
     }
     if (port_inject_b.active) {
-        inject_pad((PDS_PERIPHERAL *)pdGetPeripheral(PDD_PORT_B0), &port_inject_b, &last_b);
+        inject_pad((PDS_PERIPHERAL *)pdGetPeripheral(PDD_PORT_B0),
+                   &port_inject_b, &last_b);
     }
 #endif
     fresh = pad->on & ~chord_old;

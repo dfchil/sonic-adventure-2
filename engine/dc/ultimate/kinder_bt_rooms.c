@@ -38,15 +38,15 @@ enum fortune_line {
     FO_LUCKY_IS = 11,
     FO_SUMMONING = 12,
     FO_PRESTO = 13,
-    FO_HOW_ABOUT = 14,  /* How about the name "%s"? */
-    FO_PERFECT = 15,    /* Perfect! Your Chao's name is now "%s". */
+    FO_HOW_ABOUT = 14, /* How about the name "%s"? */
+    FO_PERFECT = 15, /* Perfect! Your Chao's name is now "%s". */
     FO_GOOD_NAME = 16,
     FO_DONT_LIKE = 17,
     FO_DIFFERENT = 18,
     FO_TRY_AGAIN = 19,
     FO_NAME_YOURSELF = 20,
-    FO_LIKE_IT = 21,    /* Do you like the name "%s"? */
-    FO_GOOD_OWN = 22,   /* It's a good name. */
+    FO_LIKE_IT = 21, /* Do you like the name "%s"? */
+    FO_GOOD_OWN = 22, /* It's a good name. */
     FO_WISH_FIRST = 23, /* three wishes for "%s" */
     FO_SEE_YOU = 26,
     FO_SEE_YOU_AGAIN = 28,
@@ -57,20 +57,20 @@ enum fortune_line {
 /* the room's steps, as fn_73_8D14's */
 enum fortune_step {
     FORTUNE_OPEN,
-    FORTUNE_TALK,   /* a page shows: A goes on to after */
-    FORTUNE_ASK,    /* a yes-or-no page shows: A says yes, B says no */
+    FORTUNE_TALK, /* a page shows: A goes on to after */
+    FORTUNE_ASK, /* a yes-or-no page shows: A says yes, B says no */
     FORTUNE_NAME,
     FORTUNE_LEAVE
 };
 
 struct fortune {
-    int step;                  /* an enum fortune_step */
-    int after;                 /* where FORTUNE_TALK goes on to: a step or a branch */
-    int yes, no;               /* where FORTUNE_ASK goes on each answer */
-    Sint32 *names;             /* MsgAlKinderFoName */
-    Bool entry_loaded;         /* the name entry's art and layout loaded */
-    struct task *task;         /* the room's task */
-    char name[8];              /* the lucky name, in the Chao names' code */
+    int step; /* an enum fortune_step */
+    int after; /* where FORTUNE_TALK goes on to: a step or a branch */
+    int yes, no; /* where FORTUNE_ASK goes on each answer */
+    Sint32 *names; /* MsgAlKinderFoName */
+    Bool entry_loaded; /* the name entry's art and layout loaded */
+    struct task *task; /* the room's task */
+    char name[8]; /* the lucky name, in the Chao names' code */
     struct kinder_message_entry script[FO_LINES];
 };
 
@@ -246,18 +246,18 @@ static void fortune_destroy(struct task *task)
  * A, to a branch, and each question's answer to one of two */
 enum fortune_branch {
     BRANCH_CHECK = 100, /* look at what the player carries */
-    BRANCH_LUCKY,       /* summon a lucky name */
+    BRANCH_LUCKY, /* summon a lucky name */
     BRANCH_PRESTO,
-    BRANCH_OFFER,       /* "How about the name "%s"?" */
+    BRANCH_OFFER, /* "How about the name "%s"?" */
     BRANCH_TAKE_LUCKY,
-    BRANCH_REFUSED,     /* "Really? You don't like this name?" */
-    BRANCH_DIFFERENT,   /* "Do you want a different name?" */
-    BRANCH_AGAIN,       /* "OK. I'll try again." */
-    BRANCH_OWN,         /* "How about naming your Chao yourself?" */
-    BRANCH_ENTRY,       /* the name entry is open */
+    BRANCH_REFUSED, /* "Really? You don't like this name?" */
+    BRANCH_DIFFERENT, /* "Do you want a different name?" */
+    BRANCH_AGAIN, /* "OK. I'll try again." */
+    BRANCH_OWN, /* "How about naming your Chao yourself?" */
+    BRANCH_ENTRY, /* the name entry is open */
     BRANCH_TAKE_OWN,
-    BRANCH_FAREWELL,    /* a wish for the named Chao, then goodbye */
-    BRANCH_BYE,         /* goodbye, unnamed */
+    BRANCH_FAREWELL, /* a wish for the named Chao, then goodbye */
+    BRANCH_BYE, /* goodbye, unnamed */
     BRANCH_LEAVE
 };
 
@@ -401,7 +401,8 @@ static void fortune_step(struct task *task)
         result = kinder_naming_step();
         if (result == KINDER_NAMING_OK) {
             memset(fortune->name, 0, sizeof(fortune->name));
-            strncpy(fortune->name, kinder_naming_name(), sizeof(fortune->name) - 1);
+            strncpy(fortune->name, kinder_naming_name(),
+                    sizeof(fortune->name) - 1);
             /* "Do you like the name "%s"?" */
             named(FO_LIKE_IT, 0);
             fortune->step = FORTUNE_ASK;

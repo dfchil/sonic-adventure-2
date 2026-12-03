@@ -17,6 +17,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* Battle's hats, on this side alone */
 #include "engine/dc/ultimate/hats.h"
 #endif
 

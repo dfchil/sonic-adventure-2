@@ -15,23 +15,23 @@
 
 struct variant {
     Sint8 battle, base;
-    const char *land;  /* BT_LANDnn.PRS: its land blob, on LANDTXnn.PRS */
+    const char *land; /* BT_LANDnn.PRS: its land blob, on LANDTXnn.PRS */
     const char *music; /* Battle's 2P track, or NULL for the base's */
-    Uint32 room;       /* the land's bytes below DEMO_AREA, or 0 for LAND_ROOM */
+    Uint32 room; /* the land's bytes below DEMO_AREA, or 0 for LAND_ROOM */
 };
 
 static const struct variant variants[] = {
-    {46, 18, "BT_LAND46.PRS", NULL},         /* Dry Lagoon 2P */
+    {46, 18, "BT_LAND46.PRS", NULL}, /* Dry Lagoon 2P */
     {47, 23, "BT_LAND47.PRS", "btl_hb.adx"}, /* Pyramid Race */
     {48, 23, "BT_LAND48.PRS", "btl_hb.adx"}, /* Hidden Base 2P */
-    {49, 7, "BT_LAND49.PRS", NULL},          /* Pool Quest */
-    {50, 44, "BT_LAND50.PRS", NULL},         /* Planet Quest */
+    {49, 7, "BT_LAND49.PRS", NULL}, /* Pool Quest */
+    {50, 44, "BT_LAND50.PRS", NULL}, /* Planet Quest */
     {51, 12, "BT_LAND51.PRS", "btl_wb.adx"}, /* Deck Race */
-    {55, 27, "BT_LAND55.PRS", NULL},         /* Lost Colony 2P */
-    {56, 29, "BT_LAND56.PRS", NULL},         /* Eternal Engine 2P */
+    {55, 27, "BT_LAND55.PRS", NULL}, /* Lost Colony 2P */
+    {56, 29, "BT_LAND56.PRS", NULL}, /* Eternal Engine 2P */
     {57, 10, "BT_LAND57.PRS", "btl_mh.adx"}, /* Metal Harbor 2P */
     {58, 11, "BT_LAND58.PRS", "btl_ig.adx"}, /* Iron Gate 2P */
-    {59, 25, "BT_LAND59.PRS", NULL},         /* Death Chamber 2P */
+    {59, 25, "BT_LAND59.PRS", NULL}, /* Death Chamber 2P */
     /* Grind Race's land takes 2.5 MB; Pyramid Cave's module ends 4.6 MB
      * below DEMO_AREA */
     {54, 28, "BT_LAND54.PRS", "btl_pc.adx", 0x290000},
@@ -151,8 +151,9 @@ const char *battle_stage_light(const char *name)
 static const struct {
     const char *own, *battle;
 } two_player_tracks[] = {
-    {"w_jungl.adx", "btl_wj.adx"}, {"r_hwy.adx", "btl_rh.adx"}, {"w_bed.adx", "btl_wb.adx"},
-    {"m_street.adx", "btl_rh.adx"}, {"s_ocean.adx", "btl_so.adx"},
+    {"w_jungl.adx", "btl_wj.adx"}, {"r_hwy.adx", "btl_rh.adx"},
+    {"w_bed.adx", "btl_wb.adx"},   {"m_street.adx", "btl_rh.adx"},
+    {"s_ocean.adx", "btl_so.adx"},
 };
 
 static Bool same_name(const char *a, const char *b)
@@ -190,7 +191,9 @@ const char *battle_stage_music(const char *name)
         return chosen->music;
     }
     if (game_state.two_players != 0 && name != NULL) {
-        for (i = 0; i < sizeof(two_player_tracks) / sizeof(two_player_tracks[0]); i++) {
+        for (i = 0;
+             i < sizeof(two_player_tracks) / sizeof(two_player_tracks[0]);
+             i++) {
             if (same_name(name, two_player_tracks[i].own)) {
                 return two_player_tracks[i].battle;
             }
@@ -220,9 +223,10 @@ static const struct battle_place *find_intro(int table, int stage)
     if (!intros_read) {
         intros_read = TRUE;
         intros = loader_read_alloc("BT_INTROS.BIN");
-        intro_records = intros != NULL ? (Sint32)(loader_file_size("BT_INTROS.BIN") /
-                                                  sizeof(struct battle_place))
-                                       : 0;
+        intro_records = intros != NULL
+                            ? (Sint32)(loader_file_size("BT_INTROS.BIN") /
+                                       sizeof(struct battle_place))
+                            : 0;
     }
     for (i = 0; i < intro_records && t <= table; i++) {
         if (intros[i].stage == INTRO_END) {
@@ -234,7 +238,8 @@ static const struct battle_place *find_intro(int table, int stage)
     return NULL;
 }
 
-Bool battle_stage_intro(int table, int player, Bool dc_has, Sint32 *ang_y, NJS_POINT3 *pos)
+Bool battle_stage_intro(int table, int player, Bool dc_has, Sint32 *ang_y,
+                        NJS_POINT3 *pos)
 {
     const struct battle_place *place;
     int stage = stage_current_id();
@@ -268,7 +273,8 @@ static struct battle_start *starts;
 static Sint32 start_records;
 static Bool starts_read;
 
-Bool battle_stage_start(int table, int place, Bool dc_has, Sint32 *ang_y, NJS_POINT3 *pos)
+Bool battle_stage_start(int table, int place, Bool dc_has, Sint32 *ang_y,
+                        NJS_POINT3 *pos)
 {
     int stage = stage_current_id();
     int want, t = 0;
@@ -287,9 +293,10 @@ Bool battle_stage_start(int table, int place, Bool dc_has, Sint32 *ang_y, NJS_PO
     if (!starts_read) {
         starts_read = TRUE;
         starts = loader_read_alloc("BT_STARTS.BIN");
-        start_records = starts != NULL ? (Sint32)(loader_file_size("BT_STARTS.BIN") /
-                                                  sizeof(struct battle_start))
-                                       : 0;
+        start_records = starts != NULL
+                            ? (Sint32)(loader_file_size("BT_STARTS.BIN") /
+                                       sizeof(struct battle_start))
+                            : 0;
     }
     for (i = 0; i < start_records && t <= table; i++) {
         if (starts[i].stage == INTRO_END) {

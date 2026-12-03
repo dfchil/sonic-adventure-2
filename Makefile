@@ -24,9 +24,9 @@ SH_ELF ?= tools/sh-elf
 ## PORT_DEV=1: build the port's test hooks into make dc's objects
 ## ONLINE_HOST=name: the game server make dc's online play connects to
 ## BATTLE=path: the SA2 Battle disc make dc-disc takes Battle's assets from
-## X360=path: the owner's SA2 Xbox 360 package (its .rar, its STFS file, or a
-##   directory holding gd/SOC's leaderboards.pak and menuButton0-4.pak), which
-##   make dc-disc takes the leaderboard's art from (tools/x360/assets.py)
+## X360=path: the Xbox 360 package make dc-disc takes leaderboard art from
+# X360 is a .rar, an STFS file, or a directory holding gd/SOC's
+# leaderboards.pak and menuButton0-4.pak (tools/x360/assets.py)
 # tools/link.py runs R32's asmsh, lnk and cnvs under wibo
 export WIBO R32
 # The releases the build runs: each route's, and the linker's

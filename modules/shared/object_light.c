@@ -6,8 +6,11 @@
 #include <string.h>
 
 #include "draw/light.h"
-#if defined(NONMATCHING) && defined(DREAMCAST)
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+/* Battle's 2P stages, on this side alone */
 #include "engine/dc/ultimate/battle_stage.h"
+#endif
 #endif
 #include "player/player.h"
 #include "shared/object_light.h"

@@ -1,5 +1,6 @@
 #include <ninja.h>
 #ifdef NONMATCHING
+/* Battle's Kindergarten, on this side alone */
 #include "engine/dc/ultimate/kinder_ultimate.h"
 #endif
 #include "chaostgkinder/door_art.h"

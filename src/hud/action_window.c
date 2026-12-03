@@ -7,6 +7,7 @@
 
 #include "camera/camera.h"
 #ifdef NONMATCHING
+/* online play, on this side alone */
 #include "engine/dc/online/online.h"
 #endif
 #include "draw/text_sprite.h"

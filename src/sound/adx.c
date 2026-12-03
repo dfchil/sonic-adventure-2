@@ -7,6 +7,7 @@
 #include <string.h>
 
 #ifdef NONMATCHING
+/* Battle's 2P stages, on this side alone */
 #include "engine/dc/ultimate/battle_stage.h"
 #endif
 #include "sound/adx.h"

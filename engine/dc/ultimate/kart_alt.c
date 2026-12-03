@@ -23,12 +23,18 @@
 #define RECORD_BYTE 9
 
 static const struct cart_tuning tunings[KART_ALT_KARTS] = {
-    {0.07F, -0.02F, -0.01F, 16.0F, 0.25F, 1.7F, 1.05F, 8.0F, 0.5F, 16.0F},  /* Sonic */
-    {0.15F, -0.03F, -0.02F, 13.0F, 0.25F, 1.2F, 1.05F, 7.0F, 1.5F, 16.0F},  /* Knuckles */
-    {0.07F, -0.03F, -0.02F, 14.0F, 0.15F, 1.2F, 1.05F, 7.0F, 1.5F, 16.0F},  /* Tails */
-    {0.055F, -0.08F, -0.05F, 15.5F, 0.7F, 1.0F, 1.05F, 7.0F, 1.8F, 16.0F},  /* Eggman */
-    {0.03F, -0.03F, -0.02F, 20.0F, 0.25F, 1.2F, 1.05F, 7.0F, 1.5F, 20.0F},  /* Shadow */
-    {0.085F, -0.08F, -0.05F, 15.5F, 0.3F, 3.0F, 1.05F, 7.0F, 1.8F, 16.0F},  /* Rouge */
+    {0.07F, -0.02F, -0.01F, 16.0F, 0.25F, 1.7F, 1.05F, 8.0F, 0.5F,
+     16.0F}, /* Sonic */
+    {0.15F, -0.03F, -0.02F, 13.0F, 0.25F, 1.2F, 1.05F, 7.0F, 1.5F,
+     16.0F}, /* Knuckles */
+    {0.07F, -0.03F, -0.02F, 14.0F, 0.15F, 1.2F, 1.05F, 7.0F, 1.5F,
+     16.0F}, /* Tails */
+    {0.055F, -0.08F, -0.05F, 15.5F, 0.7F, 1.0F, 1.05F, 7.0F, 1.8F,
+     16.0F}, /* Eggman */
+    {0.03F, -0.03F, -0.02F, 20.0F, 0.25F, 1.2F, 1.05F, 7.0F, 1.5F,
+     20.0F}, /* Shadow */
+    {0.085F, -0.08F, -0.05F, 15.5F, 0.3F, 3.0F, 1.05F, 7.0F, 1.8F,
+     16.0F}, /* Rouge */
 };
 /* launch and boost, -1 none */
 static const Sint8 sounds[KART_ALT_KARTS][2] = {
@@ -42,8 +48,8 @@ static const Sint16 voices[KART_ALT_KARTS][3] = {
 /* by menu driver: its kart, and the hidden kart's preview stats */
 static const Sint8 driver_karts[KART_ALT_DRIVERS] = {0, 2, 1, 4, 3, 5};
 static const Sint32 driver_stats[KART_ALT_DRIVERS][4] = {
-    {20, 11, 3, 7}, {18, 10, 4, 6}, {15, 18, 6, 9},
-    {22, 5, 4, 8}, {17, 8, 10, 20}, {17, 14, 10, 10},
+    {20, 11, 3, 7}, {18, 10, 4, 6},  {15, 18, 6, 9},
+    {22, 5, 4, 8},  {17, 8, 10, 20}, {17, 14, 10, 10},
 };
 /* the HIDE portraits: Sonic, Tails (a Chao), Shadow, Eggman, Knuckles,
  * Rouge (a robot), and the cell of each character code */
@@ -67,7 +73,8 @@ static Uint8 slots; /* kart_alt_set_slot's karts, a bit by kart */
 
 static Bool load_pvm(const char *name, NJS_TEXLIST *list)
 {
-    Sint32 size = loader_read_prs_buffer(name, WORK_AREA, WORK_AREA_END - WORK_AREA);
+    Sint32 size =
+        loader_read_prs_buffer(name, WORK_AREA, WORK_AREA_END - WORK_AREA);
 
     return size >= 0 && texture_load_pvm_memory(WORK_AREA, (Uint32)size, list);
 }
@@ -191,7 +198,8 @@ int kart_alt_sound(int kart, int which)
 
 static Uint16 record_bits(void)
 {
-    return (Uint16)(save_data.unk_2c[RECORD_BYTE] | save_data.unk_2c[RECORD_BYTE + 1] << 8);
+    return (Uint16)(save_data.unk_2c[RECORD_BYTE] |
+                    save_data.unk_2c[RECORD_BYTE + 1] << 8);
 }
 
 static void set_record_bits(Uint16 bits)
@@ -202,7 +210,8 @@ static void set_record_bits(Uint16 bits)
 
 Bool kart_alt_record_bit(int course, int place)
 {
-    if (course < 0 || course >= SAVE_KART_RECORDS || place < 0 || place >= SAVE_BEST) {
+    if (course < 0 || course >= SAVE_KART_RECORDS || place < 0 ||
+        place >= SAVE_BEST) {
         return FALSE;
     }
     return (record_bits() >> (course * SAVE_BEST + place) & 1) != 0;
@@ -219,7 +228,8 @@ void kart_alt_record(int course, const struct save_kart_record *before)
     }
     now = &save_data.kart_records[course];
     for (place = 0; place < SAVE_BEST; place++) {
-        if (memcmp(&now->best[place], &before->best[place], sizeof(now->best[place])) != 0) {
+        if (memcmp(&now->best[place], &before->best[place],
+                   sizeof(now->best[place])) != 0) {
             break;
         }
     }
@@ -249,21 +259,23 @@ void kart_alt_record(int course, const struct save_kart_record *before)
 #define VOICE_HOLD 15
 #define LAST_PLACE 6
 
-int kart_alt_voice_step(struct kart_alt_voices *v, int old, int new_place, Bool player,
-                        Uint32 steps)
+int kart_alt_voice_step(struct kart_alt_voices *v, int old, int new_place,
+                        Bool player, Uint32 steps)
 {
     int voice = -1;
 
     if (player) {
         if (old == 1 || new_place != 1) {
             if (old == 1 && new_place == 1) {
-                if (++v->first == VOICE_HOLD && steps > VOICE_STEPS && v->since > VOICE_SINCE) {
+                if (++v->first == VOICE_HOLD && steps > VOICE_STEPS &&
+                    v->since > VOICE_SINCE) {
                     voice = 1;
                     v->since = 0;
                 }
             } else if (old == LAST_PLACE || new_place != LAST_PLACE) {
-                if (old == LAST_PLACE && new_place == LAST_PLACE && ++v->last == VOICE_HOLD &&
-                    steps > VOICE_STEPS && v->since > VOICE_SINCE) {
+                if (old == LAST_PLACE && new_place == LAST_PLACE &&
+                    ++v->last == VOICE_HOLD && steps > VOICE_STEPS &&
+                    v->since > VOICE_SINCE) {
                     voice = 2;
                     v->since = 0;
                 }

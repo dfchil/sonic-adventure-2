@@ -42,12 +42,18 @@ static const Sint8 *type_list(int owner)
 static int alt_award(int base)
 {
     switch (base) {
-    case PLAYER_SONIC: return SAVE_AWARD_SONIC_TOP;
-    case PLAYER_SHADOW: return SAVE_AWARD_SHADOW_TOP;
-    case PLAYER_KNUCKLES: return SAVE_AWARD_KNUCKLES_TOP;
-    case PLAYER_ROUGE: return SAVE_AWARD_ROUGE_TOP;
-    case PLAYER_TAILS_MECH: return SAVE_AWARD_TAILS_TOP;
-    default: return SAVE_AWARD_EGGMAN_TOP;
+    case PLAYER_SONIC:
+        return SAVE_AWARD_SONIC_TOP;
+    case PLAYER_SHADOW:
+        return SAVE_AWARD_SHADOW_TOP;
+    case PLAYER_KNUCKLES:
+        return SAVE_AWARD_KNUCKLES_TOP;
+    case PLAYER_ROUGE:
+        return SAVE_AWARD_ROUGE_TOP;
+    case PLAYER_TAILS_MECH:
+        return SAVE_AWARD_TAILS_TOP;
+    default:
+        return SAVE_AWARD_EGGMAN_TOP;
     }
 }
 
@@ -88,7 +94,9 @@ Bool ultimate_play_as_open(int owner, int index)
         game_state.theme == THEME_COSTUME_H) {
         return FALSE;
     }
-    return save_data.awards[alt_award(ultimate_play_as_character(owner, index))] != 0;
+    return save_data
+               .awards[alt_award(ultimate_play_as_character(owner, index))] !=
+           0;
 }
 
 int ultimate_play_as_next(int owner, int index)

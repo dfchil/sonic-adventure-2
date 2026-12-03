@@ -17,8 +17,8 @@ struct land_table *ultimate_blob_load(const char *name, Uint32 root_bytes);
 /* read the blob into buffer (capacity bytes) and fix its pointers there, for
  * a blob too big for the heap; NULL where it doesn't fit or isn't a blob.
  * the caller owns the buffer: nothing to free */
-struct land_table *ultimate_blob_place(const char *name, Uint8 *buffer, Uint32 capacity,
-                                       Uint32 root_bytes);
+struct land_table *ultimate_blob_place(const char *name, Uint8 *buffer,
+                                       Uint32 capacity, Uint32 root_bytes);
 void ultimate_land_free(struct land_table *land);
 
 #endif

@@ -5,6 +5,7 @@
 #include <sg_xpt.h>
 
 #ifdef NONMATCHING
+/* Battle's emblems, on this side alone */
 #include "engine/dc/ultimate/emblems.h"
 #endif
 #include "advertise/emblem_results.h"

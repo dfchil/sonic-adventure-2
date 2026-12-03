@@ -510,6 +510,7 @@ static void apply_step(const struct sequence_step *step)
         break;
     case STEP_TABLE_END:
 #ifdef NONMATCHING
+        /* Full Story runs on into the next story (player_toggles.h) */
         if (full_story_chain()) {
             break;
         }

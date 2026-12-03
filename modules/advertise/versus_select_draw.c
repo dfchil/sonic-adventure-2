@@ -6,9 +6,13 @@
 #include "advertise/menu_draw.h"
 #include "advertise/menu_util.h"
 #include "advertise/menus.h"
+#ifdef NONMATCHING
+/* the versus select's Battle stage list */
 #include "advertise/versus_select.h"
+#endif
 #include "advertise/versus_select_draw.h"
 #ifdef NONMATCHING
+/* Battle's 2P stage select, on this side alone */
 #include "engine/dc/ultimate/battle_versus.h"
 #endif
 #include "draw/screen.h"
@@ -779,6 +783,7 @@ static void versus_select_draw(struct task *task)
     NJS_POINT3 pos;
     Float scale;
 #ifdef NONMATCHING
+    /* a row of Battle's stage list */
     Int row;
 #endif
 
@@ -878,9 +883,11 @@ static void versus_select_draw(struct task *task)
             pos.y = PICKER_ICON_Y;
             pos.z = FRONT_PRIORITY;
             versus_select_sprite_draw(
-                versus_select_icon(row, TRUE,
-                                   battle_type_pairs[battle_versus_type()]
-                                                    [versus_select_work.swapped ? 1 - row : row]),
+                versus_select_icon(
+                    row, TRUE,
+                    battle_type_pairs[battle_versus_type()]
+                                     [versus_select_work.swapped ? 1 - row
+                                                                 : row]),
                 1.0F, &pos, MENU_SPRITE_ATTR);
         }
         menu_tint_end();
@@ -892,6 +899,7 @@ static void versus_select_draw_destroy(struct task *task)
 {
     versus_select_release();
 #ifdef NONMATCHING
+    /* Battle's stage list's textures go with the panel's */
     battle_versus_release();
 #endif
 }

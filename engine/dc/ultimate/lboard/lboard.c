@@ -54,5 +54,7 @@ Bool lboard_frame(void)
 
 const char *lboard_pause_label(int language)
 {
-    return pause_labels[language >= 0 && language < TEXT_LANGUAGES ? language : TEXT_ENGLISH];
+    return pause_labels[language >= 0 && language < TEXT_LANGUAGES
+                            ? language
+                            : TEXT_ENGLISH];
 }

@@ -18,9 +18,9 @@
 /* per Battle kind 3 to 15: its loose object's index, its first worn
  * object's and how many it has */
 static const Uint8 layout[BATTLE_KINDS][3] = {
-    {0, 1, 1}, {2, 3, 1}, {4, 5, 1}, {6, 7, 1}, {8, 9, 1}, {10, 11, 1},
-    {12, 13, 3}, {16, 17, 1}, {18, 19, 1}, {20, 21, 1}, {22, 23, 1},
-    {24, 25, 1}, {26, 27, 1}};
+    {0, 1, 1},   {2, 3, 1},   {4, 5, 1},   {6, 7, 1},   {8, 9, 1},
+    {10, 11, 1}, {12, 13, 3}, {16, 17, 1}, {18, 19, 1}, {20, 21, 1},
+    {22, 23, 1}, {24, 25, 1}, {26, 27, 1}};
 
 static NJS_TEXNAME names[HAT_TEXTURES];
 static NJS_TEXLIST textures = {names, HAT_TEXTURES};
@@ -45,8 +45,10 @@ void hats_load(void)
         return;
     }
     hats_status = 3;
-    size = loader_read_prs_buffer("AL_BT_HAT_TEX.PRS", WORK_AREA, WORK_AREA_END - WORK_AREA);
-    if (size < 0 || !texture_load_pvm_memory(WORK_AREA, (Uint32)size, &textures)) {
+    size = loader_read_prs_buffer("AL_BT_HAT_TEX.PRS", WORK_AREA,
+                                  WORK_AREA_END - WORK_AREA);
+    if (size < 0 ||
+        !texture_load_pvm_memory(WORK_AREA, (Uint32)size, &textures)) {
         hats_release();
         return;
     }

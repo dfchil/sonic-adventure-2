@@ -6,8 +6,16 @@
 #define ENGINE_DC_ULTIMATE_BATTLE_VERSUS_H
 #include <sg_xpt.h>
 
-enum battle_versus_type { BATTLE_VERSUS_RACE, BATTLE_VERSUS_HUNT, BATTLE_VERSUS_SHOOT };
-enum battle_versus_result { BATTLE_VERSUS_OPEN, BATTLE_VERSUS_BACK, BATTLE_VERSUS_CHOSEN };
+enum battle_versus_type {
+    BATTLE_VERSUS_RACE,
+    BATTLE_VERSUS_HUNT,
+    BATTLE_VERSUS_SHOOT
+};
+enum battle_versus_result {
+    BATTLE_VERSUS_OPEN,
+    BATTLE_VERSUS_BACK,
+    BATTLE_VERSUS_CHOSEN
+};
 
 /* read its art, cells and table: FALSE where the disc lacks them, and the
  * Dreamcast's list of stages stands */

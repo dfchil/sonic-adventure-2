@@ -1,4 +1,6 @@
 #ifdef NONMATCHING
+/* the toggles, the simple toggles and the player toggles, on this side
+ * alone */
 #include "engine/dc/ultimate/toggles.h"
 #include "engine/dc/ultimate/toggles_simple.h"
 #include "engine/dc/ultimate/player_toggles.h"
@@ -14,6 +16,7 @@
 #include <stdlib.h>
 
 #ifdef NONMATCHING
+/* Battle's 2P stages and the leaderboards, on this side alone */
 #include "engine/dc/ultimate/battle_stage.h"
 #include "engine/dc/ultimate/lboard.h"
 #endif
@@ -575,10 +578,12 @@ Bool stage_start(void)
     pause_restart_text = create(TEXT(TEXT_RESTART), game_state.text_language);
     pause_quit_text = create(TEXT(TEXT_QUIT), game_state.text_language);
 #ifdef NONMATCHING
-    pause_board_text = lboard_available()
-                           ? create(lboard_pause_label(game_state.text_language),
-                                    game_state.text_language)
-                           : NULL;
+    /* the pause menu's leaderboard row, where the stage has a board */
+    pause_board_text =
+        lboard_available()
+            ? create(lboard_pause_label(game_state.text_language),
+                     game_state.text_language)
+            : NULL;
     pause_board_open = FALSE;
 #endif
     texture_load_pvm("PRESSSTART", &press_start_texlist);
@@ -655,6 +660,7 @@ Bool stage_stop(void)
         pause_quit_text = NULL;
     }
 #ifdef NONMATCHING
+    /* the leaderboard row's text goes with the menu's */
     if (pause_board_text) {
         text_sprite_destroy(pause_board_text);
         pause_board_text = NULL;
@@ -1153,6 +1159,7 @@ int stage_step(void)
                     game_state.two_players)) {
             sound_play(SOUND_PAUSE_ID, NULL, 0, 0);
 #ifdef NONMATCHING
+            /* the leaderboard runs over the pause menu */
             if (pause_choice == PAUSE_LEADERBOARD) {
                 lboard_enter(TRUE);
                 pause_board_open = TRUE;
@@ -2358,14 +2365,17 @@ static Sint16 stage_run_paused(void)
                 at = i;
             }
         }
-        if ((game_state.paused == PAUSED_BY_PLAYER_0 && (pad_press_repeat[0] & PDD_DGT_KU)) ||
-            (game_state.paused == PAUSED_BY_PLAYER_1 && (pad_press_repeat[1] & PDD_DGT_KU) &&
+        if ((game_state.paused == PAUSED_BY_PLAYER_0 &&
+             (pad_press_repeat[0] & PDD_DGT_KU)) ||
+            (game_state.paused == PAUSED_BY_PLAYER_1 &&
+             (pad_press_repeat[1] & PDD_DGT_KU) &&
              game_state.two_players != 0)) {
             step = count - 1;
         } else if ((game_state.paused == PAUSED_BY_PLAYER_0 &&
                     (pad_press_repeat[0] & PDD_DGT_KD)) ||
                    (game_state.paused == PAUSED_BY_PLAYER_1 &&
-                    (pad_press_repeat[1] & PDD_DGT_KD) && game_state.two_players != 0)) {
+                    (pad_press_repeat[1] & PDD_DGT_KD) &&
+                    game_state.two_players != 0)) {
             step = 1;
         }
         if (step != 0) {
@@ -2876,13 +2886,13 @@ void stage_place_player_intro(int player)
             }
             own++;
         }
-        table = place == sonic_intros           ? 0
-                : place == shadow_intros        ? 1
-                : place == knuckles_intros      ? 2
-                : place == rouge_intros         ? 3
-                : place == eggman_mech_intros   ? 4
-                : place == tails_mech_intros    ? 5
-                                                : -1;
+        table = place == sonic_intros         ? 0
+                : place == shadow_intros      ? 1
+                : place == knuckles_intros    ? 2
+                : place == rouge_intros       ? 3
+                : place == eggman_mech_intros ? 4
+                : place == tails_mech_intros  ? 5
+                                              : -1;
         if (battle_stage_intro(table, i, dc_has, &turn, &work->pos)) {
             work->ang.y = turn;
             player_motion[player]->aim_y = work->ang.y;
@@ -2907,6 +2917,7 @@ void stage_place_player_intro(int player)
         place++;
     }
 #ifdef NONMATCHING
+/* past the search, where Battle's place was found */
 placed:
 #endif
     player_set_past(player, 0, &work->pos, NULL);
@@ -3670,9 +3681,10 @@ static void pause_draw_frame(int rows)
     /* the LEADERBOARDS row's fourth: the frame a row taller, and wide
      * enough for the longest word */
     if (rows >= PAUSE_MOST_ROWS) {
-        static NJS_POINT3 four[4] = {
-            {204.0F, 160.0F, 1.00001F}, {204.0F, 312.0F, 1.00001F},
-            {436.0F, 160.0F, 1.00001F}, {436.0F, 312.0F, 1.00001F}};
+        static NJS_POINT3 four[4] = {{204.0F, 160.0F, 1.00001F},
+                                     {204.0F, 312.0F, 1.00001F},
+                                     {436.0F, 160.0F, 1.00001F},
+                                     {436.0F, 312.0F, 1.00001F}};
 
         corners = four;
     }
@@ -3832,16 +3844,19 @@ static void pause_draw_row(int choice, int row, struct text_sprite *sprite)
 #endif
     x = -(sprite->width * 0.5F) + SCREEN_CENTER_X;
 #ifdef NONMATCHING
+    /* the leaderboard row makes the menu taller */
     {
         Sint8 order[PAUSE_MOST_ROWS];
 
-        y = (row * ROW_HEIGHT) - (pause_order(order) * (ROW_HEIGHT / 2)) + SCREEN_CENTER_Y;
+        y = (row * ROW_HEIGHT) - (pause_order(order) * (ROW_HEIGHT / 2)) +
+            SCREEN_CENTER_Y;
     }
 #else
     y = (row * ROW_HEIGHT) - (pause_rows * (ROW_HEIGHT / 2)) + SCREEN_CENTER_Y;
 #endif
     switch (choice) {
 #ifdef NONMATCHING
+    /* the leaderboard's row */
     case TEXT_LEADERBOARD:
         choice = PAUSE_LEADERBOARD;
         break;
@@ -3896,6 +3911,7 @@ static void pause_draw(void)
         row++;
     }
 #ifdef NONMATCHING
+    /* the leaderboard's row comes before the last */
     if (pause_board_text != NULL) {
         pause_draw_row(TEXT_LEADERBOARD, row, pause_board_text);
         row++;

@@ -14,12 +14,12 @@ sector written keeps its raw header and gets fresh EDC and ECC. The tracks
 are written to new files and renamed over the old only once all is done;
 gdi then extracts every added file and compares it.
 """
+import argparse
 import os
 import re
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -203,14 +203,22 @@ def take(runs, count, track=None):
     raise ValueError(f'no free run of {count} sectors')
 
 
-def main(argv):
-    disc_dir = Path(argv[1])
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='disc_add', description=__doc__.split('\n\n', maxsplit=1)[0])
+    parser.add_argument('disc', type=Path, metavar='DISC_DIR')
+    parser.add_argument('added', nargs='+', metavar='DIR/NAME=FILE')
+    args = parser.parse_args(argv)
+    disc_dir = args.disc
     adds = []
-    for arg in argv[2:]:
-        target, source = arg.split('=', 1)
+    for arg in args.added:
+        target, equals, source = arg.partition('=')
+        if not equals:
+            parser.error(f'{arg}: give DIR/NAME=FILE')
         folder, _, name = target.rpartition('/')
         adds.append((folder.upper(), name.upper(), Path(source)))
-    gdi_path = next(disc_dir.glob('*.gdi'))
+    gdi_path = next(disc_dir.glob('*.gdi'), None)
+    if gdi_path is None:
+        raise SystemExit(f'disc_add: {disc_dir}: no .gdi')
     lines = gdi_path.read_text().splitlines()
     data_track = None
     for line in lines[1:]:
@@ -311,4 +319,4 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv)
+    main()

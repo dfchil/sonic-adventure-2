@@ -147,6 +147,7 @@ void garden_pack_chao(struct task *chao, struct chao_save *save)
         *profile = work->profile;
         *gene = work->gene;
 #ifdef NONMATCHING
+        /* put the tail kept above back */
         memcpy(save->record.saved.karate, tail, sizeof(tail));
 #endif
     }

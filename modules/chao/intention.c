@@ -33,6 +33,7 @@
 #include "system/task.h"
 #include "system/util.h"
 #ifdef NONMATCHING
+/* the toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #endif
 

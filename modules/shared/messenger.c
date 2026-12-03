@@ -5,6 +5,7 @@
  * it, and it then flies home. messenger_create summons one that shows a
  * message and then flies off for good */
 #ifdef NONMATCHING
+/* the toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #endif
 #include <mathf.h>
@@ -2006,7 +2007,8 @@ struct task *messenger_create(NJS_POINT3 *pos, Angle ang_y, int player,
 #ifdef NONMATCHING
     /* TOGGLE_OMOCHAO off: no summoned hint; every SUMMON caller ignores the
      * result. the talk and say windows are story and stay */
-    if (mode == MESSENGER_SUMMON && ultimate_toggle_value(TOGGLE_OMOCHAO) == 1) {
+    if (mode == MESSENGER_SUMMON &&
+        ultimate_toggle_value(TOGGLE_OMOCHAO) == 1) {
         return NULL;
     }
 #endif

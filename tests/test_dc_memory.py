@@ -102,13 +102,13 @@ class Contract(Sources):
     def test_a_camera_area_in_the_heap_fails(self):
         self.plant(*CAMERAS_IN_THE_HEAP)
         self.assertEqual(problems('stg13', LINKED, contract()),
-                         ['CAMLIN_AREA_1, 0x0cbfc000 to 0x0cc08000, overlaps online_net, 0x0cc00000 to 0x0cc50000'])
+                         ['CAMLIN_AREA_1, 0x0cbfc000 to 0x0cc08000, overlaps online_net, 0x0cc00000 to 0x0cc80000'])
 
     def test_player_1s_camera_area_takes_player_0s_size(self):
         self.plant('src/system/areas.h', '#define CAMLIN_AREA_1 ((Uint8 *)0x8cbfc000)',
                    '#define CAMLIN_AREA_1 ((Uint8 *)0x8cbfe000)')
         self.assertEqual(problems('stg13', LINKED, contract()),
-                         ['CAMLIN_AREA_1, 0x0cbfe000 to 0x0cc04000, overlaps online_net, 0x0cc00000 to 0x0cc50000'])
+                         ['CAMLIN_AREA_1, 0x0cbfe000 to 0x0cc04000, overlaps online_net, 0x0cc00000 to 0x0cc80000'])
 
     def test_the_land_build_area_in_the_race_fails(self):
         self.plant(*LAND_IN_THE_RACE)
@@ -237,7 +237,7 @@ class Build(Sources):
         self.assertIn('  0x0cb00000  0x0cbe0000  demo file\n  0x0cbe0000  0x0cbf0000  CAMSET_AREA\n', demo)
         self.plant(*CAMERAS_IN_THE_HEAP)
         self.assertEqual(self.run_tool('stg13'), (1, 'dc_memory: CAMLIN_AREA_1, 0x0cbfc000 to 0x0cc08000, overlaps '
-                                                     'online_net, 0x0cc00000 to 0x0cc50000\n'))
+                                                     'online_net, 0x0cc00000 to 0x0cc80000\n'))
 
     def test_the_land_build_area_in_the_race_fails_the_build(self):
         self.garden(0x70000)

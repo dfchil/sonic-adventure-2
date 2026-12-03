@@ -4,6 +4,7 @@
 #include <sg_xpt.h>
 
 #ifdef NONMATCHING
+/* Battle's menu themes, on this side alone */
 #include "engine/dc/ultimate/theme_bg.h"
 #endif
 #include "advertise/menu_draw.h"
@@ -249,6 +250,7 @@ static void menu_backdrop_textures_draw(Int first, NJS_TEXLIST *texlist,
     Int j;
 
 #ifdef NONMATCHING
+    /* a Battle menu theme's picture takes the tinted backdrop's place */
     if ((flags & MENU_BACKDROP_TINT) && theme_bg_texlist() != NULL) {
         texlist = theme_bg_texlist();
         first = 0;

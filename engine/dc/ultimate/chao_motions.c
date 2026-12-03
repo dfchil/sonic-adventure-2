@@ -6,13 +6,12 @@
 #include <sg_xpt.h>
 #include <string.h>
 
+#include "chao/motion.h"
 #include "chao/motion_ids.h"
 #include "draw/motion.h"
 #include "engine/dc/ultimate/chao_motions.h"
 #include "engine/dc/ultimate/land_blob.h"
 #include "system/loader.h"
-
-extern struct motion_table_entry chao_motion_table[CHAO_ANIM_COUNT];
 
 #define BATTLE_ONLY (BATTLE_CHAO_MOTIONS - CHAO_ANIM_COUNT)
 #define ENTRY_BYTES 28
@@ -23,7 +22,8 @@ static Bool ready;
 
 static Uint32 be32(const Uint8 *at)
 {
-    return ((Uint32)at[0] << 24) | ((Uint32)at[1] << 16) | ((Uint32)at[2] << 8) | at[3];
+    return ((Uint32)at[0] << 24) | ((Uint32)at[1] << 16) |
+           ((Uint32)at[2] << 8) | at[3];
 }
 
 void chao_motions_load(void)

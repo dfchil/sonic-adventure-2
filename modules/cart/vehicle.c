@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 #ifdef NONMATCHING
+/* the hidden karts, on this side alone */
 #include "engine/dc/ultimate/kart_alt.h"
 #endif
 #include "camera/camera.h"
@@ -1849,9 +1850,11 @@ Bool cart_driver_sound(struct task *task, int sound)
         /* a hidden kart's own pair, -1 playing nothing (Battle's
          * fn_80_5B90) */
         if (kart_alt_slot(kart->start.model)) {
-            if (kart_alt_sound(kart->start.model - CART_MODEL_SONIC, sound) >= 0) {
-                sound_play(kart_alt_sound(kart->start.model - CART_MODEL_SONIC, sound), NULL,
-                           0, 0);
+            if (kart_alt_sound(kart->start.model - CART_MODEL_SONIC, sound) >=
+                0) {
+                sound_play(
+                    kart_alt_sound(kart->start.model - CART_MODEL_SONIC, sound),
+                    NULL, 0, 0);
             }
             return TRUE;
         }

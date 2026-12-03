@@ -29,18 +29,18 @@
 #define SPRITE_BOTTOM 21
 #define ART_TEXTURES 7
 
-#define ROWS 5        /* the skills it shows */
+#define ROWS 5 /* the skills it shows */
 #define ROW_PITCH 40
-#define CENTER_Y 216.0F   /* 6800 */
+#define CENTER_Y 216.0F /* 6800 */
 /* the garden areas' level, which an area change empties */
 #define BALLOON_TASK_LEVEL 3
-#define LEFT_X 120.0F     /* 67DC: the balloon left of a Chao on the right */
-#define RIGHT_X 520.0F    /* 67FC */
-#define SPLIT_X 320.0F    /* 67F8 */
-#define FRAME_ALPHA 0.4F  /* 6808 */
-#define FADE_STEP 0.1F    /* 6868 */
-#define FOLLOW 0.04F      /* 6878 */
-#define SHOW_FRAMES 180   /* once put down */
+#define LEFT_X 120.0F /* 67DC: the balloon left of a Chao on the right */
+#define RIGHT_X 520.0F /* 67FC */
+#define SPLIT_X 320.0F /* 67F8 */
+#define FRAME_ALPHA 0.4F /* 6808 */
+#define FADE_STEP 0.1F /* 6868 */
+#define FOLLOW 0.04F /* 6878 */
+#define SHOW_FRAMES 180 /* once put down */
 /* Battle ticks the gauge with its 0x4006; the Dreamcast's cursor sound */
 #define LEVEL_UP_SOUND SOUND_CURSOR_ID
 
@@ -58,10 +58,10 @@ struct sprite {
 
 enum {
     BALLOON_OFF,
-    BALLOON_GROW,  /* 1: its rows grow, one a frame */
+    BALLOON_GROW, /* 1: its rows grow, one a frame */
     BALLOON_FADE_IN = 3,
-    BALLOON_HELD,  /* 4: while the player holds the Chao */
-    BALLOON_SHOW,  /* 5: SHOW_FRAMES once put down */
+    BALLOON_HELD, /* 4: while the player holds the Chao */
+    BALLOON_SHOW, /* 5: SHOW_FRAMES once put down */
     BALLOON_FADE_OUT = 7,
     BALLOON_SHRINK = 9,
     BALLOON_DONE
@@ -88,15 +88,15 @@ struct row {
 static struct balloon {
     int state;
     int timer;
-    int rows;     /* +0x0c: drawn body rows, 0 to 5 */
+    int rows; /* +0x0c: drawn body rows, 0 to 5 */
     Float x, target;
-    Float alpha;  /* +0x20 */
-    int side;     /* +0x30: 1 where the balloon is on the right */
-    int watch;    /* +0x34 */
-    int pending;  /* +0x40, +0x44: a change waits, and its delay */
+    Float alpha; /* +0x20 */
+    int side; /* +0x30: 1 where the balloon is on the right */
+    int watch; /* +0x34 */
+    int pending; /* +0x40, +0x44: a change waits, and its delay */
     int delay;
     int sound_wait; /* +0x48 */
-    Bool released;  /* put down before it finished opening */
+    Bool released; /* put down before it finished opening */
     struct task *chao;
     struct row row[ROWS];
 } balloon;
@@ -230,8 +230,8 @@ static void exp_gauge(Float x, Float y, Float alpha, int shown, int now)
 /* the points gauge, Battle's fn_59_44FD8: each thousand its own colors */
 static void points_gauge(Float x, Float y, Float alpha, int points)
 {
-    static const Uint32 shades[] = {0x7f7f7f, 0xffff00, 0xff7f00, 0xff0000,
-                                    0xff7fc4, 0xff7fc4};
+    static const Uint32 shades[] = {0x7f7f7f, 0xffff00, 0xff7f00,
+                                    0xff0000, 0xff7fc4, 0xff7fc4};
     int band = points / 1000;
     Float inner = 92.0F - 4.0F;
 
@@ -294,7 +294,8 @@ static void open(struct task *chao)
 static void step_rows(void)
 {
     struct chao_growth *g = chao_growth_of(balloon.chao);
-    const struct chao_parameters *p = &CHAO_WORK(balloon.chao)->profile.parameters;
+    const struct chao_parameters *p =
+        &CHAO_WORK(balloon.chao)->profile.parameters;
     Bool moved = FALSE;
     int i, points;
 
@@ -342,7 +343,8 @@ static void step_rows(void)
                 r->level++;
                 r->flash = 1;
                 r->right = balloon.side;
-                r->gain = (Uint16)(p->stats[chao_growth_dc_skill(i)] - r->points);
+                r->gain =
+                    (Uint16)(p->stats[chao_growth_dc_skill(i)] - r->points);
             }
             moved = TRUE;
         } else if (cells_of(g, i) < r->cells) {
@@ -439,7 +441,8 @@ static void draw(void)
         return;
     }
     njSetTexture(&art);
-    half = (balloon.rows / 2) * ROW_PITCH + (balloon.rows % 2) * (ROW_PITCH / 2);
+    half =
+        (balloon.rows / 2) * ROW_PITCH + (balloon.rows % 2) * (ROW_PITCH / 2);
     top = y - (Float)half;
     sprite(SPRITE_TOP, x, top - 8.0F, 0, 1, FRAME_ALPHA, 0xffffff, DEPTH);
     sprite(SPRITE_NECK, x, top, 0, 1, FRAME_ALPHA, 0xffffff, DEPTH);
@@ -540,7 +543,8 @@ void chao_balloon_watch(struct task *chao)
     }
     /* one task steps and draws the balloon, made with the first Chao */
     if (drawer == NULL) {
-        drawer = task_create(0, BALLOON_TASK_LEVEL, balloon_step, "ParamFukidasi");
+        drawer =
+            task_create(0, BALLOON_TASK_LEVEL, balloon_step, "ParamFukidasi");
         if (drawer == NULL) {
             return;
         }

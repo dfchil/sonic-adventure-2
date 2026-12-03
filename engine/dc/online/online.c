@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the toggles and super form, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #include "engine/dc/ultimate/super_form.h"
 #endif
@@ -129,8 +130,8 @@ static void on_event(void *context, int slot, int event, const uint8_t *bytes,
 static void on_peer(void *context, int slot, int present);
 static void on_frame(void *context, int kind, const uint8_t *bytes, int size);
 
-static const struct netcore_events events = {on_event, NULL, on_peer, NULL,
-                                             NULL, on_frame};
+static const struct netcore_events events = {on_event, NULL, on_peer,
+                                             NULL,     NULL, on_frame};
 
 /* the leaderboard's (engine/dc/ultimate/lboard): its frames, and a step
  * each frame the session is in the lobby or a room */
@@ -212,7 +213,7 @@ static Uint16 place(void)
     Sint32 stage = stage_current_id();
 
     if (stage == STAGE_CHAO && online_garden_area >= 0) {
-        return (Uint16)(stage | (((online_garden_area + 1) & 0xFF) << 8));
+        return (Uint16)(stage | (((online_garden_area + 1) & 0xff) << 8));
     }
     return (Uint16)stage;
 }
@@ -260,14 +261,12 @@ static void apply_pad(const struct online_state *state, Bool fresh)
     pad_jump_off[REMOTE_SLOT] = 1;
     pad_action_held[REMOTE_SLOT] = (pad->on & pad_action_buttons) != 0;
     pad_action_pressed[REMOTE_SLOT] = (press & pad_action_buttons) != 0;
-    pad_action_released[REMOTE_SLOT] =
-        (pad->release & pad_action_buttons) != 0;
+    pad_action_released[REMOTE_SLOT] = (pad->release & pad_action_buttons) != 0;
     pad_action_off[REMOTE_SLOT] = 1;
 }
 
 /* where the remote is now by its state, carried on its motion */
-static void predicted(const struct online_state *state, int age,
-                      NJS_POINT3 *at)
+static void predicted(const struct online_state *state, int age, NJS_POINT3 *at)
 {
     Float ahead = (Float)(age < AHEAD_FRAMES ? age : AHEAD_FRAMES);
 
@@ -353,7 +352,7 @@ static void control_step(struct task *task)
     online_debug.steps++;
     if (ONLINE_REMOTE(REMOTE_SLOT) && player_tasks[REMOTE_SLOT] == NULL) {
         /* the remote's player task is gone: the slot is free again */
-        online_remote_slots &= ~(1u << REMOTE_SLOT);
+        online_remote_slots &= ~(1U << REMOTE_SLOT);
         remote_wire = 0;
         ultimate_super_remote = 0;
     }
@@ -392,7 +391,7 @@ static void control_step(struct task *task)
         }
         correction.x = correction.y = correction.z = 0.0F;
         pad_disable_player(REMOTE_SLOT);
-        online_remote_slots |= 1u << REMOTE_SLOT;
+        online_remote_slots |= 1U << REMOTE_SLOT;
         player_work[REMOTE_SLOT]->pos.x = state->pos[0];
         player_work[REMOTE_SLOT]->pos.y = state->pos[1];
         player_work[REMOTE_SLOT]->pos.z = state->pos[2];
@@ -510,13 +509,13 @@ static void send_unlocks(void)
     memset(bytes, 0, sizeof(bytes));
     for (stage = 0; stage < STAGE_CHAO && stage < SAVE_STAGES; stage++) {
         if (save_data.stages[stage].ranks[MISSION_FIRST]) {
-            bytes[stage >> 3] |= (Uint8)(1u << (stage & 7));
+            bytes[stage >> 3] |= (Uint8)(1U << (stage & 7));
         }
     }
     /* Chao World's bit: open once this save has been there, as the stage
      * select's Chao World cell is */
     if (SAVE_CHAO_ENTERED) {
-        bytes[STAGE_CHAO >> 3] |= (Uint8)(1u << (STAGE_CHAO & 7));
+        bytes[STAGE_CHAO >> 3] |= (Uint8)(1U << (STAGE_CHAO & 7));
     }
     netcore_event(&net, ONLINE_EVENT_UNLOCKS, bytes, sizeof(bytes));
 }
@@ -689,7 +688,8 @@ static void send_start(Sint32 stage_id, int character)
     announced = stage_id;
     memcpy(bytes, &stage, sizeof(stage));
     bytes[2] = (Uint8)character;
-    ultimate_toggles_poll(); /* rules precede the start on the reliable stream */
+    ultimate_toggles_poll(); /* rules precede the start on the reliable stream
+                              */
     netcore_event(&net, ONLINE_EVENT_START, bytes, sizeof(bytes));
 }
 
@@ -764,7 +764,8 @@ const char *online_status(void)
         return "ONLINE";
     }
     if (net.phase != NETCORE_ROOM) {
-        return net.phase == NETCORE_FAILED ? "SERVER REFUSED" : "ONLINE JOINING";
+        return net.phase == NETCORE_FAILED ? "SERVER REFUSED"
+                                           : "ONLINE JOINING";
     }
     for (i = 1; i < NETCORE_SLOTS; i++) {
         players += net.peers[i].present;

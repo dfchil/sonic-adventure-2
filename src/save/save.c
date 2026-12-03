@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #endif
 /* the save and the download files. the save keeps the game's progress,
@@ -16,6 +17,7 @@
 #include <string.h>
 
 #ifdef NONMATCHING
+/* Battle's emblems and the ring bank, on this side alone */
 #include "engine/dc/ultimate/emblems.h"
 #include "engine/dc/ultimate/ring_bank.h"
 #endif
@@ -412,6 +414,7 @@ int save_read(int keep)
         game_state.emblems = save_data.emblems;
     }
 #ifdef NONMATCHING
+    /* the toggles live in the save's spare bytes */
     ultimate_toggles_save_loaded();
 #endif
     return SAVE_READ_OK;
@@ -1450,6 +1453,7 @@ void save_restore(void)
 {
     save_data = kept_save;
 #ifdef NONMATCHING
+    /* the toggles live in the save's spare bytes */
     ultimate_toggles_save_loaded();
 #endif
 }
@@ -1601,6 +1605,7 @@ void save_clear(void)
     }
     game_state.emblems = save_data.emblems;
 #ifdef NONMATCHING
+    /* the toggles live in the save's spare bytes */
     ultimate_toggles_save_loaded();
 #endif
 }

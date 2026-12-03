@@ -8,21 +8,26 @@
 /* SUPER_TUNING (HANDOFF_super_form.md 3.5): a first guess, to tune in
  * Flycast. speed_limit and fall_limit stay */
 static const Float super_tuning[SUPER_FORM_TUNED] = {
-    1.5F,  /* top_speed */
-    1.4F,  /* full_speed */
-    1.5F,  /* ground_accel */
-    1.5F,  /* air_accel */
+    1.5F, /* top_speed */
+    1.4F, /* full_speed */
+    1.5F, /* ground_accel */
+    1.5F, /* air_accel */
     1.15F, /* jump_speed */
 };
 
 static Float *tuned(struct character_constants *consts, int i)
 {
     switch (i) {
-    case 0: return &consts->top_speed;
-    case 1: return &consts->full_speed;
-    case 2: return &consts->ground_accel;
-    case 3: return &consts->air_accel;
-    default: return &consts->jump_speed;
+    case 0:
+        return &consts->top_speed;
+    case 1:
+        return &consts->full_speed;
+    case 2:
+        return &consts->ground_accel;
+    case 3:
+        return &consts->air_accel;
+    default:
+        return &consts->jump_speed;
     }
 }
 

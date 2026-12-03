@@ -186,8 +186,9 @@ def cached_sources():
     except (OSError, ValueError):
         pass
     found = [str(path) for path in sources()]
-    CACHE.parent.mkdir(parents=True, exist_ok=True)
-    CACHE.write_text(key + '\n=\n' + ' '.join(found))
+    # make reads the sources even for goals it refuses, which write nothing: only a tree already built in keeps them
+    if CACHE.parent.is_dir():
+        CACHE.write_text(key + '\n=\n' + ' '.join(found))
     return found
 
 

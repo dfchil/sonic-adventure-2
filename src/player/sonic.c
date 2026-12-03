@@ -1,4 +1,5 @@
 #ifdef NONMATCHING
+/* the toggles and the player toggles, on this side alone */
 #include "engine/dc/ultimate/toggles.h"
 #include "engine/dc/ultimate/player_toggles.h"
 #endif
@@ -512,9 +513,12 @@ void sonic_create(int slot)
             model_file_read("PSOSONICMDL.PRS");
         record->costume = COSTUME_PSO;
 #ifdef NONMATCHING
+        /* Battle's costume for Sonic */
     } else if (game_state.costume[slot] == COSTUME_BATTLE) {
-        sonic->by_character.sonic.texlist = texture_load_pvm_alloc("BT_SONIC1TEX");
-        sonic->by_character.sonic.model_file = model_file_read("BT_SONIC1MDL.PRS");
+        sonic->by_character.sonic.texlist =
+            texture_load_pvm_alloc("BT_SONIC1TEX");
+        sonic->by_character.sonic.model_file =
+            model_file_read("BT_SONIC1MDL.PRS");
         record->costume = COSTUME_BATTLE;
 #endif
     } else if (game_state.costume[slot] == COSTUME_H) {
@@ -700,9 +704,12 @@ void shadow_create(int slot)
             model_file_read("PSOSHADOWMDL.PRS");
         record->costume = COSTUME_PSO;
 #ifdef NONMATCHING
+        /* Battle's costume for Shadow */
     } else if (game_state.costume[slot] == COSTUME_BATTLE) {
-        sonic->by_character.sonic.texlist = texture_load_pvm_alloc("BT_SHADOW1TEX");
-        sonic->by_character.sonic.model_file = model_file_read("BT_SHADOW1MDL.PRS");
+        sonic->by_character.sonic.texlist =
+            texture_load_pvm_alloc("BT_SHADOW1TEX");
+        sonic->by_character.sonic.model_file =
+            model_file_read("BT_SHADOW1MDL.PRS");
         record->costume = COSTUME_BATTLE;
 #endif
     } else if (game_state.costume[slot] == COSTUME_H) {
@@ -5210,6 +5217,7 @@ static void shadow_shadows(struct task_work *work, struct player *record,
         njTranslateEx(&record->unk_218);
         njRotateY(NULL, HALF_TURN - work->ang.y);
 #ifdef NONMATCHING
+        /* Battle's SHADOW1 may lack the head's shadow */
         if (model_table[SHADOW_HEAD_SHADOW].object != NULL) {
             njCnkModDrawObject(model_table[SHADOW_HEAD_SHADOW].object);
         }
