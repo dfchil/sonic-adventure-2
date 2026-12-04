@@ -31,6 +31,12 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a beetle's modes, in its work's mode. nothing sets MODE_VANISH, so a warp
  * beetle that has appeared never vanishes */
@@ -655,11 +661,24 @@ static void beetle_move(struct task_work *work, struct enemy_work *enemy)
     steps = game_state.steps;
     rise = njSin(steps * work->ang.z) - njSin((steps - 1) * work->ang.z);
     work->pos.y += rise * work->scl.y;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        work->pos.x +=
+            (enemy->spd.x * sincos.cos) + (enemy->spd.z * sincos.sin);
+        work->pos.y += enemy->spd.y;
+        work->pos.z +=
+            (-enemy->spd.x * sincos.sin) + (enemy->spd.z * sincos.cos);
+    }
+#else
     work->pos.x += (enemy->spd.x * njCos(work->ang.y)) +
                    (enemy->spd.z * njSin(work->ang.y));
     work->pos.y += enemy->spd.y;
     work->pos.z += (-enemy->spd.x * njSin(work->ang.y)) +
                    (enemy->spd.z * njCos(work->ang.y));
+#endif
     enemy_meet_stage(work, enemy);
     if (enemy->probe.pos.y + enemy->bottom - (work->scl.y * 2.0F) >
         enemy->probe.sides[SURFACE_NEG_Y].pos) {
@@ -789,11 +808,17 @@ static void beetle_hover(struct task *task, struct task_work *work,
                     pos.x = MUZZLE_X;
                     pos.y = MUZZLE_Y;
                     pos.z = 0.0F;
+#ifdef NONMATCHING
+                    /* the kernel turns by SH4ZAM in place of the matrix calls
+                     * below */
+                    zam_vec3_place_y(&work->pos.x, work->ang.y, &pos.x, &pos.x);
+#else
                     njPushMatrix(&_nj_unit_matrix_);
                     njTranslateEx(&work->pos);
                     njRotateY(NULL, work->ang.y);
                     njCalcPoint(NULL, &pos, &pos);
                     njPopMatrixEx();
+#endif
                     spd.x = BULLET_SPEED(enemy);
                     spd.y = 0.0F;
                     spd.z = 0.0F;
@@ -867,11 +892,16 @@ static void bomber_circle(struct task *task, struct task_work *work,
         pos.x = 0.0F;
         pos.y = BOMB_DROP_Y;
         pos.z = 0.0F;
+#ifdef NONMATCHING
+        /* the kernel turns by SH4ZAM in place of the matrix calls below */
+        zam_vec3_place_y(&work->pos.x, work->ang.y, &pos.x, &pos.x);
+#else
         njPushMatrix(&_nj_unit_matrix_);
         njTranslateEx(&work->pos);
         njRotateY(NULL, work->ang.y);
         njCalcPoint(NULL, &pos, &pos);
         njPopMatrixEx();
+#endif
         enemy_bomb_create(NULL, BOMB_KIND(enemy), BOMB_DROPPED, &pos);
         work->timer = 0;
     }

@@ -4,6 +4,38 @@
 
 #include "system/matrix.h"
 
+#ifdef NONMATCHING
+/* clang-format on */
+void matrix_multiply_before(const NJS_MATRIX *matrix)
+{
+    shz_xmtrx_apply_4x4((const shz_mat4x4_t *)matrix);
+}
+
+void matrix_set(const NJS_MATRIX *matrix)
+{
+    shz_xmtrx_load_4x4((const shz_mat4x4_t *)matrix);
+}
+
+/* SH4ZAM's store of XMTRX: the 16 floats the shipped pairs store. its pair
+ * stores, like the shipped ones, take an address error where matrix lies off
+ * 8, which the assertion catches first in a build without NDEBUG */
+void matrix_get(NJS_MATRIX *matrix)
+{
+    assert((uintptr_t)matrix % 8 == 0);
+    shz_xmtrx_store_4x4((shz_mat4x4_t *)matrix);
+}
+
+void matrix_multiply_after(const NJS_MATRIX *matrix)
+{
+    shz_xmtrx_apply_reverse_4x4((const shz_mat4x4_t *)matrix);
+}
+
+void matrix_multiply_after_pairs(const NJS_MATRIX *matrix)
+{
+    shz_xmtrx_apply_reverse_4x4((const shz_mat4x4_t *)matrix);
+}
+/* clang-format off */
+#else
 /* Ninja's current matrix lives in XMTRX, the FPU's back bank of sixteen
  * floats, a row to each four. FTRV XMTRX,FVn turns the row vector FVn into
  * FVn times that matrix. FRCHG swaps the back bank with the front. between
@@ -61,13 +93,6 @@ void matrix_set(const NJS_MATRIX *matrix)
         FSCHG
 }
 
-#ifdef NONMATCHING
-/* SH4ZAM's store of XMTRX: the 16 floats the pairs below store */
-void matrix_get(NJS_MATRIX *matrix)
-{
-    shz_xmtrx_store_4x4((shz_mat4x4_t *)matrix);
-}
-#else
 /* an FMOV store has no @Rn+ form, so the pairs go down from matrix's end */
 /* @asm epilogue: dead-return, SHC's RTS at 0x8c02d2a8 follows the body's own
  * return at 0x8c02d2a4 */
@@ -93,7 +118,6 @@ void matrix_get(NJS_MATRIX *matrix)
 
     store_matrix_pairs(end);
 }
-#endif
 
 /* matrix loads a float at a time into the front bank. the first FRCHG swaps
  * it into XMTRX, and the current matrix's rows into FV0, FV4, FV8 and FV12.
@@ -169,5 +193,6 @@ void matrix_multiply_after_pairs(const NJS_MATRIX *matrix)
         RTS
         FMOV.S      @R15+,FR15
 }
+#endif
 #endif
 /* clang-format on */

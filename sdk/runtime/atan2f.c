@@ -2,6 +2,13 @@
 #include <float_bits.h>
 #include <mathf.h>
 
+#ifdef DREAMCAST
+#ifdef NONMATCHING
+/* mathf.h runs a C call of atan2f by SH4ZAM's. this side defines the
+ * runtime's own */
+#undef atan2f
+#endif
+#endif
 float atan2f(float y, float x)
 {
     float result;

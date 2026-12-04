@@ -279,11 +279,6 @@ CONTRACTS += sdk/runtime/__q_scpy.src:quick_strcpy1:abi
 # which the processor enters
 CONTRACTS += sdk/shinobi/syIntChkIsr.src:syIntBrkRteRte:abi sdk/shinobi/syIntIsr.src:syIntMasterISR:abi \
 	sdk/shinobi/syIntIsr.src:syIntMasterISR_2:abi
-# matrix_multiply_before returns with FPSCR.FR flipped, as SHC's expansion
-# does: its FRCHG makes the four products XMTRX. It pops FR12 to FR15 into
-# the bank FR then names, so a GCC caller finds what it kept there. GCC's
-# code names its registers by FR's bank, and keeps FR as it finds it
-CONTRACTS += $(foreach k,FR FR12 FR13 FR14 FR15,src/system/matrix.c:matrix_multiply_before:$k)
 # Each multi-light vertex body's FIPR of a directional light's direction
 # and the normal takes FR7 times the 0 FLDI0 has put in FR11. No caller
 # passes an argument there, under SHC's convention or GCC's. Where a

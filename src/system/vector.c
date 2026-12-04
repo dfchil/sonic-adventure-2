@@ -22,14 +22,10 @@ void vector_sum(const NJS_VECTOR *first, const NJS_VECTOR *second,
                 NJS_VECTOR *out)
 {
 #ifdef NONMATCHING
-    /* the hack's plain form: the same sum without the volatile read and the
-     * dead comparisons that steer SHC */
-    NJS_VECTOR result;
-
-    result.x = first->x + second->x;
-    result.y = first->y + second->y;
-    result.z = first->z + second->z;
-    *out = result;
+    /* SH4ZAM's sum, without the volatile read and the dead comparisons that
+     * steer SHC. it reads both vectors before it writes out */
+    zam_store_vec3(out,
+                   shz_vec3_add(zam_load_vec3(first), zam_load_vec3(second)));
 #else
     /* @hack spelling: the components walked by pointers, and stored from z
      * back to x, where named components would do */
@@ -66,14 +62,10 @@ void vector_diff(const NJS_VECTOR *first, const NJS_VECTOR *second,
                  NJS_VECTOR *out)
 {
 #ifdef NONMATCHING
-    /* the hack's plain form: the same difference without the volatile read and
-     * the dead comparisons that steer SHC */
-    NJS_VECTOR result;
-
-    result.x = first->x - second->x;
-    result.y = first->y - second->y;
-    result.z = first->z - second->z;
-    *out = result;
+    /* SH4ZAM's difference, without the volatile read and the dead comparisons
+     * that steer SHC. it reads both vectors before it writes out */
+    zam_store_vec3(out,
+                   shz_vec3_sub(zam_load_vec3(first), zam_load_vec3(second)));
 #else
     /* @hack spelling: the components walked by pointers, and stored from z
      * back to x, where named components would do */
@@ -150,7 +142,7 @@ Bool matrix_push_unit(void)
         return FALSE;
     }
     shz_xmtrx_init_identity();
-    zam_store_slot(*_nj_current_matrix_ptr_);
+    shz_xmtrx_store_aligned32_4x4((shz_mat4x4_t *)_nj_current_matrix_ptr_);
 #else
     /* where Ninja's matrix stack is full, the RTS in the assembly below
      * returns FALSE from matrix_push_unit itself. otherwise the assembly runs

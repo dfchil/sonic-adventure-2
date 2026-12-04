@@ -243,11 +243,49 @@ static void set_take_file(struct set_head *head)
 }
 
 /* TRUE where point lies within range of (x, y, z), or of other where other
- * isn't null. FALSE otherwise. range is squared. a NaN passes each test, as
- * point_near says */
+ * isn't null. FALSE otherwise. range is squared. it tests each as point_near
+ * does, a NaN's case among them */
 static Bool point_near_either(const Float *point, Float x, Float y, Float z,
                               Float range, const Float *other)
 {
+#ifdef NONMATCHING
+    /* the port's side reads each of point's floats only past the test
+     * before it: most calls end at the first test, and the test of other
+     * reads point again, so GCC needn't load all three first, and the last
+     * test makes the return */
+    Float d;
+    Float sum;
+
+    d = x - point[0];
+    sum = d * d;
+    if (!(sum > range)) {
+        d = y - point[1];
+        sum += d * d;
+        if (!(sum > range)) {
+            d = z - point[2];
+            sum += d * d;
+            if (!(sum > range)) {
+                return TRUE;
+            }
+        }
+    }
+    if (other == NULL) {
+        return FALSE;
+    }
+    d = point[0] - other[0];
+    sum = d * d;
+    if (sum > range) {
+        return FALSE;
+    }
+    d = point[1] - other[1];
+    sum += d * d;
+    if (sum > range) {
+        return FALSE;
+    }
+    d = point[2] - other[2];
+    sum += d * d;
+    return !(sum > range);
+#else
     Float px;
     Float py;
     Float pz;
@@ -264,20 +302,10 @@ static Bool point_near_either(const Float *point, Float x, Float y, Float z,
     x = x * x;
     if (!(x > range)) {
         y -= py;
-#ifdef NONMATCHING
-        /* SHC adds each square below by FMAC, which rounds the sum once */
-        x = __builtin_fmaf(y, y, x);
-#else
         x += y * y;
-#endif
         if (!(x > range)) {
             z -= pz;
-#ifdef NONMATCHING
-            /* SHC adds this square by FMAC too */
-            x = __builtin_fmaf(z, z, x);
-#else
             x += z * z;
-#endif
             if (!(x > range)) {
                 return TRUE;
             }
@@ -290,26 +318,14 @@ static Bool point_near_either(const Float *point, Float x, Float y, Float z,
             return FALSE;
         }
         py -= *other++;
-#ifdef NONMATCHING
-        /* SHC adds each square below by FMAC, which rounds the sum once */
-        sum = __builtin_fmaf(py, py, sum);
-#else
         sum += py * py;
-#endif
         if (sum > range) {
             return FALSE;
         }
         /* @hack implicit: pz's read and its -= unsequenced, which SHC orders
          * with the -= first, where pz -= *other; sum += pz * pz would say
          * so */
-#ifdef NONMATCHING
-        /* the -= first, as SHC orders it, then the square added by FMAC, as SHC
-         * adds it */
-        pz -= *other;
-        sum = __builtin_fmaf(pz, pz, sum);
-#else
         sum += (pz -= *other) * pz; /* NOLINT(clang-diagnostic-unsequenced) */
-#endif
         /* @hack spelling: the last test as an if that returns FALSE, before
          * a return of TRUE that the test of (x, y, z) shares, where return
          * !(sum > range) would do */
@@ -319,13 +335,15 @@ static Bool point_near_either(const Float *point, Float x, Float y, Float z,
         return TRUE;
     }
     return FALSE;
+#endif
 }
 
 /* TRUE where point lies within range of (x, y, z), and FALSE otherwise.
- * range is squared. each test is that a sum isn't above range, which a NaN
- * passes: the image tests by FCMP/GT and a branch, where a <= would fail a
- * NaN under GCC. so a task whose place holds a NaN counts as near, and
- * placement_try_leave keeps it */
+ * range is squared. the sums of x's square, then y's, then z's are tested in
+ * turn, and the first above range ends the tests with FALSE. the image tests
+ * each by FCMP/GT and a branch, so a sum that is a NaN passes. a NaN in point
+ * or (x, y, z) thus counts as near where the sums before it pass, and
+ * placement_try_leave keeps the task. C's !(sum > range) passes a NaN too */
 static Bool point_near(const Float *point, Float x, Float y, Float z,
                        Float range)
 {
@@ -343,20 +361,10 @@ static Bool point_near(const Float *point, Float x, Float y, Float z,
     sum = x * x;
     if (!(sum > range)) {
         y -= py;
-#ifdef NONMATCHING
-        /* SHC adds each square below by FMAC, which rounds the sum once */
-        sum = __builtin_fmaf(y, y, sum);
-#else
         sum += y * y;
-#endif
         if (!(sum > range)) {
             z -= pz;
-#ifdef NONMATCHING
-            /* SHC adds this square by FMAC too */
-            sum = __builtin_fmaf(z, z, sum);
-#else
             sum += z * z;
-#endif
             /* @hack spelling: the last test as an if that returns TRUE,
              * where return !(sum > range) would do */
             if (!(sum > range)) {
@@ -948,8 +956,8 @@ static Bool placement_far_from_camera_by(struct task *task, Float range)
     dy = work->pos.y - camera_task_work->pos.y;
     dz = work->pos.z - camera_task_work->pos.z;
 #ifdef NONMATCHING
-    /* SHC's sum: dy's square by FMUL, then dx's and dz's added by FMAC */
-    distance = __builtin_fmaf(dz, dz, __builtin_fmaf(dx, dx, dy * dy));
+    /* faster: SH4ZAM's squared length in place of the shipped sum */
+    distance = shz_vec3_magnitude_sqr(shz_vec3_init(dx, dy, dz));
 #else
     distance = (dx * dx) + (dy * dy) + (dz * dz);
 #endif

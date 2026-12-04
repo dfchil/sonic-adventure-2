@@ -166,9 +166,20 @@ Bool chao_start_dance(struct task *chao)
     if (count > 0) {
         lesson = lessons[(int)(rand() * (count - 0.00001F) * RAND_SCALE)];
         yaw = work->ang.y;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+            center.x = work->pos.x + (sincos.sin * FIELD_AHEAD);
+            center.y = work->pos.y;
+            center.z = work->pos.z + (sincos.cos * FIELD_AHEAD);
+        }
+#else
         center.x = work->pos.x + (njSin(yaw) * FIELD_AHEAD);
         center.y = work->pos.y;
         center.z = work->pos.z + (njCos(yaw) * FIELD_AHEAD);
+#endif
         chao_set_behavior(chao, dances[lesson]);
         garden_create_timed_field(chao, DANCE_FIELD, &center, FIELD_RADIUS,
                                   RANDOM_COUNT(1800, 2401));

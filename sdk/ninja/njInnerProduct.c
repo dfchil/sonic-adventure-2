@@ -2,8 +2,7 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the shipped
- * body's FIPR */
+/* faster: ninja_zam.h's helper runs SH4ZAM's dot product inline */
 #undef njInnerProduct
 Float njInnerProduct(NJS_VECTOR *v1, NJS_VECTOR *v2)
 {

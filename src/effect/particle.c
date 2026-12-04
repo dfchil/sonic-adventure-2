@@ -135,6 +135,12 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
     /* @hack spelling: sy declared after the register locals, where beside z
      * would do */
     Float sy;
+#ifdef NONMATCHING
+    /* the sine and cosine of a turn, by one FSCA, and whether depth or
+     * PARTICLE_FRONT moved point.z from z */
+    shz_sincos_t turn;
+    Int moved;
+#endif
 
 #ifdef NONMATCHING
     /* this side draws nothing with a texid the current list hasn't loaded */
@@ -177,28 +183,58 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
         quad.vv1 = 0.0F;
         quad.vv2 = -1.0F;
     }
+    /* @bug logic: a quad that a size test below refuses leaves Ninja's
+     * texture cache naming texid's texture, whose words the context doesn't
+     * hold. where that texture isn't current, njSetQuadTexture's JSR at
+     * 0x8c036704 sets _nj_current_texture and the run's copy of the words.
+     * the refusals, BRA at 0x8c0367a4 and BT at 0x8c036a22, pass over the
+     * JSR at 0x8c036a86 of njQuadTextureEnd, which alone writes the copy
+     * back. the next selection of that texture then changes nothing, and
+     * draws with the old words */
+#ifdef NONMATCHING
+    /* this side repairs the tag above: it starts the run and selects the
+     * texture below, once the quad has passed the size tests */
+#else
     njQuadTextureStart((flags & PARTICLE_OPAQUE) == 0);
     njSetQuadTexture(texid, color);
+#endif
     if (depth != 0.0F) {
         if (flags & PARTICLE_DEPTH_Z) {
             point.z = depth;
         } else {
             njCalcVector(NULL, &particle_quad_z, &dir);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA of the squared length in place of a root
+             * and a divide */
+            point.z -=
+                depth * shz_vec3_magnitude_inv_fsrra(shz_vec3_deref(&dir));
+#else
             point.z -= depth / njScalor(&dir);
+#endif
         }
     }
     if (flags & PARTICLE_FRONT) {
         point.z = FRONT_Z;
     }
+#ifdef NONMATCHING
+    /* for quad.z below. a depth of NaN counts as a move */
+    moved = depth != 0.0F || (flags & PARTICLE_FRONT) != 0;
+#endif
     /* @hack spelling: inv_z computed in each arm, where once before the if
      * would do */
     if (ang != 0 || edge_angle != QUARTER_TURN) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSRRA of the square, which takes the magnitude, in
+         * place of a divide */
+        inv_z = shz_invf_fsrra(z);
+#else
         inv_z = 1.0F / z;
+#endif
         rx = half_width * scale_x * inv_z;
         ry = -(half_height * scale_y * inv_z);
         if (size_limit > 0.0F && _builtin_fabsf(rx * ry) > size_limit) {
-            /* the return skips njQuadTextureEnd, so the run started above
-             * draws nothing */
+            /* the matching side's return skips njQuadTextureEnd, as the
+             * tag above says */
             return;
         }
         rx *= 2.0F;
@@ -208,51 +244,115 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
          * PARTICLE_BASE would do */
         if (flags & PARTICLE_BASE) {
             if (edge_angle == QUARTER_TURN) {
+#ifdef NONMATCHING
+                /* faster: one FSCA for the sine and the cosine */
+                turn = shz_sincosu16((Uint16)ang);
+                cos_ang = turn.cos;
+                sin_ang = turn.sin;
+#else
                 cos_ang = njCos(ang);
                 sin_ang = njSin(ang);
+#endif
                 dx = quad.vx1 = rx * cos_ang;
                 quad.vx2 = -(rx * sin_ang);
                 dy = quad.vy1 = ry * sin_ang;
                 quad.vy2 = ry * cos_ang;
             } else {
                 if (ang != 0) {
+#ifdef NONMATCHING
+                    /* faster: one FSCA for the sine and the cosine */
+                    turn = shz_sincosu16((Uint16)ang);
+                    dx = quad.vx1 = rx * turn.cos;
+                    dy = quad.vy1 = ry * turn.sin;
+#else
                     dx = quad.vx1 = rx * njCos(ang);
                     dy = quad.vy1 = ry * njSin(ang);
+#endif
                 } else {
                     dx = quad.vx1 = rx;
                     dy = quad.vy1 = 0.0F;
                 }
+#ifdef NONMATCHING
+                /* faster: one FSCA for the sine and the cosine */
+                turn = shz_sincosu16((Uint16)(edge_angle + ang));
+                quad.vx2 = rx * turn.cos;
+                quad.vy2 = ry * turn.sin;
+#else
                 quad.vx2 = rx * njCos(edge_angle + ang);
                 quad.vy2 = ry * njSin(edge_angle + ang);
+#endif
             }
+#ifdef NONMATCHING
+            /* faster: inv_z, FSRRA's reciprocal of z, stands for 1 / point.z
+             * where nothing moved point.z from z, which the test of z holds at
+             * 0 or more. a moved point.z may be 0 or less, whose sign FSRRA
+             * would drop, so it keeps the divide */
+            quad.z = moved ? 1.0F / point.z : inv_z;
+#else
             quad.z = 1.0F / point.z;
+#endif
             quad.x = cx + (point.x * inv_z * scale_x) - (dx * 0.5F);
             quad.y = cy + (point.y * inv_z * scale_y) - (dy * 0.5F);
         } else {
             if (edge_angle == QUARTER_TURN) {
+#ifdef NONMATCHING
+                /* faster: one FSCA for the sine and the cosine */
+                turn = shz_sincosu16((Uint16)ang);
+                cos_ang = turn.cos;
+                sin_ang = turn.sin;
+#else
                 cos_ang = njCos(ang);
                 sin_ang = njSin(ang);
+#endif
                 dx = quad.vx1 = rx * cos_ang;
                 dx += quad.vx2 = -(rx * sin_ang);
                 dy = quad.vy1 = ry * sin_ang;
                 dy += quad.vy2 = ry * cos_ang;
             } else {
                 if (ang != 0) {
+#ifdef NONMATCHING
+                    /* faster: one FSCA for the sine and the cosine */
+                    turn = shz_sincosu16((Uint16)ang);
+                    dx = quad.vx1 = rx * turn.cos;
+                    dy = quad.vy1 = ry * turn.sin;
+#else
                     dx = quad.vx1 = rx * njCos(ang);
                     dy = quad.vy1 = ry * njSin(ang);
+#endif
                 } else {
                     dx = quad.vx1 = rx;
                     dy = quad.vy1 = 0.0F;
                 }
+#ifdef NONMATCHING
+                /* faster: one FSCA for the sine and the cosine */
+                turn = shz_sincosu16((Uint16)(edge_angle + ang));
+                dx += quad.vx2 = rx * turn.cos;
+                dy += quad.vy2 = ry * turn.sin;
+#else
                 dx += quad.vx2 = rx * njCos(edge_angle + ang);
                 dy += quad.vy2 = ry * njSin(edge_angle + ang);
+#endif
             }
+#ifdef NONMATCHING
+            /* faster: inv_z, FSRRA's reciprocal of z, stands for 1 / point.z
+             * where nothing moved point.z from z, which the test of z holds at
+             * 0 or more. a moved point.z may be 0 or less, whose sign FSRRA
+             * would drop, so it keeps the divide */
+            quad.z = moved ? 1.0F / point.z : inv_z;
+#else
             quad.z = 1.0F / point.z;
+#endif
             quad.x = cx + (point.x * inv_z * scale_x) - (dx * 0.5F);
             quad.y = cy + (point.y * inv_z * scale_y) - (dy * 0.5F);
         }
     } else {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSRRA of the square, which takes the magnitude, in
+         * place of a divide */
+        inv_z = shz_invf_fsrra(z);
+#else
         inv_z = 1.0F / z;
+#endif
         /* @hack spelling: sx and sy scaled in steps, half_height first, where
          * sx = half_width * scale_x * inv_z and sy = -(half_height * scale_y *
          * inv_z) would do */
@@ -262,8 +362,8 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
         sy *= inv_z;
         sy = -sy;
         if (size_limit > 0.0F && _builtin_fabsf(sx * sy) > size_limit) {
-            /* the return skips njQuadTextureEnd, so the run started above
-             * draws nothing */
+            /* the matching side's return skips njQuadTextureEnd, as the
+             * tag above says */
             return;
         }
         quad.x = cx + (point.x * inv_z * scale_x) - sx;
@@ -271,12 +371,25 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
                  ((flags & PARTICLE_BASE) ? 0.0F : sy);
         sx *= 2.0F;
         sy *= 2.0F;
+#ifdef NONMATCHING
+        /* faster: inv_z, FSRRA's reciprocal of z, stands for 1 / point.z
+         * where nothing moved point.z from z, which the test of z holds at
+         * 0 or more. a moved point.z may be 0 or less, whose sign FSRRA
+         * would drop, so it keeps the divide */
+        quad.z = moved ? 1.0F / point.z : inv_z;
+#else
         quad.z = 1.0F / point.z;
+#endif
         quad.vx1 = sx;
         quad.vy1 = 0.0F;
         quad.vx2 = 0.0F;
         quad.vy2 = sy;
     }
+#ifdef NONMATCHING
+    /* the run this side starts past the size tests, for the tag above */
+    njQuadTextureStart((flags & PARTICLE_OPAQUE) == 0);
+    njSetQuadTexture(texid, color);
+#endif
     njDrawQuadTextureEx(&quad);
     njQuadTextureEnd();
 }
@@ -490,6 +603,13 @@ static void particle_draw_all(void)
     Float depth_scale;
     Float z;
     Float inv_z;
+#ifdef NONMATCHING
+    /* TRUE where the bias or PARTICLE_FRONT moves z off point.z, so that
+     * inv_z needs a division of its own */
+    Int moved;
+    /* the sine and cosine of a turn, by one FSCA */
+    shz_sincos_t turn;
+#endif
     Float sx;
     Float sy;
     Float cos_ang;
@@ -515,7 +635,13 @@ static void particle_draw_all(void)
     /* @hack spelling: the turned z axis kept in point, where a vector of its
      * own would do */
     njCalcVector(NULL, &particle_draw_z, &point);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA of the squared length in place of a root and a
+     * divide */
+    depth_scale = shz_vec3_magnitude_inv_fsrra(shz_vec3_deref(&point));
+#else
     depth_scale = 1.0F / njScalor(&point);
+#endif
     draw_control_save();
     draw_control_clear(NJD_CONTROL_3D_OFFSET_MATERIAL);
     draw_control_set(NJD_CONTROL_3D_CONSTANT_MATERIAL);
@@ -573,9 +699,18 @@ static void particle_draw_all(void)
         for (; particle != NULL; particle = particle->next) {
             njCalcPoint(NULL, &particle->pos, &point);
             z = point.z;
+#ifdef NONMATCHING
+            /* moved notes what changes z, for inv_z below */
+            moved = (flags & PARTICLE_FRONT) != 0;
+            if ((flags & PARTICLE_DEPTH) && particle->depth_bias != 0.0F) {
+                z -= particle->depth_bias * depth_scale;
+                moved = TRUE;
+            }
+#else
             if ((flags & PARTICLE_DEPTH) && particle->depth_bias != 0.0F) {
                 z -= particle->depth_bias * depth_scale;
             }
+#endif
             if (flags & PARTICLE_FRONT) {
                 z = FRONT_Z;
             }
@@ -584,14 +719,28 @@ static void particle_draw_all(void)
             }
             /* @hack spelling: z inverted in place, then copied to quad.z, where
              * quad.z = 1.0F / z would do */
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA of the square, which takes the magnitude,
+             * in place of a divide */
+            z = shz_invf_fsrra(z);
+#else
             z = 1.0F / z;
+#endif
             quad.z = z;
             /* @bug arithmetic: divides by a point.z of 0. the test above
              * bounds z, not point.z, so under PARTICLE_FRONT or a depth_bias
              * below 0 a point.z of 0 passes FCMP/GT at 0x8c037160. FDIV at
              * 0x8c03717a then makes inv_z infinite, and the quad's place
              * infinite or not a number */
+#ifdef NONMATCHING
+            /* where nothing moved z, z was point.z, which the test of NEAR_Z
+             * holds positive, so quad.z, FSRRA's reciprocal of it, stands
+             * for 1 / point.z. a moved z leaves point.z to a divide, since
+             * point.z may then be 0 or less, whose sign FSRRA would drop */
+            inv_z = moved ? 1.0F / point.z : quad.z;
+#else
             inv_z = 1.0F / point.z;
+#endif
             quad.x = cx + (point.x * scale_x * inv_z);
             quad.y = cy + (point.y * scale_y * inv_z);
 #ifdef NONMATCHING
@@ -644,45 +793,89 @@ static void particle_draw_all(void)
                  * would do */
                 if (flags & PARTICLE_BASE) {
                     if (particle->edge_angle == QUARTER_TURN) {
+#ifdef NONMATCHING
+                        /* faster: one FSCA for the sine and the cosine */
+                        turn = shz_sincosu16((Uint16)particle->ang);
+                        cos_ang = turn.cos;
+                        sin_ang = turn.sin;
+#else
                         cos_ang = njCos(particle->ang);
                         sin_ang = njSin(particle->ang);
+#endif
                         dx = quad.vx1 = sx * cos_ang;
                         quad.vx2 = -(sx * sin_ang);
                         dy = quad.vy1 = sy * sin_ang;
                         quad.vy2 = sy * cos_ang;
                     } else {
                         if (particle->ang != 0) {
+#ifdef NONMATCHING
+                            /* faster: one FSCA for the sine and the cosine */
+                            turn = shz_sincosu16((Uint16)particle->ang);
+                            dx = quad.vx1 = sx * turn.cos;
+                            dy = quad.vy1 = sy * turn.sin;
+#else
                             dx = quad.vx1 = sx * njCos(particle->ang);
                             dy = quad.vy1 = sy * njSin(particle->ang);
+#endif
                         } else {
                             dx = quad.vx1 = sx;
                             dy = quad.vy1 = 0.0F;
                         }
+#ifdef NONMATCHING
+                        /* faster: one FSCA for the sine and the cosine */
+                        turn = shz_sincosu16(
+                            (Uint16)(particle->ang + particle->edge_angle));
+                        quad.vx2 = sx * turn.cos;
+                        quad.vy2 = sy * turn.sin;
+#else
                         quad.vx2 =
                             sx * njCos(particle->ang + particle->edge_angle);
                         quad.vy2 =
                             sy * njSin(particle->ang + particle->edge_angle);
+#endif
                     }
                 } else {
                     if (particle->edge_angle == QUARTER_TURN) {
+#ifdef NONMATCHING
+                        /* faster: one FSCA for the sine and the cosine */
+                        turn = shz_sincosu16((Uint16)particle->ang);
+                        cos_ang = turn.cos;
+                        sin_ang = turn.sin;
+#else
                         cos_ang = njCos(particle->ang);
                         sin_ang = njSin(particle->ang);
+#endif
                         dx = quad.vx1 = sx * cos_ang;
                         dx += quad.vx2 = -(sx * sin_ang);
                         dy = quad.vy1 = sy * sin_ang;
                         dy += quad.vy2 = sy * cos_ang;
                     } else {
                         if (particle->ang != 0) {
+#ifdef NONMATCHING
+                            /* faster: one FSCA for the sine and the cosine */
+                            turn = shz_sincosu16((Uint16)particle->ang);
+                            dx = quad.vx1 = sx * turn.cos;
+                            dy = quad.vy1 = sy * turn.sin;
+#else
                             dx = quad.vx1 = sx * njCos(particle->ang);
                             dy = quad.vy1 = sy * njSin(particle->ang);
+#endif
                         } else {
                             dx = quad.vx1 = sx;
                             dy = quad.vy1 = 0.0F;
                         }
+#ifdef NONMATCHING
+                        /* faster: one FSCA for the sine and the cosine */
+                        turn = shz_sincosu16(
+                            (Uint16)(particle->ang + particle->edge_angle));
+                        dx += quad.vx2 = sx * turn.cos;
+                        dy += quad.vy2 = sy * turn.sin;
+#else
                         dx += quad.vx2 =
                             sx * njCos(particle->ang + particle->edge_angle);
                         dy += quad.vy2 =
                             sy * njSin(particle->ang + particle->edge_angle);
+#endif
                     }
                 }
                 quad.x -= dx * 0.5F;

@@ -281,9 +281,20 @@ static int imitate_skunk(struct task *chao)
         if (behavior->timer-- <= 0) {
             sound_play_at(0x1013, NULL, 0, 0, &chao->work->pos);
             behavior->timer = RANDOM_COUNT(120, 121);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+                position.x = work->pos.x - (sincos.sin * SKUNK_REACH);
+                position.y = work->pos.y + 0.2F;
+                position.z = work->pos.z - (sincos.cos * SKUNK_REACH);
+            }
+#else
             position.x = work->pos.x - (njSin(work->ang.y) * SKUNK_REACH);
             position.y = work->pos.y + 0.2F;
             position.z = work->pos.z - (njCos(work->ang.y) * SKUNK_REACH);
+#endif
             dust_sphere(&position, 2.0F, 0.1F, 2.0F);
             garden_create_timed_field(chao, SKUNK_FIELD, &position,
                                       SKUNK_FIELD_RADIUS, SKUNK_FIELD_FRAMES);
@@ -373,8 +384,19 @@ static int imitate_seal(struct task *chao)
         if (behavior->timer-- <= 0) {
             return BEHAVIOR_FINISH;
         }
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos =
+                shz_sincosu16((Uint16)(work->ang.y - QUARTER_TURN));
+
+            work->pos.x += sincos.sin * 0.05F;
+            work->pos.z += sincos.cos * 0.05F;
+        }
+#else
         work->pos.x += njSin(work->ang.y - QUARTER_TURN) * 0.05F;
         work->pos.z += njCos(work->ang.y - QUARTER_TURN) * 0.05F;
+#endif
         break;
     }
     return BEHAVIOR_CONTINUE;

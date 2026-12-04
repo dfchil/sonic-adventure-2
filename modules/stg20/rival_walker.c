@@ -20,6 +20,12 @@
 #include "system/task.h"
 #include "system/texture.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 enum rival_walker_mode {
     MODE_WAIT, /* wait for STAGE_PLAY, then start the intro */
@@ -630,11 +636,16 @@ static void first_rival_step(struct task *task)
             NJS_VECTOR across;
             across = player->pos;
             njSubVector(&across, &rival->pos);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_y(QUARTER_TURN, &across.x, &across.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, QUARTER_TURN);
             njCalcVector(NULL, &across, &across);
             njPopMatrixEx();
+#endif
             njUnitVector(&across);
             angle = RIVAL_HEADING(across.x, across.z);
             pad_sticks[RIVAL_SLOT].ang = angle;

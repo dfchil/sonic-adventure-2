@@ -2,8 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the same FSCA
- * and FDIV */
+/* faster: ninja_zam.h's helper runs the same FSCA inline, and SH4ZAM's
+ * divide, by FSRRA, in place of FDIV */
 #undef njTan
 Float njTan(Angle n)
 {

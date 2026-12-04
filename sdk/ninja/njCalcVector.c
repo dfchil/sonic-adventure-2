@@ -2,21 +2,27 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
+#undef njCalcVector
 /* store v in vd. while _nj_matrix_flag_ is set, scale v to unit length
- * first. the scale takes the FIPR, FSRRA and FMULs the body below runs */
+ * first, by FSRRA and FMULs as the body below does. SH4ZAM's sum of squares
+ * runs an FMUL and two FMACs where the body below runs a FIPR */
 ZAM_INLINE void unit_store(shz_vec3_t v, NJS_VECTOR *vd)
 {
     if (_nj_matrix_flag_) {
-        v = shz_vec3_scale(v, zam_fsrra(zam_squared_length(v)));
+        Float len2 = zam_squared_length(v);
+
+        if (len2 > 0.0F) {
+            v = shz_vec3_scale(v, zam_fsrra(len2));
+        }
     }
     zam_store_vec3(vd, v);
 }
 
-/* turn vs by m with the three FIPRs the body below runs, by zam_fipr_columns.
- * store the result in vd through unit_store. each FIPR's first vector is vs
- * and a 0. its second is a column of m, with 0 in place of its last float.
- * the turn stays out of line, so njCalcVector keeps vs in the registers its
- * FTRV turns in place */
+/* turn vs by m, by zam_fipr_columns, and store the result in vd through
+ * unit_store. each of the result's floats is vs's product with a column of
+ * m's first three rows, as the body below forms it by a FIPR. SH4ZAM forms
+ * it by an FMUL and two FMACs. the turn stays out of line, so njCalcVector
+ * keeps vs in the registers its FTRV turns in place */
 static void __attribute__((noinline)) turn_by(NJS_MATRIX *m, NJS_VECTOR *vs,
                                               NJS_VECTOR *vd)
 {

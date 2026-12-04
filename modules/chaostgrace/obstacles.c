@@ -446,10 +446,20 @@ int race_bring_answer(struct task *chao)
         }
     }
     if (mover->flags & MOVER_ON_FLOOR) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+            mover->acc.x = sincos.sin * chao_tuning.walk_speed * BRING_SPEED;
+            mover->acc.z = sincos.cos * chao_tuning.walk_speed * BRING_SPEED;
+        }
+#else
         mover->acc.x =
             njSin(work->base.ang.y) * chao_tuning.walk_speed * BRING_SPEED;
         mover->acc.z =
             njCos(work->base.ang.y) * chao_tuning.walk_speed * BRING_SPEED;
+#endif
     }
     speed = njScalor(&mover->spd);
     chao_set_motion_speed(chao, speed * BRING_RATE);
@@ -513,9 +523,21 @@ int race_submit_answer(struct task *chao)
         chao_queue_behavior(chao, race_run);
     }
     if (garden_hit_kind(chao, CHAO_PUSH_SHAPE, RACE_FIELD_PENALTY)) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos =
+                shz_sincosu16((Uint16)(work->base.ang.y + HALF_TURN));
+
+            velocity.x = sincos.sin * KNOCK_BACK;
+            velocity.y = KNOCK_UP;
+            velocity.z = sincos.cos * KNOCK_BACK;
+        }
+#else
         velocity.x = njSin(work->base.ang.y + HALF_TURN) * KNOCK_BACK;
         velocity.y = KNOCK_UP;
         velocity.z = njCos(work->base.ang.y + HALF_TURN) * KNOCK_BACK;
+#endif
         mover_set_spd(chao, &velocity);
         chao_set_timed_behavior(chao, wrong_answer, PENALTY_FRAMES);
         chao_queue_behavior(chao, race_run);

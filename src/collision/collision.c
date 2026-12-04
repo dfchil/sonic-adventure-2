@@ -788,9 +788,17 @@ void collision_get_shape_center(struct task_work *work,
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)work->ang.y);
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
+#endif
         }
         njCalcPoint(NULL, (NJS_POINT3 *)&shape->center, pos);
         njPopMatrixEx();
@@ -845,9 +853,17 @@ static void shape_get_check_center(struct task_work *work,
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)work->ang.y);
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
+#endif
         }
         njCalcPoint(NULL, &shape->center, pos);
         matrix_load_parent();
@@ -893,9 +909,17 @@ static void shape_get_center(struct task_work *work,
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)work->ang.y);
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
+#endif
         }
         njCalcPoint(NULL, &shape->center, pos);
         njPopMatrixEx();
@@ -941,9 +965,18 @@ static void shape_get_box_center(struct task_work *work,
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
             } else {
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
+                 * the calls below, from one batch of FSCAs and three FTRVs
+                 * (test_zam.TurnedUnitMatrices) */
+                shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z,
+                                         (Uint16)work->ang.x,
+                                         (Uint16)work->ang.y);
+#else
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
                 njRotateY(NULL, work->ang.y);
+#endif
             }
         }
         njCalcPoint(NULL, &shape->center, pos);
@@ -992,13 +1025,29 @@ static void shape_get_up(struct task_work *work, struct collision_shape *shape,
     } else {
         if (!(shape->flags & SHAPE_IN_WORLD) &&
             !(shape->flags & SHAPE_UNTURNED)) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)work->ang.y);
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
+#endif
         }
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)shape->ang.z, (Uint16)shape->ang.x,
+                                 (Uint16)shape->ang.y);
+#else
         njRotateZ(NULL, shape->ang.z);
         njRotateX(NULL, shape->ang.x);
         njRotateY(NULL, shape->ang.y);
+#endif
     }
     njCalcVector(NULL, &y_axis, up);
     njPopMatrixEx();
@@ -1010,6 +1059,20 @@ static void shape_get_up(struct task_work *work, struct collision_shape *shape,
  * lets the push. collide_standing_wall keeps nothing, and puts its player back
  * unasked. collide_shapes drops what a test returns */
 
+#ifdef NONMATCHING
+/* away made a unit vector, or (0, 0, fallback_z) where it has no length, as
+ * the shipped tests of njScalor make it. faster: SH4ZAM's normalize tests the
+ * square of the length for 0, and drops njScalor's FSQRT and compare. FSQRT
+ * gives 0 for a square of 0 alone, and FPSCR.DN makes 0 of a square below the
+ * least normal, so the test takes the arm the shipped one does. the scale is
+ * njUnitVector's FSRRA of the same square */
+static void unit_away(NJS_VECTOR *away, Float fallback_z)
+{
+    shz_vec3_deref(away) = shz_vec3_normalize_or(
+        shz_vec3_deref(away), shz_vec3_init(0.0F, 0.0F, fallback_z));
+}
+
+#endif
 /* two SHAPE_STANDING shapes, tested as spheres. a touch moves no task. it sets
  * each player's push in its player record, SPHERE_PUSH_SHARE of the overlap
  * away from the other. the push lies across x and z */
@@ -1046,12 +1109,17 @@ static Float collide_standing_standing(struct task *task,
         away.y = 0.0F;
         away.z = center.z - other_center.z;
         depth = radius + other_radius - njSqrt(distance2);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's normalize, as unit_away says */
+        unit_away(&away, FALLBACK_Z);
+#else
         if (njScalor(&away) == 0.0F) {
             away.x = away.y = 0.0F;
             away.z = FALLBACK_Z;
         } else {
             njUnitVector(&away);
         }
+#endif
         depth *= SPHERE_PUSH_SHARE;
         x = away.x * depth;
         y = away.y * depth;
@@ -1167,12 +1235,17 @@ static Float collide_standing_cylinder(struct task *task,
             depth -= shape->radius;
             depth -= other_shape->radius;
             if (depth < 0.0F) {
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's normalize, as unit_away says */
+                unit_away(&away, FALLBACK_Z);
+#else
                 if (njScalor(&away) == 0.0F) {
                     away.x = away.y = 0.0F;
                     away.z = FALLBACK_Z;
                 } else {
                     njUnitVector(&away);
                 }
+#endif
                 depth = -PUSH_SHORT - depth;
                 x = away.x * depth * STANDING_PUSH_SHARE;
                 z = away.z * depth * STANDING_PUSH_SHARE;
@@ -1676,12 +1749,17 @@ static Float collide_standing_cylinder2(struct task *task,
                 away.y = center.y - nearest.y;
                 away.z = center.z - nearest.z;
                 depth = radius - distance + other_radius - PUSH_SHORT;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's normalize, as unit_away says */
+                unit_away(&away, FALLBACK_Z);
+#else
                 if (njScalor(&away) == 0.0F) {
                     away.x = away.y = 0.0F;
                     away.z = FALLBACK_Z;
                 } else {
                     njUnitVector(&away);
                 }
+#endif
                 away.x *= depth;
                 away.y *= depth;
                 away.z *= depth;
@@ -1700,12 +1778,17 @@ static Float collide_standing_cylinder2(struct task *task,
 
                 away = nearest;
                 njSubVector(&away, &base);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's normalize, as unit_away says */
+                unit_away(&away, FALLBACK_Z);
+#else
                 if (njScalor(&away) == 0.0F) {
                     away.x = away.y = 0.0F;
                     away.z = FALLBACK_Z;
                 } else {
                     njUnitVector(&away);
                 }
+#endif
                 if (njInnerProduct(&y_axis, &away) > END_UP) {
                     if (collision->kind == COLLISION_PLAYER &&
                         collision_next_object(task)) {
@@ -1740,8 +1823,7 @@ static void point_to_local(NJS_POINT3 *pos, NJS_POINT3 *center, Angle ang,
     offset.y = pos->y - center->y;
     offset.z = pos->z - center->z;
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_y(ang, &offset.x, &turned.x);
 #else
     njPushMatrix(&_nj_unit_matrix_);
@@ -1762,8 +1844,7 @@ static void point_from_local(NJS_POINT3 *pos, NJS_POINT3 *center, Angle ang,
     NJS_VECTOR turned;
 
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_y(-ang, &local->x, &turned.x);
 #else
     njPushMatrix(&_nj_unit_matrix_);
@@ -1947,8 +2028,7 @@ static void collide_standing_box2(struct task *task,
                 break;
             }
 #ifdef NONMATCHING
-            /* for a finite vector, the kernel gives the bits of the matrix
-             * calls below, as engine/dc/turn.h says */
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
             zam_vec3_turn_z(-angle.z, &local.x, &turned.x);
 #else
             njPushMatrix(&_nj_unit_matrix_);
@@ -2597,12 +2677,17 @@ static Float collide_sphere_sphere(struct task *task,
         away.y = 0.0F;
         away.z = center.z - other_center.z;
         depth = radius + other_radius - njSqrt(distance2);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's normalize, as unit_away says */
+        unit_away(&away, FALLBACK_Z);
+#else
         if (njScalor(&away) == 0.0F) {
             away.x = away.y = 0.0F;
             away.z = FALLBACK_Z;
         } else {
             njUnitVector(&away);
         }
+#endif
         depth *= SPHERE_PUSH_SHARE;
         /* @hack spelling: away read through a stepped pointer, where its
          * members would do */
@@ -2707,12 +2792,17 @@ static void collide_sphere_cylinder(struct task *task,
             away.y = 0.0F;
             away.z = center.z - base.z;
             depth = radius + other_radius - njSqrt(distance2);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's normalize, as unit_away says */
+            unit_away(&away, FALLBACK_Z);
+#else
             if (njScalor(&away) == 0.0F) {
                 away.x = away.y = 0.0F;
                 away.z = FALLBACK_Z;
             } else {
                 njUnitVector(&away);
             }
+#endif
             depth *= CYLINDER_PUSH_SHARE;
             x = away.x * depth;
             y = away.y * depth;
@@ -2809,12 +2899,17 @@ static Float collide_sphere_cylinder2(struct task *task,
              * do */
             radius -= distance;
             radius = radius + other_radius - PUSH_SHORT;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's normalize, as unit_away says */
+            unit_away(&away, fallback_z);
+#else
             if (njScalor(&away) == 0.0F) {
                 away.x = away.y = 0.0F;
                 away.z = fallback_z;
             } else {
                 njUnitVector(&away);
             }
+#endif
             away.x *= radius;
             away.y *= radius;
             away.z *= radius;
@@ -2839,12 +2934,17 @@ static Float collide_sphere_cylinder2(struct task *task,
                     away.y = -to_end0.y;
                     away.z = -to_end0.z;
                     radius = radius - njSqrt(end0_distance2) - PUSH_SHORT;
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's normalize, as unit_away says */
+                    unit_away(&away, fallback_z);
+#else
                     if (njScalor(&away) == 0.0F) {
                         away.x = away.y = 0.0F;
                         away.z = fallback_z;
                     } else {
                         njUnitVector(&away);
                     }
+#endif
                     other_collision->flags |= COLLISION_UNDER;
                     away.x *= radius;
                     away.y *= radius;
@@ -2864,12 +2964,17 @@ static Float collide_sphere_cylinder2(struct task *task,
                         away.y = -to_end1.y;
                         away.z = -to_end1.z;
                         radius = radius - njSqrt(end1_distance2) - PUSH_SHORT;
+#ifdef NONMATCHING
+                        /* faster: SH4ZAM's normalize, as unit_away says */
+                        unit_away(&away, fallback_z);
+#else
                         if (njScalor(&away) == 0.0F) {
                             away.x = away.y = 0.0F;
                             away.z = fallback_z;
                         } else {
                             njUnitVector(&away);
                         }
+#endif
                         other_collision->flags |= COLLISION_ON_TOP;
                         away.x *= radius;
                         away.y *= radius;
@@ -2932,8 +3037,7 @@ static Float collide_sphere_box(struct task *task,
         relative.y = center.y - other_center.y;
         relative.z = center.z - other_center.z;
 #ifdef NONMATCHING
-        /* for a finite vector, the kernel gives the bits of the matrix calls
-         * below, as engine/dc/turn.h says */
+        /* the kernel turns by SH4ZAM in place of the matrix calls below */
         zam_vec3_turn_y(-other_work->ang.y - other_shape->ang.y, &relative.x,
                         &local.x);
 #else
@@ -3111,12 +3215,17 @@ static Float collide_sphere_capsule(struct task *task,
             away.y = center.y - nearest.y;
             away.z = center.z - nearest.z;
             depth = radius - distance + other_radius - PUSH_SHORT;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's normalize, as unit_away says */
+            unit_away(&away, FALLBACK_Z);
+#else
             if (njScalor(&away) == 0.0F) {
                 away.x = away.y = 0.0F;
                 away.z = FALLBACK_Z;
             } else {
                 njUnitVector(&away);
             }
+#endif
             away.x *= depth;
             away.y *= depth;
             away.z *= depth;
@@ -3143,12 +3252,17 @@ static Float collide_sphere_capsule(struct task *task,
                     away.z = center.z - ends[0].z;
                     depth = radius + other_radius - njSqrt(end0_distance2) -
                             PUSH_SHORT;
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's normalize, as unit_away says */
+                    unit_away(&away, FALLBACK_Z);
+#else
                     if (njScalor(&away) == 0.0F) {
                         away.x = away.y = 0.0F;
                         away.z = FALLBACK_Z;
                     } else {
                         njUnitVector(&away);
                     }
+#endif
                     other_collision->flags |= COLLISION_UNDER;
                     away.x *= depth;
                     away.y *= depth;
@@ -3171,12 +3285,17 @@ static Float collide_sphere_capsule(struct task *task,
                         away.z = center.z - ends[1].z;
                         depth = radius + other_radius - njSqrt(end1_distance2) -
                                 PUSH_SHORT;
+#ifdef NONMATCHING
+                        /* faster: SH4ZAM's normalize, as unit_away says */
+                        unit_away(&away, FALLBACK_Z);
+#else
                         if (njScalor(&away) == 0.0F) {
                             away.x = away.y = 0.0F;
                             away.z = FALLBACK_Z;
                         } else {
                             njUnitVector(&away);
                         }
+#endif
                         other_collision->flags |= COLLISION_ON_TOP;
                         away.x *= depth;
                         away.y *= depth;
@@ -3267,12 +3386,17 @@ static void collide_cylinder_cylinder(struct task *task,
             away.y = 0.0F;
             away.z = center.z - other_center.z;
             depth = radius + other_radius - njSqrt(distance2);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's normalize, as unit_away says */
+            unit_away(&away, FALLBACK_Z);
+#else
             if (njScalor(&away) == 0.0F) {
                 away.x = away.y = 0.0F;
                 away.z = FALLBACK_Z;
             } else {
                 njUnitVector(&away);
             }
+#endif
             depth *= CYLINDER_PUSH_SHARE;
             x = away.x * depth;
             y = away.y * depth;
@@ -3354,8 +3478,7 @@ static Float collide_cylinder_box(struct task *task,
         relative.y = center.y - other_center.y;
         relative.z = center.z - other_center.z;
 #ifdef NONMATCHING
-        /* for a finite vector, the kernel gives the bits of the matrix calls
-         * below, as engine/dc/turn.h says */
+        /* the kernel turns by SH4ZAM in place of the matrix calls below */
         zam_vec3_turn_y(-box_work->ang.y - other_shape->ang.y, &relative.x,
                         &local.x);
 #else

@@ -268,10 +268,22 @@ void camera_mode_knukles(struct camera_stack *stack, struct camera_slot *slot)
                                       target_height - stack->place.target.y) *
                                      KNUKLES_EASE) +
                                     stack->place.target.y;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                camera_state.pos.x = (sincos.cos * len) +
+                                     player_work[camera_current_index]->pos.x;
+                camera_state.pos.z = (sincos.sin * len) +
+                                     player_work[camera_current_index]->pos.z;
+            }
+#else
             camera_state.pos.x = (njCos(heading) * len) +
                                  player_work[camera_current_index]->pos.x;
             camera_state.pos.z = (njSin(heading) * len) +
                                  player_work[camera_current_index]->pos.z;
+#endif
         }
     }
     vec.x = player_work[camera_current_index]->pos.x - camera_state.pos.x;

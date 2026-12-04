@@ -272,8 +272,17 @@ static void bubble_ripple_destroy(struct task *task);
 
 static void sin_cos(Angle ang, Float *sine, Float *cosine)
 {
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once, with njSin's
+     * and njCos's bits, since FSCA reads the angle's low 16 bits either way */
+    shz_sincos_t sincos = shz_sincosu16((Uint16)ang);
+
+    *sine = sincos.sin;
+    *cosine = sincos.cos;
+#else
     *sine = njSin(ang);
     *cosine = njCos(ang);
+#endif
 }
 
 static void vector_set(NJS_VECTOR *vector, Float x, Float y, Float z)

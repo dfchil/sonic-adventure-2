@@ -15,10 +15,22 @@ double atan2(double y, double x);
 double cos(double x);
 double log10(double x);
 #ifdef NONMATCHING
-/* C99's INFINITY and isinf, by GCC's builtins: SH4ZAM's shz_complex.inl.h
- * reads both */
+/* C99's INFINITY and isinf: SH4ZAM's shz_complex.inl.h reads both. INFINITY
+ * is GCC's builtin. SH4ZAM's archive compiles that header under -ffast-math,
+ * which folds GCC's __builtin_isinf to 0, so isinf reads its float's bits: an
+ * infinity's exponent is all ones and its fraction 0. x is a float, as each
+ * of SH4ZAM's is */
+static inline int zam_isinf(float x)
+{
+    union {
+        float value;
+        unsigned long bits;
+    } word = {x};
+
+    return (word.bits & 0x7fffffffUL) == 0x7f800000UL;
+}
 #define INFINITY __builtin_inff()
-#define isinf(x) __builtin_isinf(x)
+#define isinf(x) zam_isinf(x)
 #endif
 
 #endif

@@ -24,31 +24,31 @@ void njPointCameraInterest(NJS_CAMERA *c, Float x, Float y, Float z)
     c->vy = y - c->py;
     c->vz = z - c->pz;
 #ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code adds x's square to y's
-     * by an FMAC, then z's square by another */
-    inv_distance = fsrra(__builtin_fmaf(
-        c->vz, c->vz, __builtin_fmaf(c->vx, c->vx, c->vy * c->vy)));
+    /* this side avoids FSRRA(0) when the interest coincides with the camera */
+    {
+        Float len2 = (c->vx * c->vx) + (c->vy * c->vy) + (c->vz * c->vz);
+
+        inv_distance = len2 > 0.0F ? fsrra(len2) : 0.0F;
+    }
 #else
     inv_distance = fsrra((c->vx * c->vx) + (c->vy * c->vy) + (c->vz * c->vz));
 #endif
     c->vx *= inv_distance;
     c->vy *= inv_distance;
     c->vz *= inv_distance;
-#ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code adds x's square to z's
-     * by an FMAC */
-    xz_length2 = __builtin_fmaf(c->vx, c->vx, c->vz * c->vz);
-#else
     xz_length2 = (c->vx * c->vx) + (c->vz * c->vz);
-#endif
     /* @hack spelling: xz_length, a local for the root, where the call in
      * cos_pitch's product would do */
-    xz_length = _builtin_sqrtf(xz_length2);
 #ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code adds y's square to
-     * xz_length2 by an FMAC */
-    inv_length = fsrra(__builtin_fmaf(c->vy, c->vy, xz_length2));
+    /* this side takes the root by SH4ZAM's FSQRT */
+    xz_length = shz_sqrtf(xz_length2);
+    {
+        Float len2 = xz_length2 + (c->vy * c->vy);
+
+        inv_length = len2 > 0.0F ? fsrra(len2) : 0.0F;
+    }
 #else
+    xz_length = _builtin_sqrtf(xz_length2);
     inv_length = fsrra(xz_length2 + (c->vy * c->vy));
 #endif
     cos_pitch = xz_length * inv_length;
@@ -76,11 +76,5 @@ void njPointCameraInterest(NJS_CAMERA *c, Float x, Float y, Float z)
     c->lx.z = (cos_roll * sin_yaw) - (sin_roll * sin_pitch * cos_yaw);
     c->ly.x = (-cos_roll * sin_pitch * sin_yaw) - (sin_roll * cos_yaw);
     c->ly.y = cos_roll * cos_pitch;
-#ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code fuses the second
-     * product's last multiply and the sum into one FMAC */
-    c->ly.z = __builtin_fmaf(cos_roll * sin_pitch, cos_yaw, sin_roll * sin_yaw);
-#else
     c->ly.z = (sin_roll * sin_yaw) + (cos_roll * sin_pitch * cos_yaw);
-#endif
 }

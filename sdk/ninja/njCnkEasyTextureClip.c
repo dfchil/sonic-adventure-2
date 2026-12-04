@@ -394,9 +394,24 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
     dist_x = _nj_screen_.dist * _nj_scr_aspect_x_;
     dist_y = _nj_screen_.dist * _nj_scr_aspect_y_;
     cx = _nj_screen_.cx;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's reciprocal in place of FDIV, FSRRA of the square
+     * with the divisor's sign. njSetScreen's dist, and so the projection's
+     * scale, may be negative */
+    inv_dist_x = shz_invf(dist_x);
+#else
     inv_dist_x = 1.0F / dist_x;
+#endif
     cy = _nj_screen_.cy;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA, as for x. the corners' depths below keep the
+     * exact division: each decides which side of CNK_NEAR_Z its corner lies
+     * on, and an approximate reciprocal of an ooz just under 1 can land on
+     * CNK_NEAR_Z */
+    inv_dist_y = shz_invf(dist_y);
+#else
     inv_dist_y = 1.0F / dist_y;
+#endif
     tri[0].z = 1.0F / v0->ooz;
     tri[0].inten = v0->inten;
     tri[0].u = tu0;
@@ -433,7 +448,19 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
         /* @hack spelling: the two tests negated and XORed, where
          * (tri[prev].z > CNK_NEAR_Z) != (tri[i].z > CNK_NEAR_Z) would do */
         if (!(tri[prev].z > CNK_NEAR_Z) ^ !(tri[i].z > CNK_NEAR_Z)) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's quotient, the dividend times FSRRA of the
+             * divisor's square, 1 over the divisor's magnitude, in place of
+             * FDIV. on an edge that crosses CNK_NEAR_Z the dividend and the
+             * divisor share a sign, so t is the quotient of their
+             * magnitudes. the divisor's magnitude is at least 2^-23, the gap
+             * from 1 to the next float, and a depth past 2^64 gives a t of
+             * 0, as the shipped quotient all but does */
+            t = shz_divf_fsrra(shz_fabsf(CNK_NEAR_Z - tri[prev].z),
+                               tri[i].z - tri[prev].z);
+#else
             t = (CNK_NEAR_Z - tri[prev].z) / (tri[i].z - tri[prev].z);
+#endif
             x = cx + ((tri[prev].x + ((tri[i].x - tri[prev].x) * t)) * dist_x);
             y = cy + ((tri[prev].y + ((tri[i].y - tri[prev].y) * t)) * dist_y);
             /* @hack spelling: the fields stored as q steps down from x,

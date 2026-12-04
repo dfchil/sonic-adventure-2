@@ -150,8 +150,18 @@ void race_run_forward(struct task *chao)
     Float acceleration = RUN_PUSH + (points * RUN_PER_POINT);
 
     APPLY_STAMINA(acceleration, CHEER_SCALE);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+        mover->acc.x = sincos.sin * acceleration;
+        mover->acc.z = sincos.cos * acceleration;
+    }
+#else
     mover->acc.x = njSin(work->base.ang.y) * acceleration;
     mover->acc.z = njCos(work->base.ang.y) * acceleration;
+#endif
     chao_set_motion_speed(chao, njScalor(&mover->spd) * RUN_RATE);
 }
 
@@ -166,10 +176,20 @@ static void fly_forward(struct task *chao)
     APPLY_STAMINA(acceleration, FLY_CHEER_SCALE);
     mover->acc.y = -mover->gravity - (mover->spd.y * RISE_DRAG) -
                    ((SKILL_CEILING - points) * FLY_SINK_PER_POINT) - FLY_SINK;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+        mover->acc.x = (sincos.sin * acceleration) - (mover->spd.x * FLY_DRAG);
+        mover->acc.z = (sincos.cos * acceleration) - (mover->spd.z * FLY_DRAG);
+    }
+#else
     mover->acc.x =
         (njSin(work->base.ang.y) * acceleration) - (mover->spd.x * FLY_DRAG);
     mover->acc.z =
         (njCos(work->base.ang.y) * acceleration) - (mover->spd.z * FLY_DRAG);
+#endif
     chao_set_motion_speed(chao, FLY_MOTION_SPEED);
 }
 
@@ -183,10 +203,20 @@ static void swim_forward(struct task *chao)
 
     APPLY_STAMINA(acceleration, CHEER_SCALE);
     mover->acc.y = -mover->gravity - (mover->spd.y * RISE_DRAG);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+        mover->acc.x = (sincos.sin * acceleration) - (mover->spd.x * SWIM_DRAG);
+        mover->acc.z = (sincos.cos * acceleration) - (mover->spd.z * SWIM_DRAG);
+    }
+#else
     mover->acc.x =
         (njSin(work->base.ang.y) * acceleration) - (mover->spd.x * SWIM_DRAG);
     mover->acc.z =
         (njCos(work->base.ang.y) * acceleration) - (mover->spd.z * SWIM_DRAG);
+#endif
 }
 
 static void climb_forward(struct task *chao)
@@ -204,9 +234,20 @@ static void climb_forward(struct task *chao)
     mover->spd.z *= CLIMB_SLIDE;
     forward = speed * CLIMB_REACH;
     heading = CHAO_WORK(chao)->base.ang.y;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        position->x += forward * sincos.sin;
+        position->y += speed;
+        position->z += forward * sincos.cos;
+    }
+#else
     position->x += forward * njSin(heading);
     position->y += speed;
     position->z += forward * njCos(heading);
+#endif
     mover->acc.y = -mover->gravity;
     chao_set_motion_speed(chao, speed * CLIMB_RATE);
 }
@@ -562,9 +603,20 @@ int race_climb(struct task *chao)
         forward = CLIMB_STEP;
         heading = chao->work->ang.y;
         position = &chao->work->pos;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            position->x += forward * sincos.sin;
+            position->y += CLIMB_LIFT;
+            position->z += forward * sincos.cos;
+        }
+#else
         position->x += forward * njSin(heading);
         position->y += CLIMB_LIFT;
         position->z += forward * njCos(heading);
+#endif
         if (behavior->timer > CLIMB_LAND && (mover->flags & MOVER_ON_FLOOR)) {
             NJS_VECTOR up;
             up = race_ledge_up;

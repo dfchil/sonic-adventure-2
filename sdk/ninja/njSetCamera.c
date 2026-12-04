@@ -22,21 +22,19 @@ void njSetCamera(NJS_CAMERA *c)
      * the matrix written in place would do */
     m = _nj_camera_matrix_;
     fsca(-c->roll, &sin_z, &cos_z);
-#ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code adds x's square to z's
-     * by an FMAC */
-    xz_length2 = __builtin_fmaf(c->vx, c->vx, c->vz * c->vz);
-#else
     xz_length2 = (c->vx * c->vx) + (c->vz * c->vz);
-#endif
     /* @hack spelling: xz_length, a local for the root, where the call in
      * cos_x's product would do */
-    xz_length = _builtin_sqrtf(xz_length2);
 #ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code adds y's square to
-     * xz_length2 by an FMAC */
-    inv_length = fsrra(__builtin_fmaf(c->vy, c->vy, xz_length2));
+    /* this side takes the root by SH4ZAM's FSQRT */
+    xz_length = shz_sqrtf(xz_length2);
+    {
+        Float len2 = xz_length2 + (c->vy * c->vy);
+
+        inv_length = len2 > 0.0F ? fsrra(len2) : 0.0F;
+    }
 #else
+    xz_length = _builtin_sqrtf(xz_length2);
     inv_length = fsrra(xz_length2 + (c->vy * c->vy));
 #endif
     cos_x = xz_length * inv_length;
@@ -51,26 +49,14 @@ void njSetCamera(NJS_CAMERA *c)
     }
     /* a point takes the turn about y first, then x, then z */
     m[0] = (cos_z * cos_y) - (sin_z * sin_x * sin_y);
-#ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code fuses the second
-     * product's last multiply and the sum into one FMAC */
-    m[1] = __builtin_fmaf(cos_z * sin_x, sin_y, sin_z * cos_y);
-#else
     m[1] = (sin_z * cos_y) + (cos_z * sin_x * sin_y);
-#endif
     m[2] = -cos_x * sin_y;
     m[3] = 0.0F;
     m[4] = -sin_z * cos_x;
     m[5] = cos_z * cos_x;
     m[6] = sin_x;
     m[7] = 0.0F;
-#ifdef NONMATCHING
-    /* this side keeps the console's bits. SHC's code fuses this sum as it
-     * fuses m[1]'s */
-    m[8] = __builtin_fmaf(sin_z * sin_x, cos_y, cos_z * sin_y);
-#else
     m[8] = (cos_z * sin_y) + (sin_z * sin_x * cos_y);
-#endif
     m[9] = (sin_z * sin_y) - (cos_z * sin_x * cos_y);
     m[10] = cos_x * cos_y;
     m[11] = 0.0F;

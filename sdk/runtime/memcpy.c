@@ -88,29 +88,32 @@ void *memcpy(void *s1, const void *s2, size_t n)
 #ifdef NONMATCHING
 #undef memcpy
 
-/* this side keeps the shipped result. memmove, the shipped memcpy, copies
- * blocks that overlap. it also copies blocks outside system RAM, where the
- * order of the stores can show. SH4ZAM copies the rest, in another order but
- * by the width the shipped memcpy picks. shz_memcpy isn't used. it picks
- * widths of its own, pairs of floats among them, and claims lines by
- * MOVCA.L */
+/* SH4ZAM's copy, out of line, so that a short copy needs no stack frame */
+static void *__attribute__((noinline)) copy_by_sh4zam(void *s1, const void *s2,
+                                                      size_t n)
+{
+    return shz_memcpy(s1, s2, n);
+}
+
+/* faster: SH4ZAM's memcpy takes a block of 32 bytes or more whose source
+ * lies on 4. it copies bytes until the destination lies on 32, then copies
+ * by pairs of floats where the source lies on 8 there, claiming each whole
+ * line it fills by MOVCA.L, and by long words, words or bytes where the
+ * source lies on 4, on 2 or on neither. memmove, the shipped copy, keeps
+ * the rest: a short block, one that overlaps, and one that starts outside
+ * system RAM, where the order and width of the stores can show. a block
+ * that starts in the console's 16 MB of RAM ends in system RAM, the 64 MB
+ * of area 3 */
 void *memcpy(void *s1, const void *s2, size_t n)
 {
     uintptr_t to = (uintptr_t)s1;
     uintptr_t from = (uintptr_t)s2;
-    uintptr_t low = to | from | n;
 
-    if (!zam_in_system_ram(to) || !zam_in_system_ram(from) ||
-        (to < from + n && from < to + n)) {
+    if (n < 32 || (from & 3) != 0 || !zam_in_system_ram(to) ||
+        !zam_in_system_ram(from) || (to < from + n && from < to + n)) {
         return memmove(s1, s2, n);
     }
-    if (low % 4 == 0) {
-        return shz_memcpy4(s1, s2, n);
-    }
-    if (low % 2 == 0) {
-        return shz_memcpy2(s1, s2, n);
-    }
-    return shz_memcpy1(s1, s2, n);
+    return copy_by_sh4zam(s1, s2, n);
 }
 #endif
 #endif

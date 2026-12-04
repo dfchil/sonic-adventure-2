@@ -713,8 +713,18 @@ static void animal_step(struct task *task)
         player = 0;
         pos = work->pos;
         if (animal->mode == ANIMAL_CIRCLE) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)animal->angle);
+
+                pos.z += RADIUS(work) * sincos.cos;
+                pos.x += RADIUS(work) * sincos.sin;
+            }
+#else
             pos.z += RADIUS(work) * njCos(animal->angle);
             pos.x += RADIUS(work) * njSin(animal->angle);
+#endif
         }
         /* @hack type: game_state's two_players read as game_state_two_players,
          * where game_state.two_players would do */
@@ -850,8 +860,18 @@ static void animal_step(struct task *task)
         } else {
             work->pos.y += bubble_rise +
                            (bubble_bob * njSin(work->timer * bubble_bob_turn));
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+                work->pos.z += bubble_drift * sincos.cos;
+                work->pos.x += bubble_drift * sincos.sin;
+            }
+#else
             work->pos.z += bubble_drift * njCos(work->ang.y);
             work->pos.x += bubble_drift * njSin(work->ang.y);
+#endif
             work->ang.y = work->ang.y + bubble_turn;
         }
         break;
@@ -1049,8 +1069,18 @@ static void animal_draw(struct task *task)
         break;
     case ANIMAL_CIRCLE:
         njPushMatrixEx();
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t turn = shz_sincosu16((Uint16)animal->angle);
+
+            z = work->pos.z + (RADIUS(work) * turn.cos);
+            x = work->pos.x + (RADIUS(work) * turn.sin);
+        }
+#else
         z = work->pos.z + (RADIUS(work) * njCos(animal->angle));
         x = work->pos.x + (RADIUS(work) * njSin(animal->angle));
+#endif
         njTranslate(NULL, x, work->pos.y, z);
         njRotateY(NULL, animal->angle + QUARTER_TURN);
         animal_draw_model(task);

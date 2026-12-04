@@ -24,6 +24,12 @@
 #include "system/task.h"
 #include "system/texture.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 enum rival_walker_mode {
     MODE_WAIT, /* wait for STAGE_PLAY, then start the intro */
@@ -814,11 +820,17 @@ static void rival_walker_step(struct task *task)
                 way = player->pos;
                 njSubVector(&way, &rival->pos);
                 way.y = 0.0F;
+#ifdef NONMATCHING
+                /* the kernel turns by SH4ZAM in place of the matrix calls below
+                 */
+                zam_vec3_turn_y(QUARTER_TURN, &way.x, &way.x);
+#else
                 njPushMatrixEx();
                 njUnitMatrix(NULL);
                 njRotateY(NULL, QUARTER_TURN);
                 njCalcVector(NULL, &way, &way);
                 njPopMatrixEx();
+#endif
                 njUnitVector(&way);
                 ang = RIVAL_HEADING(way.x, way.z);
                 pad_sticks[1].ang = ang;
@@ -857,11 +869,16 @@ static void rival_walker_step(struct task *task)
             way = player->pos;
             njSubVector(&way, &rival->pos);
             way.y = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_y(QUARTER_TURN, &way.x, &way.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, QUARTER_TURN);
             njCalcVector(NULL, &way, &way);
             njPopMatrixEx();
+#endif
             njUnitVector(&way);
             ang = RIVAL_HEADING(way.x, way.z);
             /* @hack spelling: stick, the stick's address in a local, where

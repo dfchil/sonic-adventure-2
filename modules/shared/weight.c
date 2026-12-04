@@ -21,6 +21,12 @@
 #include "system/util.h"
 #include "vmu/vibration.h"
 #include "shared/weight/text.inc"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 enum weight_mode { MODE_WAIT, MODE_RISE, MODE_FALL, MODE_LANDED };
 
@@ -314,11 +320,16 @@ static Bool weight_box_contains(NJS_POINT3 *pos, NJS_POINT3 *center, Angle ang,
     offset.x = center->x - pos->x;
     offset.y = center->y - pos->y;
     offset.z = center->z - pos->z;
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_turn_y(-ang, &offset.x, &offset.x);
+#else
     njPushMatrixEx();
     njUnitMatrix(NULL);
     njRotateY(NULL, -ang);
     njCalcVector(NULL, &offset, &offset);
     njPopMatrixEx();
+#endif
     return offset.x < half_x && offset.x > -half_x && offset.y < half_y &&
            offset.y > -half_y && offset.z < half_z && offset.z > -half_z;
 }

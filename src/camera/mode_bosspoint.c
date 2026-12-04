@@ -13,6 +13,11 @@
 #include "system/angle.h"
 #include "system/task.h"
 #include "system/vector.h"
+#ifdef NONMATCHING
+/* this side turns a vector by zam_vec3_turn_y. for a vector shorter than
+ * 10^38 it comes near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* while the player lies within NEAR of target, the camera looks at the
  * player plus to_target */
@@ -189,11 +194,18 @@ void camera_mode_bosspoint(struct camera_stack *stack, struct camera_slot *slot)
         }
     }
     dir = ground_arm;
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below. ground_arm
+     * is a unit vector */
+    zam_vec3_turn_y(QUARTER_TURN - player_work[work->player]->ang.y, &dir.x,
+                    &dir.x);
+#else
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njRotateY(NULL, QUARTER_TURN - player_work[work->player]->ang.y);
     njCalcVector(NULL, &dir, &dir);
     njPopMatrix(1);
+#endif
     vector_add(&pos, &dir, &from);
     probe.pos = from;
     probe.pos.y += PROBE_RISE;

@@ -133,8 +133,21 @@ static void glow_light_draw(struct task *task)
     }
     depth = view.z;
     view.z = njAbs(view.z * DEPTH_PART);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA gives 1 / (view.z + NEAR_DEPTH) once, where each
+     * axis divided. view.z is |z| * DEPTH_PART, so the divisor is at least
+     * NEAR_DEPTH, 5, and a depth within a stage keeps it well inside FSRRA's
+     * range. the quotients only turn the glow's quad */
+    {
+        Float inverse = shz_invf_fsrra(view.z + NEAR_DEPTH);
+
+        view.x *= inverse;
+        view.y *= inverse;
+    }
+#else
     view.x = view.x / (view.z + NEAR_DEPTH);
     view.y = view.y / (view.z + NEAR_DEPTH);
+#endif
     ang = njSqrt((view.x * view.x) + (view.y * view.y)) * glow_turn *
           ANGLE_PER_DEGREE;
     njFogDisable();
@@ -167,8 +180,21 @@ static void glow_light_colored_draw(struct task *task)
     }
     depth = view.z;
     view.z = njAbs(view.z * DEPTH_PART);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA gives 1 / (view.z + NEAR_DEPTH) once, where each
+     * axis divided. view.z is |z| * DEPTH_PART, so the divisor is at least
+     * NEAR_DEPTH, 5, and a depth within a stage keeps it well inside FSRRA's
+     * range. the quotients only turn the glow's quad */
+    {
+        Float inverse = shz_invf_fsrra(view.z + NEAR_DEPTH);
+
+        view.x *= inverse;
+        view.y *= inverse;
+    }
+#else
     view.x = view.x / (view.z + NEAR_DEPTH);
     view.y = view.y / (view.z + NEAR_DEPTH);
+#endif
     ang = njSqrt((view.x * view.x) + (view.y * view.y)) * glow_turn *
           ANGLE_PER_DEGREE;
     njFogDisable();

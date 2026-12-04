@@ -219,10 +219,22 @@ int chao_join_mate(struct task *chao)
         } else {
             mover_turn_to_target_by(chao, 0x200);
             if (mover->flags & MOVER_ON_FLOOR) {
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+                    mover->acc.x +=
+                        sincos.sin * chao_tuning.approach_acceleration;
+                    mover->acc.z +=
+                        sincos.cos * chao_tuning.approach_acceleration;
+                }
+#else
                 mover->acc.x +=
                     njSin(work->ang.y) * chao_tuning.approach_acceleration;
                 mover->acc.z +=
                     njCos(work->ang.y) * chao_tuning.approach_acceleration;
+#endif
             }
             contact = garden_hit_kind(chao, CHAO_PUSH_SHAPE, CHAO_BODY_HIT);
 #ifdef NONMATCHING
@@ -279,8 +291,20 @@ int chao_join_mate(struct task *chao)
                 partner = entry->task;
                 if (partner) {
                     egg_position = work->pos;
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's FSCA gives the sine and cosine at once
+                     */
+                    {
+                        shz_sincos_t sincos =
+                            shz_sincosu16((Uint16)work->ang.y);
+
+                        egg_position.x += sincos.sin * EGG_AHEAD;
+                        egg_position.z += sincos.cos * EGG_AHEAD;
+                    }
+#else
                     egg_position.x += njSin(work->ang.y) * EGG_AHEAD;
                     egg_position.z += njCos(work->ang.y) * EGG_AHEAD;
+#endif
                     chao_inherit_traits(partner, chao, &egg_gene);
                     slot = garden_unused_chao();
                     if (slot) {

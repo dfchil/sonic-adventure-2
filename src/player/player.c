@@ -41,8 +41,8 @@
 
 #ifdef NONMATCHING
 /* this side turns a vector by zam_vec3_turn_y, zam_vec3_turn_yxz and
- * zam_vec3_turn_zxy, in place of Ninja's matrices. for a finite vector they
- * give the shipped bits, as turn.h says */
+ * zam_vec3_turn_zxy, in place of Ninja's matrices. for a vector shorter than
+ * 10^38 they come near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -1115,8 +1115,7 @@ Bool player_upright(struct task_work *work)
     up.x = up.z = 0.0F;
     up.y = 1.0F;
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &up.x, &turned.x);
 #else
     matrix_push_unit();
@@ -1226,9 +1225,8 @@ Bool player_read_stick(struct task_work *work, struct player *record,
                             ahead.y = 0.0F;
                             ahead.z = 0.0F;
 #ifdef NONMATCHING
-                            /* for a finite vector, the kernel gives the bits of
-                             * the matrix calls below, as engine/dc/turn.h
-                             * says */
+                            /* the kernel turns by SH4ZAM in place of the matrix
+                             * calls below */
                             zam_vec3_turn_y(*angle, &ahead.x, &ahead.x);
 #else
                             njPushMatrixEx();
@@ -1831,8 +1829,7 @@ void player_accel_ground(struct task_work *work, struct player_motion *motion,
             ahead.x = 1.0F;
             ahead.y = ahead.z = 0.0F;
 #ifdef NONMATCHING
-            /* for a finite vector, the kernel gives the bits of the matrix
-             * calls below, as engine/dc/turn.h says */
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
             zam_vec3_turn_yxz(work->ang.x, -angle, work->ang.z, &ahead.x,
                               &dir.x);
 #else
@@ -2916,8 +2913,18 @@ void player_accel_climb(struct task_work *work, struct player_motion *motion,
             }
         } else {
             player_read_stick(work, record, &angle, &strength);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)angle);
+
+                x = strength * sincos.sin;
+                y = strength * sincos.cos;
+            }
+#else
             x = strength * njSin(angle);
             y = strength * njCos(angle);
+#endif
             acc.x = -(y * 0.8F);
             if (acc.x > 1.0F) {
                 acc.x = 1.0F;
@@ -3500,11 +3507,23 @@ void player_accel_launched(struct task_work *work, struct player_motion *motion,
     turn_from_world(work, &acc);
     if (work->flags & PLAYER_WORK_GROUNDED) {
         ball = record->ball;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over
+         * its magnitude, in place of FDIV. every character's top_speed is above
+         * 0, and so is each that a speed-up or the light attack's charge
+         * sets */
+        scale = shz_divf_fsrra(record->consts.gravity * (5.0F / 7.0F),
+                               record->consts.top_speed);
+        push.x = ball->hit.normal_speed.x * scale;
+        push.y = ball->hit.normal_speed.y * scale;
+        push.z = ball->hit.normal_speed.z * scale;
+#else
         scale =
             record->consts.top_speed / (record->consts.gravity * (5.0F / 7.0F));
         push.x = ball->hit.normal_speed.x / scale;
         push.y = ball->hit.normal_speed.y / scale;
         push.z = ball->hit.normal_speed.z / scale;
+#endif
         ball->hit.normal_speed.y = 0.0F;
         ball->hit.normal_speed.x = 0.0F;
         ball->hit.normal_speed.z = 0.0F;
@@ -3593,11 +3612,23 @@ void player_accel_roll(struct task_work *work, struct player_motion *motion,
     }
     if (work->flags & PLAYER_WORK_GROUNDED) {
         ball = record->ball;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over
+         * its magnitude, in place of FDIV. every character's top_speed is above
+         * 0, and so is each that a speed-up or the light attack's charge
+         * sets */
+        scale = shz_divf_fsrra(record->consts.gravity * (5.0F / 7.0F),
+                               record->consts.top_speed);
+        push.x = ball->hit.normal_speed.x * scale;
+        push.y = ball->hit.normal_speed.y * scale;
+        push.z = ball->hit.normal_speed.z * scale;
+#else
         scale =
             record->consts.top_speed / (record->consts.gravity * (5.0F / 7.0F));
         push.x = ball->hit.normal_speed.x / scale;
         push.y = ball->hit.normal_speed.y / scale;
         push.z = ball->hit.normal_speed.z / scale;
+#endif
         ball->hit.normal_speed.y = 0.0F;
         ball->hit.normal_speed.x = 0.0F;
         ball->hit.normal_speed.z = 0.0F;
@@ -4750,7 +4781,15 @@ int player_collide(struct task_work *work, struct player_motion *motion,
                 x = dir.x;
                 z = dir.z;
                 across = njSqrt((x * x) + (z * z));
+#ifdef NONMATCHING
+                /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1
+                 * over its magnitude, in place of FDIV. reach, the sum of the
+                 * two shapes' radii, is above 0 */
+                turn = (Angle)(acosf(shz_divf_fsrra(across, reach)) *
+                               ANGLE_PER_RADIAN);
+#else
                 turn = (Angle)(acosf(across / reach) * ANGLE_PER_RADIAN);
+#endif
                 from = (Angle)(atan2f(normal.z, normal.x) * ANGLE_PER_RADIAN) +
                        HALF_TURN;
                 if (angle_difference(from, (Angle)(atan2f(dir.z, dir.x) *
@@ -5711,10 +5750,20 @@ static int player_step_up(int slot, struct task_work *work,
         ball->radius = STEP_RADIUS_FAST;
     } else if (record->consts.trot_speed <= record->spd.x &&
                record->spd.x <= record->consts.full_speed) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over
+         * its magnitude, in place of FDIV. the arm above takes an spd.x of
+         * full_speed or more, so here full_speed lies above trot_speed */
+        ball->radius = shz_divf_fsrra(record->spd.x - record->consts.trot_speed,
+                                      record->consts.full_speed -
+                                          record->consts.trot_speed) +
+                       STEP_RADIUS_SLOW;
+#else
         ball->radius =
             ((record->spd.x - record->consts.trot_speed) /
              (record->consts.full_speed - record->consts.trot_speed)) +
             STEP_RADIUS_SLOW;
+#endif
     } else if (record->spd.x < record->consts.trot_speed) {
         /* @hack redundant: two arms that set the same radius, where one
          * would do */
@@ -5744,8 +5793,8 @@ static int player_step_up(int slot, struct task_work *work,
             }
             if (!upright_ground || (work->flags & PLAYER_WORK_ON_PATH)) {
 #ifdef NONMATCHING
-                /* for a finite vector, the kernel gives the bits of the matrix
-                 * calls below, as engine/dc/turn.h says */
+                /* the kernel turns by SH4ZAM in place of the matrix
+                 * calls below */
                 zam_vec3_turn_yxz(ball->hit.ang_x, -work->ang.y,
                                   ball->hit.ang_z, &radius.x, &radius.x);
 #else
@@ -6145,7 +6194,15 @@ static void ball_drop(struct player_motion *motion, struct player *record,
                     } else if (record->spd.x <= record->consts.running_speed) {
                         snap *= DROP_SLOW;
                     } else if (record->last_flags & PLAYER_WORK_GROUNDED) {
+#ifdef NONMATCHING
+                        /* faster: SH4ZAM multiplies by FSRRA of the divisor's
+                         * square, 1 over its magnitude, in place of FDIV. every
+                         * character's full_speed is above 0 */
+                        snap *= shz_divf_fsrra(record->spd.x,
+                                               record->consts.full_speed);
+#else
                         snap *= record->spd.x / record->consts.full_speed;
+#endif
                     }
                 }
             }
@@ -7580,8 +7637,17 @@ int player_collide_climb(struct task_work *work, struct player_motion *motion,
             } else {
                 if (normal.y > 0.0F) {
                     axis.x = -normal.x;
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM multiplies by FSRRA of the divisor's
+                     * square, 1 over its magnitude, in place of FDIV. this
+                     * arm's normal.y is above 0 */
+                    axis.y = shz_divf_fsrra((normal.x * normal.x) +
+                                                (normal.z * normal.z),
+                                            normal.y);
+#else
                     axis.y = ((normal.x * normal.x) + (normal.z * normal.z)) /
                              normal.y;
+#endif
                     axis.z = -normal.z;
                 } else {
                     axis.x = normal.x;
@@ -8032,8 +8098,7 @@ void turn_from_world(struct task_work *work, NJS_VECTOR *vector)
     local.y = *from++;
     local.z = *from;
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_zxy(-work->ang.x, work->ang.y, -work->ang.z, &local.x,
                       &vector->x);
 #else
@@ -8058,8 +8123,7 @@ void turn_to_world(struct task_work *work, NJS_VECTOR *vector)
     local.y = *from++;
     local.z = *from;
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &local.x,
                       &vector->x);
 #else
@@ -8092,8 +8156,7 @@ static void ground_turn_from_world(NJS_VECTOR *normal, NJS_VECTOR *vector,
     ang_z = -(Angle)(atan2f(normal->x, normal->y) * ANGLE_PER_RADIAN);
     ang_x = (Angle)(asinf(normal->z) * ANGLE_PER_RADIAN);
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_zxy(-ang_x, ang_y, -ang_z, &local.x, &vector->x);
 #else
     matrix_push_unit();
@@ -8125,8 +8188,7 @@ static void ground_turn_to_world(NJS_VECTOR *normal, NJS_VECTOR *vector,
     ang_z = -(Angle)(atan2f(normal->x, normal->y) * ANGLE_PER_RADIAN);
     ang_x = (Angle)(asinf(normal->z) * ANGLE_PER_RADIAN);
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_yxz(ang_x, -ang_y, ang_z, &local.x, &vector->x);
 #else
     matrix_push_unit();
@@ -8278,10 +8340,21 @@ void player_anim_step(struct player_anim *anim)
                          .motion->nbFrame;
             next_frames =
                 motion_table[anim->actions[anim->next].motion].motion->nbFrame;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1
+             * over its magnitude, in place of FDIV. frames is a count, never
+             * below 0 */
+            anim->start_frame =
+                shz_divf_fsrra((Float)next_frames *
+                                   ((Float)frames - anim->frame),
+                               (Float)frames) +
+                ((Float)next_frames * PACE_LEAD);
+#else
             anim->start_frame =
                 (((Float)next_frames * ((Float)frames - anim->frame)) /
                  (Float)frames) +
                 ((Float)next_frames * PACE_LEAD);
+#endif
             if (anim->start_frame >= (Float)next_frames) {
                 anim->start_frame -= (Float)next_frames;
             }
@@ -8647,8 +8720,16 @@ static void player_anim_make_blend(struct player_anim *anim)
                     if (end < start) {
                         span += prev->nbFrame;
                     }
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM multiplies by FSRRA of the divisor's
+                     * square, 1 over its magnitude, in place of FDIV. span is a
+                     * count of frames, never below 0 */
+                    share = shz_divf_fsrra(
+                        anim->frame - (Float)keys[start].keyframe, (Float)span);
+#else
                     share = (anim->frame - (Float)keys[start].keyframe) /
                             (Float)span;
+#endif
                     key->key[0] +=
                         (keys[end].key[0] - keys[start].key[0]) * share;
                     key->key[1] +=
@@ -8693,9 +8774,18 @@ static void player_anim_make_blend(struct player_anim *anim)
                         if (end < start) {
                             span += next->nbFrame;
                         }
+#ifdef NONMATCHING
+                        /* faster: SH4ZAM multiplies by FSRRA of the divisor's
+                         * square, 1 over its magnitude, in place of FDIV. span
+                         * is a count of frames, never below 0 */
+                        share = shz_divf_fsrra(anim->start_frame -
+                                                   (Float)keys[start].keyframe,
+                                               (Float)span);
+#else
                         share =
                             (anim->start_frame - (Float)keys[start].keyframe) /
                             (Float)span;
+#endif
                         key[1].key[0] +=
                             (keys[end].key[0] - keys[start].key[0]) * share;
                         key[1].key[1] +=
@@ -8743,8 +8833,16 @@ static void player_anim_make_blend(struct player_anim *anim)
                     if (end < start) {
                         span += prev->nbFrame;
                     }
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM multiplies by FSRRA of the divisor's
+                     * square, 1 over its magnitude, in place of FDIV. span is a
+                     * count of frames, never below 0 */
+                    share = shz_divf_fsrra(
+                        anim->frame - (Float)keys[start].keyframe, (Float)span);
+#else
                     share = (anim->frame - (Float)keys[start].keyframe) /
                             (Float)span;
+#endif
                     akey->key[0] +=
                         (Angle)((Float)angle_difference(keys[start].key[0],
                                                         keys[end].key[0]) *
@@ -8795,9 +8893,18 @@ static void player_anim_make_blend(struct player_anim *anim)
                         if (end < start) {
                             span += next->nbFrame;
                         }
+#ifdef NONMATCHING
+                        /* faster: SH4ZAM multiplies by FSRRA of the divisor's
+                         * square, 1 over its magnitude, in place of FDIV. span
+                         * is a count of frames, never below 0 */
+                        share = shz_divf_fsrra(anim->start_frame -
+                                                   (Float)keys[start].keyframe,
+                                               (Float)span);
+#else
                         share =
                             (anim->start_frame - (Float)keys[start].keyframe) /
                             (Float)span;
+#endif
                         akey[1].key[0] +=
                             (Angle)((Float)angle_difference(keys[start].key[0],
                                                             keys[end].key[0]) *
@@ -8874,8 +8981,17 @@ static void player_anim_make_blend(struct player_anim *anim)
                         if (end < start) {
                             span += prev->nbFrame;
                         }
+#ifdef NONMATCHING
+                        /* faster: SH4ZAM multiplies by FSRRA of the divisor's
+                         * square, 1 over its magnitude, in place of FDIV. span
+                         * is a count of frames, never below 0 */
+                        share = shz_divf_fsrra(anim->frame -
+                                                   (Float)keys[start].keyframe,
+                                               (Float)span);
+#else
                         share = (anim->frame - (Float)keys[start].keyframe) /
                                 (Float)span;
+#endif
                         skey->key[0] +=
                             (keys[end].key[0] - keys[start].key[0]) * share;
                         skey->key[1] +=
@@ -8920,9 +9036,19 @@ static void player_anim_make_blend(struct player_anim *anim)
                             if (end < start) {
                                 span += next->nbFrame;
                             }
+#ifdef NONMATCHING
+                            /* faster: SH4ZAM multiplies by FSRRA of the
+                             * divisor's square, 1 over its magnitude, in place
+                             * of FDIV. span is a count of frames, never below
+                             * 0 */
+                            share = shz_divf_fsrra(
+                                anim->start_frame - (Float)keys[start].keyframe,
+                                (Float)span);
+#else
                             share = (anim->start_frame -
                                      (Float)keys[start].keyframe) /
                                     (Float)span;
+#endif
                             skey[1].key[0] +=
                                 (keys[end].key[0] - keys[start].key[0]) * share;
                             skey[1].key[1] +=
@@ -12042,9 +12168,20 @@ Bool player_steer_to_target(struct task_work *work,
         distance = njSqrt((pos.x * pos.x) + (pos.z * pos.z));
         if (distance > best->across) {
             distance = best->across - (best->radius * LONG_AIM) - distance;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)ang);
+
+                spd.x = distance * sincos.cos;
+                spd.y = 0.0F;
+                spd.z = distance * sincos.sin;
+            }
+#else
             spd.x = distance * njCos(ang);
             spd.y = 0.0F;
             spd.z = distance * njSin(ang);
+#endif
         } else if (distance > best->across - (best->radius * LONG_AIM)) {
             /* a landing less than LONG_AIM radii short of the center keeps its
              * place. steering aims a fast fall at the target's near edge. the
@@ -12053,17 +12190,39 @@ Bool player_steer_to_target(struct task_work *work,
             if ((spd.x * spd.x) + (spd.z * spd.z) >
                 record->consts.running_speed) {
                 distance = best->across - best->radius - distance;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)ang);
+
+                    spd.x = distance * sincos.cos;
+                    spd.y = 0.0F;
+                    spd.z = distance * sincos.sin;
+                }
+#else
                 spd.x = distance * njCos(ang);
                 spd.y = 0.0F;
                 spd.z = distance * njSin(ang);
+#endif
             } else {
                 spd.x = spd.y = spd.z = 0.0F;
             }
         } else {
             distance = best->across - (best->radius * SHORT_AIM) - distance;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)ang);
+
+                spd.x = distance * sincos.cos;
+                spd.y = 0.0F;
+                spd.z = distance * sincos.sin;
+            }
+#else
             spd.x = distance * njCos(ang);
             spd.y = 0.0F;
             spd.z = distance * njSin(ang);
+#endif
         }
         /* @hack spelling: the steps in distance, where each division could
          * take the sum */

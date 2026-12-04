@@ -240,7 +240,15 @@ static void hatch_air_draw(struct task *task)
         if (i > 0) {
             advance_column();
         }
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's power by a whole exponent, by FMULs, where the
+         * runtime's powf takes a logarithm and an exponential. i runs below
+         * pass_count, so the exponent is a whole count, 0 or more */
+        size = SPRITE_SIZE(task) *
+               shz_powif(pass_size_ratio, (int)(pass_count - i - 1));
+#else
         size = SPRITE_SIZE(task) * powf(pass_size_ratio, pass_count - i - 1);
+#endif
         gray = LAST_GRAY - ((pass_count - i - 1) * GRAY_STEP);
         color = OPAQUE_BLACK + (gray << 16) + (gray << 8) + gray;
         njPtclSpriteStart(SPRITE_TEXTURE, color, TRANSLUCENT);

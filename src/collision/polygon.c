@@ -109,6 +109,21 @@
     ((((b)->u - (a)->u) * ((point)->v - (a)->v)) -                             \
      (((b)->v - (a)->v) * ((point)->u - (a)->u)))
 
+#ifdef NONMATCHING
+/* faster: SH4ZAM's normalize tests the square of the length for 0, and drops
+ * njScalor's FSQRT and compare. FSQRT gives 0 for a square of 0 alone, and
+ * FPSCR.DN makes 0 of a square below the least normal, so the test takes the
+ * arm the shipped one does. the scale is njUnitVector's FSRRA of the same
+ * square */
+/* the normal made a unit vector, or straight up when it has no length */
+#define UNIT_NORMAL(normal)                                                    \
+    (shz_vec3_deref(normal) = shz_vec3_normalize_or(                           \
+         shz_vec3_deref(normal), shz_vec3_init(0.0F, 1.0F, 0.0F)))
+
+/* the vector made a unit vector, or left with no length */
+#define UNIT_VECTOR(vector)                                                    \
+    (shz_vec3_deref(vector) = shz_vec3_normalize_safe(shz_vec3_deref(vector)))
+#else
 /* the normal made a unit vector, or straight up when it has no length */
 #define UNIT_NORMAL(normal)                                                    \
     if (njScalor(normal) == 0.0F) {                                            \
@@ -126,6 +141,7 @@
     } else {                                                                   \
         njUnitVector(vector);                                                  \
     }
+#endif
 
 /* the tilt about x and about z that turns y to a unit normal */
 #define NORMAL_ANG_X(normal) ((Angle)(asinf((normal).z) * ANGLE_PER_RADIAN))
@@ -707,7 +723,15 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
                 }
                 contact->hit.ang_z = NORMAL_ANG_Z(contact->hit.normal);
                 contact->hit.ang_x = NORMAL_ANG_X(contact->hit.normal);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's transpose, the inverse of a turn with no
+                 * move. the matrix is the unit matrix turned about x and then
+                 * y, orthonormal to FSCA's rounding
+                 * (test_zam.TurnedUnitMatrices) */
+                shz_xmtrx_transpose();
+#else
                 njInvertMatrix(NULL);
+#endif
                 foot.x = pos.x;
                 foot.y = 0.0F;
                 foot.z = pos.z;
@@ -791,7 +815,13 @@ static void sweep_take_nearest(struct polygon_ball *ball, struct sweep *sweep)
     ball->hit.normal_speed = contact->hit.normal_speed;
     sum.hit.point.x = sum.hit.point.y = sum.hit.point.z = 0.0F;
     sum.hit.pos.x = sum.hit.pos.y = sum.hit.pos.z = 0.0F;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA of the square, which takes the magnitude, in place
+     * of a divide */
+    scale = shz_invf_fsrra((Float)sweep->count);
+#else
     scale = 1.0F / (Float)sweep->count;
+#endif
     for (i = sweep->count, contact = sweep->contacts; i > 0; i--) {
         sum.hit.point.x += scale * contact->hit.point.x;
         sum.hit.point.y += scale * contact->hit.point.y;
@@ -818,9 +848,15 @@ static NJS_OBJECT *sweep_tree(struct polygon_ball *ball, NJS_OBJECT *object,
             njTranslateEx((NJS_VECTOR *)object->pos);
         }
         if (!(object->evalflags & NJD_EVAL_UNIT_ANG)) {
+#ifdef NONMATCHING
+            /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+             * of the calls below */
+            njRotateXYZ(NULL, object->ang[0], object->ang[1], object->ang[2]);
+#else
             njRotateZ(NULL, object->ang[2]);
             njRotateY(NULL, object->ang[1]);
             njRotateX(NULL, object->ang[0]);
+#endif
         }
         if (!(object->evalflags & NJD_EVAL_UNIT_SCL)) {
             njScaleEx((NJS_VECTOR *)object->scl);
@@ -856,9 +892,15 @@ Bool polygon_sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
         njTranslateEx((NJS_VECTOR *)object->pos);
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_ANG)) {
+#ifdef NONMATCHING
+        /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+         * of the calls below */
+        njRotateXYZ(NULL, object->ang[0], object->ang[1], object->ang[2]);
+#else
         njRotateZ(NULL, object->ang[2]);
         njRotateY(NULL, object->ang[1]);
         njRotateX(NULL, object->ang[0]);
+#endif
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_SCL)) {
         njScaleEx((NJS_VECTOR *)object->scl);
@@ -1152,9 +1194,15 @@ static NJS_OBJECT *mesh_add_tree(NJS_OBJECT *object, Uint32 flags,
 
     njPushMatrixEx();
     njTranslateEx((NJS_VECTOR *)object->pos);
+#ifdef NONMATCHING
+    /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+     * of the calls below */
+    njRotateXYZ(NULL, object->ang[0], object->ang[1], object->ang[2]);
+#else
     njRotateZ(NULL, object->ang[2]);
     njRotateY(NULL, object->ang[1]);
     njRotateX(NULL, object->ang[0]);
+#endif
     njScaleEx((NJS_VECTOR *)object->scl);
     child = object->child;
     while (child != NULL) {
@@ -1506,9 +1554,15 @@ Bool collision_mesh_update(void)
             njPushMatrix(matrix);
             root = *object;
             njTranslateEx((NJS_VECTOR *)root->pos);
+#ifdef NONMATCHING
+            /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+             * of the calls below */
+            njRotateXYZ(NULL, root->ang[0], root->ang[1], root->ang[2]);
+#else
             njRotateZ(NULL, root->ang[2]);
             njRotateY(NULL, root->ang[1]);
             njRotateX(NULL, root->ang[0]);
+#endif
             njScaleEx((NJS_VECTOR *)root->scl);
             center.x = root->model->center.x;
             center.y = root->model->center.y;
@@ -1961,6 +2015,10 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
          * rest would do */
         triangle_normal((Float *)&tri[0], (Float *)&tri[1], (Float *)&tri[2],
                         (Float *)&normal);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's normalize, as UNIT_NORMAL says */
+        UNIT_NORMAL(&normal);
+#else
         if (njScalor(&normal) == 0.0F) {
             /* @hack redundant: the stores in a loop of one pass */
             do {
@@ -1971,6 +2029,7 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
         } else {
             njUnitVector(&normal);
         }
+#endif
         if (normal.y > UPRIGHT_NORMAL) {
             ang_x = 0;
             ang_y = 0;
@@ -2129,7 +2188,15 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
                 } while (0);
                 contact.hit.ang_z = NORMAL_ANG_Z(contact.hit.normal);
                 contact.hit.ang_x = NORMAL_ANG_X(contact.hit.normal);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's transpose, the inverse of a turn with no
+                 * move. the matrix is the unit matrix turned about x and then
+                 * y, orthonormal to FSCA's rounding
+                 * (test_zam.TurnedUnitMatrices) */
+                shz_xmtrx_transpose();
+#else
                 njInvertMatrix(NULL);
+#endif
                 stride.x = pos.x;
                 stride.y = 0.0F;
                 stride.z = pos.z;
@@ -2259,7 +2326,13 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
             ball->hit.pos.y += touched->contact.hit.pos.y;
             ball->hit.pos.z += touched->contact.hit.pos.z;
         }
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSRRA of the square, which takes the magnitude, in
+         * place of a divide */
+        scale = shz_invf_fsrra((Float)touch_polygon_count);
+#else
         scale = 1.0F / touch_polygon_count;
+#endif
         ball->hit.point.x *= scale;
         ball->hit.point.y *= scale;
         ball->hit.point.z *= scale;
@@ -2372,6 +2445,10 @@ Bool polygon_cast_ray(struct ray_query *query)
                     DOT(&normal, &dir) > -GRAZING) {
                     continue;
                 }
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's normalize, as UNIT_NORMAL says */
+                UNIT_NORMAL(&normal);
+#else
                 /* @hack redundant: an else after the continue */
                 else if (njScalor(&normal) == 0.0F) {
                     normal.x = 0.0F;
@@ -2380,6 +2457,7 @@ Bool polygon_cast_ray(struct ray_query *query)
                 } else {
                     njUnitVector(&normal);
                 }
+#endif
                 gap = (normal.x * origin.x) + (normal.y * origin.y) +
                       (normal.z * origin.z);
                 gap *= gap;
@@ -2431,7 +2509,15 @@ Bool polygon_cast_ray(struct ray_query *query)
                         query->length) {
                         break;
                     }
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's transpose, the inverse of a turn with no
+                     * move. the matrix is the unit matrix turned about x and
+                     * then y, orthonormal to FSCA's rounding
+                     * (test_zam.TurnedUnitMatrices) */
+                    shz_xmtrx_transpose();
+#else
                     njInvertMatrix(NULL);
+#endif
                     njCalcPoint(NULL, &at, &out);
                     at.x = out.x + v0->x;
                     at.y = out.y + v0->y;
@@ -2501,6 +2587,9 @@ Bool polygon_find_near_heights(struct height_probe *probe, Float radius)
     return any;
 }
 
+#ifdef NONMATCHING
+/* engine/dc/unfused.c defines polygon_normal for make dc */
+#else
 void polygon_normal(const Float *v0, const Float *v1, const Float *v2,
                     Float *normal)
 {
@@ -2526,6 +2615,7 @@ void polygon_normal(const Float *v0, const Float *v1, const Float *v2,
     normal[1] = (ux * vz) - (uz * vx);
     normal[2] = (uy * vx) - (ux * vy);
 }
+#endif
 
 Bool collision_segment_nearest(NJS_POINT3 *start, NJS_POINT3 *end,
                                NJS_POINT3 *point, NJS_POINT3 *nearest,
@@ -2676,9 +2766,15 @@ Bool polygon_find_nearest_height(struct level_probe *probe, NJS_OBJECT *object,
         njTranslateEx((NJS_VECTOR *)object->pos);
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_ANG)) {
+#ifdef NONMATCHING
+        /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+         * of the calls below */
+        njRotateXYZ(NULL, object->ang[0], object->ang[1], object->ang[2]);
+#else
         njRotateZ(NULL, object->ang[2]);
         njRotateY(NULL, object->ang[1]);
         njRotateX(NULL, object->ang[0]);
+#endif
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_SCL)) {
         njScaleEx((NJS_VECTOR *)object->scl);
@@ -2747,13 +2843,13 @@ Bool polygon_find_nearest_height(struct level_probe *probe, NJS_OBJECT *object,
                  * the stack, from v0's own slot on, not the corner v0
                  * points at (0x8c0168d2, 0x8c0168d6, 0x8c0168da) */
 #ifdef NONMATCHING
-                /* this side keeps the reads the tag above describes. SHC's
-                 * frame holds v0, strips and edge.x from v0's slot on. this
-                 * side reads those three by name, each as a Float. an address
-                 * or a count read as a Float lies within 1e-30 of 0. so the
-                 * test decides alike on both sides */
-                dx = px - *(Float *)&v0;
-                dy = py - *(Float *)&strips;
+                /* this side keeps the result of the tag above. SHC's frame
+                 * holds v0, strips and edge.x from v0's slot on. a Dreamcast
+                 * address or a count read as a Float lies within 1e-30 of 0,
+                 * so this side takes the first two as 0, and the test decides
+                 * alike on both sides */
+                dx = px;
+                dy = py;
                 dz = pz - edge.x;
 #else
                 slot = (Float *)&v0;
@@ -2767,11 +2863,11 @@ Bool polygon_find_nearest_height(struct level_probe *probe, NJS_OBJECT *object,
                 /* @bug memory: the second reads them from v1's own slot on
                  * (0x8c0168f6, 0x8c0168fc, 0x8c016902) */
 #ifdef NONMATCHING
-                /* this side keeps the reads, as for the first test: SHC's
+                /* this side keeps the result, as for the first test: SHC's
                  * frame holds v1, v0 and strips from v1's slot on */
-                dx = px - *(Float *)&v1;
-                dy = py - *(Float *)&v0;
-                dz = pz - *(Float *)&strips;
+                dx = px;
+                dy = py;
+                dz = pz;
 #else
                 slot = (Float *)&v1;
                 dx = px - *slot++;
@@ -2784,11 +2880,11 @@ Bool polygon_find_nearest_height(struct level_probe *probe, NJS_OBJECT *object,
                 /* @bug memory: the third reads them from v2's own slot on
                  * (0x8c01691e, 0x8c016922, 0x8c016926) */
 #ifdef NONMATCHING
-                /* this side keeps the reads, as for the first test: SHC's
+                /* this side keeps the result, as for the first test: SHC's
                  * frame holds v2, v1 and v0 from v2's slot on */
-                dx = px - *(Float *)&v2;
-                dy = py - *(Float *)&v1;
-                dz = pz - *(Float *)&v0;
+                dx = px;
+                dy = py;
+                dz = pz;
 #else
                 slot = (Float *)&v2;
                 dx = px - *slot++;
@@ -2892,9 +2988,15 @@ static Bool find_model_heights_near(struct height_probe *probe,
         njTranslateEx((NJS_VECTOR *)object->pos);
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_ANG)) {
+#ifdef NONMATCHING
+        /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+         * of the calls below */
+        njRotateXYZ(NULL, object->ang[0], object->ang[1], object->ang[2]);
+#else
         njRotateZ(NULL, object->ang[2]);
         njRotateY(NULL, object->ang[1]);
         njRotateX(NULL, object->ang[0]);
+#endif
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_SCL)) {
         njScaleEx((NJS_VECTOR *)object->scl);
@@ -2936,12 +3038,12 @@ static Bool find_model_heights_near(struct height_probe *probe,
                  * stack, from v0's own slot on, not the corner v0 points at
                  * (0x8c016d76, 0x8c016d7c, 0x8c016d82) */
 #ifdef NONMATCHING
-                /* this side keeps the reads the tag above describes, as
+                /* this side keeps the result of the tag above, as
                  * polygon_find_nearest_height's does. SHC's frame holds v0, v2
                  * and i from v0's slot on */
-                dx = *pos++ - *(Float *)&v0;
-                dy = *pos++ - *(Float *)&v2;
-                dz = *pos - *(Float *)&i;
+                dx = *pos++;
+                dy = *pos++;
+                dz = *pos;
 #else
                 slot = (Float *)&v0;
                 dx = *pos++ - *slot++;
@@ -3057,9 +3159,15 @@ Bool polygon_find_model_sides(struct surface_probe *probe, NJS_OBJECT *object,
         njTranslateEx((NJS_VECTOR *)object->pos);
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_ANG)) {
+#ifdef NONMATCHING
+        /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+         * of the calls below */
+        njRotateXYZ(NULL, object->ang[0], object->ang[1], object->ang[2]);
+#else
         njRotateZ(NULL, object->ang[2]);
         njRotateY(NULL, object->ang[1]);
         njRotateX(NULL, object->ang[0]);
+#endif
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_SCL)) {
         njScaleEx((NJS_VECTOR *)object->scl);
@@ -3101,12 +3209,12 @@ Bool polygon_find_model_sides(struct surface_probe *probe, NJS_OBJECT *object,
                  * stack, from v0's own slot on, not the corner v0 points at
                  * (0x8c017222, 0x8c01722a, 0x8c017230) */
 #ifdef NONMATCHING
-                /* this side keeps the reads the tag above describes, as
+                /* this side keeps the result of the tag above, as
                  * polygon_find_nearest_height's does. SHC's frame holds v0,
                  * object and v2 from v0's slot on */
-                dx = *pos++ - *(Float *)&v0;
-                dy = *pos++ - *(Float *)&object;
-                dz = *pos - *(Float *)&v2;
+                dx = *pos++;
+                dy = *pos++;
+                dz = *pos;
 #else
                 slot = (Float *)&v0;
                 dx = *pos++ - *slot++;
@@ -3291,9 +3399,15 @@ Bool polygon_find_model_heights(struct height_probe *probe, NJS_OBJECT *object)
         njTranslateEx((NJS_VECTOR *)object->pos);
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_ANG)) {
+#ifdef NONMATCHING
+        /* faster: njRotateXYZ's fused turn by SH4ZAM, in the order z, y, x
+         * of the calls below */
+        njRotateXYZ(NULL, object->ang[0], object->ang[1], object->ang[2]);
+#else
         njRotateZ(NULL, object->ang[2]);
         njRotateY(NULL, object->ang[1]);
         njRotateX(NULL, object->ang[0]);
+#endif
     }
     if (!(object->evalflags & NJD_EVAL_UNIT_SCL)) {
         njScaleEx((NJS_VECTOR *)object->scl);

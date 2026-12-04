@@ -557,11 +557,26 @@ static void garden_tree_step(struct task *tree)
                     (void)initial;
                     fruit->shakes_left = SHAKES_TO_DROP();
                     fruit->target_growth = fruit->growth = FRUIT_START();
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's FSCA gives the sine and cosine at once
+                     */
+                    {
+                        shz_sincos_t sincos =
+                            shz_sincosu16((Uint16)work->tilt_direction);
+
+                        velocity.x = (sincos.sin * 0.03F) +
+                                     ((0.5F - RANDOM_UNIT()) * 0.01F);
+                        velocity.y = 0;
+                        velocity.z = (sincos.cos * 0.03F) +
+                                     ((0.5F - RANDOM_UNIT()) * 0.01F);
+                    }
+#else
                     velocity.x = (njSin(work->tilt_direction) * 0.03F) +
                                  ((0.5F - RANDOM_UNIT()) * 0.01F);
                     velocity.y = 0;
                     velocity.z = (njCos(work->tilt_direction) * 0.03F) +
                                  ((0.5F - RANDOM_UNIT()) * 0.01F);
+#endif
                     if (RANDOM_UNIT() < 0.5F) {
                         velocity.x *= -1.0F;
                         velocity.z *= -1.0F;

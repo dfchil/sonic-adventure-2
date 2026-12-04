@@ -474,7 +474,16 @@ static void bubbles_step(struct task *task)
         if (limit > distance && distance > PUSH_MIN_SQUARED) {
             Float *at;
 
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA of distance, in place of a root and a
+             * divide. the test above holds distance above PUSH_MIN_SQUARED,
+             * a normal positive float, and below the square of a bubble's
+             * reach. scale stays positive, so dy keeps its sign for the test
+             * below */
+            scale = (reach + PUSH_CLEAR) * shz_inv_sqrtf_fsrra(distance);
+#else
             scale = (reach + PUSH_CLEAR) / njSqrt(distance);
+#endif
             dx *= scale;
             /* @hack spelling: at stepped through the bubble's pos, and at[1]
              * for its z, where bubble->pos.x and the like would do */

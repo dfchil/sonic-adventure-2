@@ -236,8 +236,18 @@ static int flee_player(struct task *chao)
     }
     mover_turn_to_target_by(chao, TURN_STEP);
     if (mover->flags & MOVER_ON_FLOOR) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+            mover->acc.x = sincos.sin * chao_tuning.flee_acceleration;
+            mover->acc.z = sincos.cos * chao_tuning.flee_acceleration;
+        }
+#else
         mover->acc.x = njSin(work->ang.y) * chao_tuning.flee_acceleration;
         mover->acc.z = njCos(work->ang.y) * chao_tuning.flee_acceleration;
+#endif
     }
     chao_set_motion_speed(chao, njScalor(&mover->spd) * RUN_MOTION_RATE);
     return BEHAVIOR_CONTINUE;

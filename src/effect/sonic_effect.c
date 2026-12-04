@@ -1310,10 +1310,23 @@ static void sparkle_light_step(struct task *task)
     /* @hack spelling: ang.y set in the same statement as ang_y, where two
      * statements would do */
     ang_y = work->ang.y = work->ang.y + LIGHT_TURN(work);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives each angle's sine and cosine at once */
+    {
+        shz_sincos_t turn_x = shz_sincosu16((Uint16)ang_x);
+        shz_sincos_t turn_y = shz_sincosu16((Uint16)ang_y);
+
+        sin_x = turn_x.sin;
+        sin_y = turn_y.sin;
+        cos_x = turn_x.cos;
+        cos_y = turn_y.cos;
+    }
+#else
     sin_x = njSin(ang_x);
     sin_y = njSin(ang_y);
     cos_x = njCos(ang_x);
     cos_y = njCos(ang_y);
+#endif
     work->pos.x = middle.x + (radius * sin_y * cos_x);
     work->pos.z = middle.z + (radius * cos_x * cos_y);
     work->pos.y = middle.y + (radius * sin_x);
@@ -1404,10 +1417,23 @@ void sparkle_light_create(int player)
     ang_x = work->ang.x =
         (Angle)(rand() * (LIGHT_TILT_SPAN * RAND_SCALE)) + LIGHT_TILT_MIN;
     ang_y = work->ang.y = (Angle)RANDOM_TURN();
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives each angle's sine and cosine at once */
+    {
+        shz_sincos_t turn_x = shz_sincosu16((Uint16)ang_x);
+        shz_sincos_t turn_y = shz_sincosu16((Uint16)ang_y);
+
+        sin_x = turn_x.sin;
+        sin_y = turn_y.sin;
+        cos_x = turn_x.cos;
+        cos_y = turn_y.cos;
+    }
+#else
     sin_x = njSin(ang_x);
     sin_y = njSin(ang_y);
     cos_x = njCos(ang_x);
     cos_y = njCos(ang_y);
+#endif
     LIGHT_TURN(work) =
         (Angle)(rand() * (LIGHT_TURN_SPAN * RAND_SCALE)) + LIGHT_TURN_MIN;
     middle.x = (charger->pos.x + charger->collision->shapes->center.x) * 0.5F;
@@ -1477,10 +1503,23 @@ static void spin_charge_light_step(struct task *task)
     /* @hack spelling: ang.y set in the same statement as ang_y, where two
      * statements would do */
     ang_y = work->ang.y = work->ang.y + LIGHT_TURN(work);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives each angle's sine and cosine at once */
+    {
+        shz_sincos_t turn_x = shz_sincosu16((Uint16)ang_x);
+        shz_sincos_t turn_y = shz_sincosu16((Uint16)ang_y);
+
+        sin_x = turn_x.sin;
+        sin_y = turn_y.sin;
+        cos_x = turn_x.cos;
+        cos_y = turn_y.cos;
+    }
+#else
     sin_x = njSin(ang_x);
     sin_y = njSin(ang_y);
     cos_x = njCos(ang_x);
     cos_y = njCos(ang_y);
+#endif
     work->pos.x = middle.x + (radius * sin_y * cos_x);
     work->pos.z = middle.z + (radius * cos_x * cos_y);
     work->pos.y = middle.y + (radius * sin_x);
@@ -1563,10 +1602,23 @@ void spin_charge_light_create(int player)
     ang_x = work->ang.x =
         (Angle)(rand() * (LIGHT_TILT_SPAN * RAND_SCALE)) + LIGHT_TILT_MIN;
     ang_y = work->ang.y = (Angle)RANDOM_TURN();
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives each angle's sine and cosine at once */
+    {
+        shz_sincos_t turn_x = shz_sincosu16((Uint16)ang_x);
+        shz_sincos_t turn_y = shz_sincosu16((Uint16)ang_y);
+
+        sin_x = turn_x.sin;
+        sin_y = turn_y.sin;
+        cos_x = turn_x.cos;
+        cos_y = turn_y.cos;
+    }
+#else
     sin_x = njSin(ang_x);
     sin_y = njSin(ang_y);
     cos_x = njCos(ang_x);
     cos_y = njCos(ang_y);
+#endif
     LIGHT_TURN(work) =
         (Angle)(rand() * (LIGHT_TURN_SPAN * RAND_SCALE)) + LIGHT_TURN_MIN;
     if (player_character(player) == PLAYER_SHADOW) {

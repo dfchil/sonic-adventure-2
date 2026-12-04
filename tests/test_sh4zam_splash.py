@@ -81,10 +81,14 @@ class Sh4zamSplash(unittest.TestCase):
         size = self.lib.sh4zam_splash_pvm_size()
         self.assertEqual(size, EXPECTED_PVM_BYTES)
 
-        # Reject NULL and undersized buffers.
+        # Reject NULL and undersized buffers, writing nothing. The buffer
+        # starts nonzero, so the build must write each byte the checks read,
+        # and runs 16 bytes past the archive, which the build leaves alone.
         self.assertEqual(self.lib.sh4zam_splash_build_pvm(None, size), 0)
-        buf = ctypes.create_string_buffer(size)
+        fill = b'\xa5' * (size + 16)
+        buf = ctypes.create_string_buffer(fill, len(fill))
         self.assertEqual(self.lib.sh4zam_splash_build_pvm(buf, size - 1), 0)
+        self.assertEqual(buf.raw, fill)
 
         # Build the full PVM archive and validate it through engine/dc/pvm.c.
         self.assertEqual(self.lib.sh4zam_splash_build_pvm(buf, size), 1)
@@ -92,6 +96,8 @@ class Sh4zamSplash(unittest.TestCase):
         self.assertEqual(self.lib.texture_pvm_count(buf, size - 1), 0)
 
         raw = buf.raw
+        self.assertEqual(raw[size:], fill[size:])
+        raw = raw[:size]
         # PVMH chunk (48 bytes total, padded for 32-byte-aligned texels at offset 64).
         self.assertEqual(raw[0:4], b'PVMH')
         pvmh_size, status, count, entry_num, global_index = struct.unpack_from('<IHHHI', raw, 4)
@@ -109,7 +115,6 @@ class Sh4zamSplash(unittest.TestCase):
         self.assertEqual((width, height), (512, 256))
 
         texels = raw[64:]
-        self.assertEqual(len(texels), 512 * 256 * 2)
         # Right padding columns (384..511) must be pure black on every row.
         pad_row = bytes((512 - 384) * 2)
         for y in range(256):

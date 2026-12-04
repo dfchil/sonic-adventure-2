@@ -2,6 +2,13 @@
 #include <float_bits.h>
 #include <mathf.h>
 
+#ifdef DREAMCAST
+#ifdef NONMATCHING
+/* mathf.h runs a C call of logf by SH4ZAM's. this side defines the
+ * runtime's own */
+#undef logf
+#endif
+#endif
 float logf(float x)
 {
     float result;

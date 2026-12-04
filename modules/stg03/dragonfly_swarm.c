@@ -16,6 +16,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. a way to a target
+ * within the box lies far below 10^38, so it comes near the shipped floats,
+ * as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the low byte of the work's ang.x, plus 1, is the count of dragonflies */
 #define COUNT_BYTE 0xff
@@ -286,11 +292,17 @@ static void dragonfly_swarm_steer(struct task *task, struct swarm_fly *fly)
             if (turn < -MAX_STEER) {
                 turn = -MAX_STEER;
             }
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls
+             * below */
+            zam_vec3_turn_y(turn - target_ang + moving, &way.x, &way.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, turn - target_ang + moving);
             njCalcVector(NULL, &way, &way);
             njPopMatrix(1);
+#endif
         }
         fly->ang.z = -(turn / 2);
     } else {
@@ -432,7 +444,15 @@ static void dragonfly_swarm_step(struct task *task)
         }
         length = njScalor(&fly->spd);
         if (length > swarm_top_speed) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA in place of a divide. length passes
+             * swarm_top_speed, which nothing changes from 3, so it is
+             * positive and well inside FSRRA's range. the quotient only
+             * holds the fly's speed to the top, and the swarm draws alone */
+            length = shz_divf_fsrra(swarm_top_speed, length);
+#else
             length = swarm_top_speed / length;
+#endif
             /* @hack spelling: a Float pointer stepped through spd, where
              * the members scaled one by one would do */
             {

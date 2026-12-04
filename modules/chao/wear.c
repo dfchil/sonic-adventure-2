@@ -174,9 +174,20 @@ static int throw_headgear(struct task *chao)
                 (void)held_work;
                 (void)x;
                 heading = chao->work->ang.y + THROW_ANGLE;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                    velocity.x = sincos.sin * 0.3F;
+                    velocity.y = 0.7F;
+                    velocity.z = sincos.cos * 0.3F;
+                }
+#else
                 velocity.x = njSin(heading) * 0.3F;
                 velocity.y = 0.7F;
                 velocity.z = njCos(heading) * 0.3F;
+#endif
                 mover_set_spd(item, &velocity);
             }
             garden_separate_partners(chao);

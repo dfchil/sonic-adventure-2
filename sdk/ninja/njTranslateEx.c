@@ -2,8 +2,7 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the same
- * FTRV */
+/* faster: ninja_zam.h's helper runs the same FTRV inline */
 #undef njTranslateEx
 void njTranslateEx(NJS_VECTOR *v)
 {

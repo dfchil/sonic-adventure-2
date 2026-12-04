@@ -1,7 +1,7 @@
 /* The SH4ZAM splash shown by OTHERPRINT.PRS in the Dreamcast GCC build.
  * The 384x256 artwork is stored as a 48-color RLE bitmap inside the overlay
- * and unpacked into a temporary 512x256 RGB565 PVM archive while the splash
- * is on screen. */
+ * and unpacked into a temporary 512x256 RGB565 PVM archive, which lasts only
+ * while the splash's texture loads. */
 #ifndef ENGINE_DC_SH4ZAM_SPLASH_H
 #define ENGINE_DC_SH4ZAM_SPLASH_H
 

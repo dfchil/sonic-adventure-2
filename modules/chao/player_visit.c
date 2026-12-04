@@ -230,8 +230,18 @@ static int follow_liked_player(struct task *chao)
     }
     mover_turn_to_player_by(chao, FOLLOW_TURN, 0);
     if (mover->flags & MOVER_ON_FLOOR) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+            mover->acc.x = sincos.sin * chao_tuning.walk_speed;
+            mover->acc.z = sincos.cos * chao_tuning.walk_speed;
+        }
+#else
         mover->acc.x = njSin(work->base.ang.y) * chao_tuning.walk_speed;
         mover->acc.z = njCos(work->base.ang.y) * chao_tuning.walk_speed;
+#endif
     }
     return BEHAVIOR_CONTINUE;
 }

@@ -128,8 +128,18 @@ static int find_planting_spot(struct task *chao)
         return BEHAVIOR_FINISH;
     }
     if (mover->flags & MOVER_ON_FLOOR) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+            mover->acc.x = sincos.sin * chao_tuning.walk_speed * 0.8F;
+            mover->acc.z = sincos.cos * chao_tuning.walk_speed * 0.8F;
+        }
+#else
         mover->acc.x = njSin(work->base.ang.y) * chao_tuning.walk_speed * 0.8F;
         mover->acc.z = njCos(work->base.ang.y) * chao_tuning.walk_speed * 0.8F;
+#endif
     }
     speed = njScalor(&mover->spd);
     chao_set_motion_speed(chao, speed * 18.0F);
@@ -257,8 +267,18 @@ int chao_approach_plant(struct task *chao)
         chao_set_behavior(chao, chao_prepare_to_water);
     }
     if (mover->flags & MOVER_ON_FLOOR) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+            mover->acc.x = sincos.sin * chao_tuning.walk_speed * 0.8F;
+            mover->acc.z = sincos.cos * chao_tuning.walk_speed * 0.8F;
+        }
+#else
         mover->acc.x = njSin(work->base.ang.y) * chao_tuning.walk_speed * 0.8F;
         mover->acc.z = njCos(work->base.ang.y) * chao_tuning.walk_speed * 0.8F;
+#endif
     }
     chao_set_motion_speed(chao, njScalor(&mover->spd) * 18.0F);
     return BEHAVIOR_CONTINUE;
@@ -345,9 +365,20 @@ static int water_plant(struct task *chao)
         if (chao_motion_held(chao)) {
             work = chao->work;
             yaw = work->ang.y;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+                position.x = (sincos.sin * 4.0F) + work->pos.x;
+                position.y = work->pos.y;
+                position.z = (sincos.cos * 4.0F) + work->pos.z;
+            }
+#else
             position.x = (njSin(yaw) * 4.0F) + work->pos.x;
             position.y = work->pos.y;
             position.z = (njCos(yaw) * 4.0F) + work->pos.z;
+#endif
             garden_timed_enemy_field(GARDEN_WATER_HIT, &position, 5.0F, 10);
             return BEHAVIOR_FINISH;
         }

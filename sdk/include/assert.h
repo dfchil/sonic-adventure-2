@@ -3,7 +3,10 @@
  * NDEBUG as it then stands, as C requires. so the header has no include
  * guard. under NDEBUG, assert checks nothing. otherwise a false assertion
  * runs TRAPA #0xc3, GDB's breakpoint on SH. it runs the trap again each time
- * the trap's handler returns */
+ * the trap's handler returns. its memory clobber is a barrier to GCC alone:
+ * GCC makes each store the code orders before the trap ahead of it, so the
+ * handler, on the same processor, reads memory as the code wrote it. a local
+ * GCC keeps in a register stays there */
 #undef assert
 #ifdef NDEBUG
 #define assert(expression) ((void)0)
@@ -11,7 +14,7 @@
 #define assert(expression)                                                     \
     ((expression) ? (void)0 : ({                                               \
         for (;;) {                                                             \
-            __asm__ volatile("trapa #0xc3");                                   \
+            __asm__ volatile("trapa #0xc3" : : : "memory");                    \
         }                                                                      \
     }))
 #endif

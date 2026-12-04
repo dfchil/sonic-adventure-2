@@ -40,20 +40,6 @@
 
 static Float mover_player_distance(struct task *task, int player);
 
-#ifdef NONMATCHING
-/* the squared distance from pos to point, summed as SHC's code sums it. SHC
- * squares the y difference by FMUL, then adds the x and z squares by FMAC.
- * the sum thus rounds as the console's does */
-static Float distance2(const NJS_POINT3 *point, const NJS_POINT3 *pos)
-{
-    Float dx = point->x - pos->x;
-    Float dy = point->y - pos->y;
-    Float dz = point->z - pos->z;
-
-    return __builtin_fmaf(dz, dz, __builtin_fmaf(dx, dx, dy * dy));
-}
-#endif
-
 struct mover *mover_alloc(struct task *task)
 {
     struct mover *mover;
@@ -223,8 +209,8 @@ Float mover_target_distance(struct task *task)
     Float squared;
 
 #ifdef NONMATCHING
-    /* summed by distance2, as SHC's FMACs round the sum */
-    squared = distance2(point, pos);
+    /* faster: SH4ZAM's squared distance in place of the shipped sum */
+    squared = shz_vec3_distance_sqr(shz_vec3_deref(point), shz_vec3_deref(pos));
 #else
     squared = ((point->x - pos->x) * (point->x - pos->x)) +
               ((point->y - pos->y) * (point->y - pos->y)) +
@@ -240,8 +226,8 @@ Float mover_target_distance2(struct task *task)
     NJS_POINT3 *pos = &task->work->pos;
 
 #ifdef NONMATCHING
-    /* summed by distance2, as SHC's FMACs round the sum */
-    return distance2(point, pos);
+    /* faster: SH4ZAM's squared distance in place of the shipped sum */
+    return shz_vec3_distance_sqr(shz_vec3_deref(point), shz_vec3_deref(pos));
 #else
     return ((point->x - pos->x) * (point->x - pos->x)) +
            ((point->y - pos->y) * (point->y - pos->y)) +
@@ -300,8 +286,8 @@ Float mover_home_distance(struct task *task)
     Float squared;
 
 #ifdef NONMATCHING
-    /* summed by distance2, as SHC's FMACs round the sum */
-    squared = distance2(point, pos);
+    /* faster: SH4ZAM's squared distance in place of the shipped sum */
+    squared = shz_vec3_distance_sqr(shz_vec3_deref(point), shz_vec3_deref(pos));
 #else
     squared = ((point->x - pos->x) * (point->x - pos->x)) +
               ((point->y - pos->y) * (point->y - pos->y)) +
@@ -317,8 +303,8 @@ Float mover_home_distance2(struct task *task)
     NJS_POINT3 *pos = &task->work->pos;
 
 #ifdef NONMATCHING
-    /* summed by distance2, as SHC's FMACs round the sum */
-    return distance2(point, pos);
+    /* faster: SH4ZAM's squared distance in place of the shipped sum */
+    return shz_vec3_distance_sqr(shz_vec3_deref(point), shz_vec3_deref(pos));
 #else
     return ((point->x - pos->x) * (point->x - pos->x)) +
            ((point->y - pos->y) * (point->y - pos->y)) +
@@ -395,8 +381,8 @@ static Float mover_player_distance(struct task *task, int player)
     Float squared;
 
 #ifdef NONMATCHING
-    /* summed by distance2, as SHC's FMACs round the sum */
-    squared = distance2(point, pos);
+    /* faster: SH4ZAM's squared distance in place of the shipped sum */
+    squared = shz_vec3_distance_sqr(shz_vec3_deref(point), shz_vec3_deref(pos));
 #else
     squared = ((point->x - pos->x) * (point->x - pos->x)) +
               ((point->y - pos->y) * (point->y - pos->y)) +
@@ -411,8 +397,8 @@ Float mover_player_distance2(struct task *task, int player)
     NJS_POINT3 *pos = &task->work->pos;
 
 #ifdef NONMATCHING
-    /* summed by distance2, as SHC's FMACs round the sum */
-    return distance2(point, pos);
+    /* faster: SH4ZAM's squared distance in place of the shipped sum */
+    return shz_vec3_distance_sqr(shz_vec3_deref(point), shz_vec3_deref(pos));
 #else
     return ((point->x - pos->x) * (point->x - pos->x)) +
            ((point->y - pos->y) * (point->y - pos->y)) +
@@ -584,9 +570,20 @@ static void mover_meet_walls(struct task *task)
     Float overlap;
     Float scale;
 
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        heading.x = sincos.sin;
+        heading.y = 0.0F;
+        heading.z = sincos.cos;
+    }
+#else
     heading.x = njSin(work->ang.y);
     heading.y = 0.0F;
     heading.z = njCos(work->ang.y);
+#endif
     point = probe->pos;
     /* @hack spelling: the two flags cleared one at a time, where one clear
      * of both would do */

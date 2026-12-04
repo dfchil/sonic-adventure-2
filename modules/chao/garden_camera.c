@@ -161,9 +161,20 @@ static void camera_body_step(struct task *camera)
         machine = garden_transfer_machine->work;
         focus = &machine->pos;
         angle = machine->ang.y + MACHINE_VIEW_TURN;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)angle);
+
+            eye->x = focus->x + (sincos.sin * MACHINE_VIEW_DISTANCE);
+            eye->y = focus->y + MACHINE_VIEW_HEIGHT;
+            eye->z = focus->z + (sincos.cos * MACHINE_VIEW_DISTANCE);
+        }
+#else
         eye->x = focus->x + (njSin(angle) * MACHINE_VIEW_DISTANCE);
         eye->y = focus->y + MACHINE_VIEW_HEIGHT;
         eye->z = focus->z + (njCos(angle) * MACHINE_VIEW_DISTANCE);
+#endif
     } else {
         eye->x = player_pos->x + back.x;
         eye->y = player_pos->y + work->eye_height;

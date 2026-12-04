@@ -110,11 +110,26 @@ static void box_step(struct task *task)
         if (!work->submode) {
             if (LID_FRAME(work) > SURPRISE_FRAME) {
                 if (JACK_HEIGHT(work) > 0.0F) {
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's FSCA gives the sine and cosine at once
+                     */
+                    {
+                        shz_sincos_t sincos =
+                            shz_sincosu16((Uint16)work->ang.y);
+
+                        position.x =
+                            work->pos.x + (sincos.sin * SURPRISE_AHEAD);
+                        position.y = work->pos.y + SURPRISE_Y;
+                        position.z =
+                            work->pos.z + (sincos.cos * SURPRISE_AHEAD);
+                    }
+#else
                     position.x =
                         work->pos.x + (njSin(work->ang.y) * SURPRISE_AHEAD);
                     position.y = work->pos.y + SURPRISE_Y;
                     position.z =
                         work->pos.z + (njCos(work->ang.y) * SURPRISE_AHEAD);
+#endif
                     garden_timed_enemy_field(RACE_FIELD_SURPRISE, &position,
                                              SURPRISE_RADIUS, SURPRISE_FRAMES);
                 }

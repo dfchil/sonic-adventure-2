@@ -4,14 +4,8 @@
 #include <nj_line.h>
 #include <sg_xpt.h>
 
-/* sum + a * b, rounded once, as SHC's FMAC rounds it. GCC rounds the product
- * and the sum apart unless told to fuse them */
-#ifdef NONMATCHING
-/* this side keeps the console's bits by fusing them */
-#define LINE_ADD_PRODUCT(sum, a, b) __builtin_fmaf((a), (b), (sum))
-#else
+/* sum + a * b, fused into an FMAC under -ffp-contract=fast */
 #define LINE_ADD_PRODUCT(sum, a, b) ((sum) + ((a) * (b)))
-#endif
 
 /* the near plane's z, and 1/z for a point on it */
 #define NEAR_Z 1.0F
@@ -103,10 +97,14 @@ void njCalcLine3DNearClip(const Float *coordinates)
     delta_x = projected_end_x - projected_start_x;
     delta_y = projected_end_y - projected_start_y;
     /* SHC rounds delta_y's square, then adds delta_x's to it by FMAC */
+    /* @bug arithmetic: a line through the eye gets NaN corners. its ends
+     * project to one point, so both deltas are 0, and FSRRA FR3 at 0x8c12e4cc
+     * gives an infinity for their squares' sum, which the offsets then
+     * multiply by 0 */
 #ifdef NONMATCHING
-    /* this side keeps the console's bits: it rounds the same square, and fuses
-     * the other into the sum */
-    inverse_length = fsrra(__builtin_fmaf(delta_x, delta_x, delta_y * delta_y));
+    /* this side repairs the tag above: SH4ZAM's guarded root gives 0 for 0,
+     * so such a line has no width, as engine/dc/line.c's send_line gives it */
+    inverse_length = shz_inv_sqrtf((delta_x * delta_x) + (delta_y * delta_y));
 #else
     inverse_length = fsrra((delta_x * delta_x) + (delta_y * delta_y));
 #endif

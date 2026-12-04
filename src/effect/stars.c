@@ -13,6 +13,11 @@
 #include "system/cache.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* this side places a point by zam_vec3_place_y. for a point and a move each
+ * shorter than 10^38 it comes near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 #define STAR_LEVEL 3 /* a star's task level */
 
@@ -201,12 +206,18 @@ static void confu_star_step(struct task *task)
     offset.x = CONFU_STAR_RADIUS;
     offset.y = CONFU_STAR_HEIGHT;
     offset.z = 0.0F;
+#ifdef NONMATCHING
+    /* the kernel places the star by SH4ZAM in place of the matrix calls below.
+     * the head's place and the star's offset lie far below turn.h's 10^38 */
+    zam_vec3_place_y(&player->unk_218.x, work->ang.y, &offset.x, &work->pos.x);
+#else
     njPushMatrixEx();
     njUnitMatrix(NULL);
     njTranslateEx(&player->unk_218);
     njRotateY(NULL, work->ang.y);
     njCalcPoint(NULL, &offset, &work->pos);
     njPopMatrixEx();
+#endif
     work->ang.y += CONFU_STAR_TURN;
     /* a star draws once its first step has placed it */
     if (!task->draw) {

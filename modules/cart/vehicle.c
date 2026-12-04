@@ -37,6 +37,12 @@
 /* port_stop, by which this side stops the game where the heap has no kart */
 #include "engine/dc/crash.h"
 #endif
+#ifdef NONMATCHING
+/* zam_vec3_turn_yxz, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 #define KART_PAD(kart) cart_pad_history[cart_pad_frame][(kart)->player]
 /* RADIANS(radians), but by a Float product */
@@ -1176,6 +1182,10 @@ static void spin_out(struct task *task)
 
 static void rotate_vector(struct angles *angles, NJS_VECTOR *vector)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_turn_yxz(angles->x, angles->y, angles->z, &vector->x, &vector->x);
+#else
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njRotateZ(NULL, angles->z);
@@ -1183,6 +1193,7 @@ static void rotate_vector(struct angles *angles, NJS_VECTOR *vector)
     njRotateY(NULL, angles->y);
     njCalcVector(NULL, vector, vector);
     njPopMatrix(1);
+#endif
 }
 
 static void draw_shadow(struct task *task)

@@ -262,9 +262,20 @@ static void tree_step(struct task *tree)
             /* @hack spelling: speed, a local holding DROP_SPEED, where
              * DROP_SPEED would do */
             speed = DROP_SPEED;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+                velocity.x = sincos.sin * speed;
+                velocity.y = 0.0F;
+                velocity.z = sincos.cos * speed;
+            }
+#else
             velocity.x = njSin(work->base.ang.y) * speed;
             velocity.y = 0.0F;
             velocity.z = njCos(work->base.ang.y) * speed;
+#endif
             set_tree_fruit(tree, race_fruit_create(&position, 0, &velocity));
             work->base.mode = TREE_SETTLE;
             work->base.submode = 0;

@@ -31,6 +31,11 @@
 #include "system/task.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* this side turns a vector by zam_vec3_turn_yxz. for a vector shorter than
+ * 10^38 it comes near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a ledge whose surface has any of these flags holds no player */
 #define LEDGE_REFUSES                                                          \
@@ -2560,12 +2565,20 @@ static void look_step(struct task *task)
             ahead.y = ahead.z = 0.0F;
             ahead.x = 1.0F;
             turn_to_world(work, &ahead);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below.
+             * look_pos is an offset on the target in its axes, far below
+             * turn.h's 10^38 */
+            zam_vec3_turn_yxz(target->ang.x, target->ang.y, target->ang.z,
+                              &record->look_pos.x, &eyes.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, target->ang.z);
             njRotateX(NULL, target->ang.x);
             njRotateY(NULL, target->ang.y);
             njCalcVector(NULL, &record->look_pos, &eyes);
             njPopMatrixEx();
+#endif
             njAddVector(&eyes, &target->pos);
             njSubVector(&eyes, &shape->center);
             vector_get_angles(&eyes, &ahead, ang);
@@ -2597,7 +2610,13 @@ static void look_step(struct task *task)
 #endif
 #endif
 /* an afterimage task's extra: a fading copy of a player */
+#ifdef NONMATCHING
+/* GCC warns where another structure would hold this one, and its
+ * matrix, off the 8 bytes that SH4ZAM's pair moves need */
+struct HELD_ON_8 afterimage {
+#else
 struct afterimage {
+#endif
     NJS_MATRIX matrix; /* where it draws */
     Sint8 slot; /* the player's. the copy ends once the slot has no work */
     /* its constant material's alpha, which falls from AFTERIMAGE_ALPHA by
@@ -3508,9 +3527,17 @@ static void flute_draw(struct task *task)
         }
         njPushMatrixEx();
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         njScaleEx(&work->scl);
         njCnkSimpleDrawMotion(flute->object, flute->motion, record->anim.frame);
         njPopMatrixEx();

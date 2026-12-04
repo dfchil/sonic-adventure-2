@@ -31,6 +31,12 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 struct vent_texture_names {
     char chrboss_k[12];
@@ -1681,11 +1687,16 @@ static void rival_step(struct task *task)
 
             delta = player->pos;
             njSubVector(&delta, &rival->pos);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_y(QUARTER_TURN, &delta.x, &delta.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, QUARTER_TURN);
             njCalcVector(NULL, &delta, &delta);
             njPopMatrixEx();
+#endif
             njUnitVector(&delta);
             heading = STEP_HEADING(delta.x, delta.z);
             pad_sticks[RIVAL_SLOT].ang = heading;

@@ -14,7 +14,8 @@
 
 #ifdef NONMATCHING
 /* this side turns a vector by zam_vec3_turn_yxz and zam_vec3_turn_zxy. for a
- * finite vector they give the shipped bits, as turn.h says */
+ * vector shorter than 10^38 they come near the shipped floats, as turn.h
+ * says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -34,14 +35,34 @@ void x_axis_look_angles(struct angles *ang, struct angles *out);
 
 void vector_subtract(NJS_VECTOR *first, NJS_VECTOR *second, NJS_VECTOR *out)
 {
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's difference, where GCC copies first by a call of
+     * libgcc's block move. out still takes first before second is read, so
+     * an out that is second takes first less first, as vector.h says
+     * (test_zam.CameraVectorSums) */
+    zam_store_vec3(out, zam_load_vec3(first));
+    zam_store_vec3(out,
+                   shz_vec3_sub(zam_load_vec3(out), zam_load_vec3(second)));
+#else
     *out = *first;
     njSubVector(out, second);
+#endif
 }
 
 void vector_add(NJS_VECTOR *first, NJS_VECTOR *second, NJS_VECTOR *out)
 {
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's sum, where GCC copies first by a call of
+     * libgcc's block move. out still takes first before second is read, so
+     * an out that is second takes first plus first, as vector.h says
+     * (test_zam.CameraVectorSums) */
+    zam_store_vec3(out, zam_load_vec3(first));
+    zam_store_vec3(out,
+                   shz_vec3_add(zam_load_vec3(out), zam_load_vec3(second)));
+#else
     *out = *first;
     njAddVector(out, second);
+#endif
 }
 
 void look_angles(NJS_VECTOR *dir, Angle *ax, Angle *ay)
@@ -70,8 +91,7 @@ void turn_x_axis(struct angles *ang, NJS_VECTOR *out)
     out->y = 0.0F;
     out->z = 0.0F;
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls
-     * below, as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_yxz(ang->x, -ang->y, ang->z, &out->x, &out->x);
 #else
     njPushMatrix(NULL);
@@ -100,8 +120,7 @@ static void look_vector(struct angles *ang, NJS_VECTOR *out)
     out->y = 0.0F;
     out->z = -1.0F;
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls
-     * below, as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_zxy(ang->x, ang->y, ang->z, &out->x, &out->x);
 #else
     njPushMatrix(NULL);

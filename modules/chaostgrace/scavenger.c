@@ -152,8 +152,18 @@ static void penalty_step(struct task *task)
             if (mover->spd.y < 0.0F) {
                 yaw = RANDOM_TURN();
                 mover->spd.y *= PENALTY_BOUNCE;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+                    mover->spd.x = sincos.sin * PENALTY_SCATTER;
+                    mover->spd.z = sincos.cos * PENALTY_SCATTER;
+                }
+#else
                 mover->spd.x = njSin(yaw) * PENALTY_SCATTER;
                 mover->spd.z = njCos(yaw) * PENALTY_SCATTER;
+#endif
             }
             work->mode++;
         }

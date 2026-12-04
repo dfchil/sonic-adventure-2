@@ -5,7 +5,11 @@
 #include "engine/dc/xmtrx.h"
 
 /* this side repairs the bug tagged below: for a null m it reads only ps[0] to
- * ps[num - 1], where the shipped body reads ps[num] */
+ * ps[num - 1], where the shipped body reads ps[num]. the batch loads each
+ * point before it stores the one before, as the shipped passes do, so a pd
+ * that overlaps ps gets the shipped points. a matrix in memory takes a point
+ * at a time, each stored before the next is loaded, as the shipped body
+ * does */
 void njCalcPoints(NJS_MATRIX *m, NJS_POINT3 *ps, NJS_POINT3 *pd, Int num)
 {
     Int i;
@@ -13,11 +17,7 @@ void njCalcPoints(NJS_MATRIX *m, NJS_POINT3 *ps, NJS_POINT3 *pd, Int num)
     if (num <= 0) {
         return;
     }
-    /* The batch reads one point ahead. Keep the forward scalar walk when
-     * writing a point would change a later input. */
-    if (m == NULL &&
-        ((uintptr_t)pd <= (uintptr_t)ps ||
-         (uintptr_t)pd - (uintptr_t)ps >= (size_t)num * sizeof(*ps))) {
+    if (m == NULL) {
         zam_xmtrx_transform_points(&ps->x, sizeof(*ps), &pd->x, sizeof(*pd),
                                    (uint32_t)num);
         return;

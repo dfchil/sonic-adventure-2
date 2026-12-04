@@ -256,9 +256,20 @@ int chao_switch_on_toy_behavior(struct task *chao)
         /* fall through */
     case 1:
         if (behavior->timer++ > SWITCH_FRAMES) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+                position.x = work->pos.x + (sincos.sin * SWITCH_AHEAD);
+                position.y = work->pos.y + 1.0F;
+                position.z = work->pos.z + (sincos.cos * SWITCH_AHEAD);
+            }
+#else
             position.x = work->pos.x + (njSin(work->ang.y) * SWITCH_AHEAD);
             position.y = work->pos.y + 1.0F;
             position.z = work->pos.z + (njCos(work->ang.y) * SWITCH_AHEAD);
+#endif
             garden_create_timed_field(chao, GARDEN_TOY_ACTIVATE, &position,
                                       3.5F, SWITCH_FIELD_FRAMES);
             return BEHAVIOR_FINISH;

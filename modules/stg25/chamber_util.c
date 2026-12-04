@@ -183,8 +183,18 @@ Bool chamber_hunter_in_combo(struct task *task)
 
 void chamber_polar_xz(Angle ang, Float radius, Float *x, Float *z)
 {
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)ang);
+
+        *x = sincos.sin * radius;
+        *z = sincos.cos * radius;
+    }
+#else
     *x = njSin(ang) * radius;
     *z = njCos(ang) * radius;
+#endif
 }
 
 void chamber_dust_behind(NJS_POINT3 *pos, NJS_VECTOR *spd, Float radius,
@@ -375,8 +385,18 @@ void chamber_point_turn_y(Float x, Float z, Angle ang, NJS_POINT3 *point)
     Float sine;
     Float cosine;
 
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)ang);
+
+        sine = sincos.sin;
+        cosine = sincos.cos;
+    }
+#else
     sine = njSin(ang);
     cosine = njCos(ang);
+#endif
     point->x = (x * cosine) + (z * sine);
     point->z = (z * cosine) - (x * sine);
 }

@@ -9,8 +9,8 @@
 #include "system/matrix.h"
 #include "system/vector.h"
 #ifdef NONMATCHING
-/* zam_vec3_turn_y, by which this side turns a vector. for a finite vector it
- * gives the shipped bits, as turn.h says */
+/* zam_vec3_turn_y, by which this side turns a vector. for a vector shorter
+ * than 10^38 it comes near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -181,8 +181,7 @@ Angle last_boss_advance(const NJS_POINT3 *position, Angle step, NJS_POINT3 *out)
 #define ORBIT_STEP step
 #endif
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_y(ORBIT_STEP, &offset.x, &offset.x);
 #else
     njPushMatrix(&_nj_unit_matrix_);
@@ -216,8 +215,7 @@ Angle last_boss_turn(const NJS_POINT3 *position, Angle rotation,
 #endif
     last_boss_radius(position, &offset);
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_y(step, &offset.x, &offset.x);
 #else
     njPushMatrix(&_nj_unit_matrix_);

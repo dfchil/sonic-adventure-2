@@ -14,6 +14,12 @@
 #include "system/cache.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* @hack type: the union, whose axis array lets fish_scatter, fish_advance and
  * fish_swim walk pos and velocity, where NJS_POINT3 and its fields would do */
@@ -227,11 +233,16 @@ static Angle yaw_to_camera(NJS_POINT3 *pos, struct task_work *work)
 {
     NJS_POINT3 world;
 
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&work->pos.x, work->ang.y, &pos->x, &world.x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njTranslateEx(&work->pos);
     njRotateY(NULL, work->ang.y);
     njCalcPoint(NULL, pos, &world);
     njPopMatrixEx();
+#endif
     return (Angle)(atan2f(CAMERA->pos.x - world.x, CAMERA->pos.z - world.z) *
                    (Float)ANGLE_PER_RADIAN) -
            work->ang.y;

@@ -1,7 +1,6 @@
 /* what the non-matching code takes with SH4ZAM's headers. each of the tree's
  * headers that reads SH4ZAM's includes this one first. it checks GCC's flags.
- * it provides the inline markers, the matrix stack's store, the test for
- * system RAM and the type check.
+ * it provides the inline markers, the test for system RAM and the type check.
  *
  * XMTRX, XF0 to XF15 as a matrix, is state GCC doesn't see. GCC keeps
  * volatile asms in order among themselves, and the tree's C relies on that
@@ -11,11 +10,10 @@
 #define ZAM_H
 #include <sg_xpt.h>
 #include <sh4zam/shz_cdefs.h>
-#if SHZ_BACKEND != SHZ_SH4
-#error "the helpers run SH4ZAM's SH-4 back end, which -m4-single-only selects"
-#endif
-#ifdef __FAST_MATH__
-#error "play's math takes no fast-math, which would let GCC reorder it"
+/* SH4ZAM takes its SH-4 back end under -m4-single too, whose double is 8
+ * bytes. SHC's -fpu=single, and the runtime's declarations, take one of 4 */
+#if SHZ_BACKEND != SHZ_SH4 || !defined(__SH4_SINGLE_ONLY__)
+#error "the helpers run SH4ZAM's SH-4 back end under -m4-single-only"
 #endif
 
 /* a helper that GCC copies into each caller, at every level of optimization */
@@ -23,29 +21,6 @@
 /* ZAM_INLINE, and GCC copies each function the helper calls into it too. at
  * -Os GCC would keep a callee of SH4ZAM's out of line, and call it */
 #define ZAM_INLINE_FLAT static inline __attribute__((always_inline, flatten))
-
-/* Store XMTRX in a 32-byte-aligned slot. MOVCA.L claims both cache lines.
- * The paired stores overwrite R0's temporary word in each line. */
-ZAM_INLINE void zam_store_slot(float slot[16])
-{
-    float *at = slot;
-
-    __asm__ volatile("movca.l r0,@%0\n\t"
-                     "add #32,%0\n\t"
-                     "movca.l r0,@%0\n\t"
-                     "add #32,%0\n\t"
-                     "fschg\n\t"
-                     "fmov xd14,@-%0\n\t"
-                     "fmov xd12,@-%0\n\t"
-                     "fmov xd10,@-%0\n\t"
-                     "fmov xd8,@-%0\n\t"
-                     "fmov xd6,@-%0\n\t"
-                     "fmov xd4,@-%0\n\t"
-                     "fmov xd2,@-%0\n\t"
-                     "fmov xd0,@-%0\n\t"
-                     "fschg"
-                     : "+r"(at), "=m"(*(float (*)[16])slot));
-}
 
 /* system RAM is area 3. ZAM_SYSTEM_RAM_BITS picks bits 26 to 28 and bit 30 of
  * an address. they hold ZAM_SYSTEM_RAM exactly where the address reaches

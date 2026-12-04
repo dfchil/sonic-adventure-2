@@ -17,6 +17,8 @@
 #ifdef DREAMCAST
 #include <stddef.h>
 
+#include <sh4zam/shz_mem.h>
+
 /* The near clippers receive the original eight-word strip records. */
 typedef char direct_vertex_layout[(sizeof(NJS_DIRECT_VERTEX) == 32 &&
                                    offsetof(NJS_DIRECT_VERTEX, px) == 0 &&
@@ -93,6 +95,12 @@ static void clip_direct_strip(void *records, Int count, NJS_POINT3 *third_point,
     first = transform_corner(record, format);
     second = transform_corner(record + stride, format);
     do {
+        /* SH4ZAM's PREF of the next window's third record, which the
+         * shipped loops fetch before each FTRV. each record is one line of
+         * the operand cache. on the last window it names the line past the
+         * strip, which a PREF reads without a fault, as the shipped loops'
+         * last PREF does */
+        SHZ_PREFETCH(record + (3 * stride));
         third = transform_corner(record + (2 * stride), format);
         mask = (first.view.z < NEAR_Z ? DIRECT_FIRST_BEHIND : 0) |
                (second.view.z < NEAR_Z ? DIRECT_SECOND_BEHIND : 0) |

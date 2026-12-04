@@ -2,8 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the same
- * FIPR and FSQRT */
+/* faster: ninja_zam.h's helper runs SH4ZAM's length inline: a sum of squares
+ * and FSQRT */
 #undef njScalor
 Float njScalor(NJS_VECTOR *v)
 {

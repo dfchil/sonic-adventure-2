@@ -75,8 +75,18 @@ int race_cross_finish(struct task *chao)
         break;
     }
     if (mover->flags & MOVER_ON_FLOOR) {
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+            mover->acc.x = sincos.sin * FINISH_ACCEL;
+            mover->acc.z = sincos.cos * FINISH_ACCEL;
+        }
+#else
         mover->acc.x = njSin(work->base.ang.y) * FINISH_ACCEL;
         mover->acc.z = njCos(work->base.ang.y) * FINISH_ACCEL;
+#endif
     }
     return BEHAVIOR_CONTINUE;
 }

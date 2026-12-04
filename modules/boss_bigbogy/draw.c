@@ -66,8 +66,18 @@ Bool sandglass_blow_stops(struct task *player)
 
 void sandglass_polar_xz(Angle ang, Float radius, Float *x, Float *z)
 {
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)ang);
+
+        *x = sincos.sin * radius;
+        *z = sincos.cos * radius;
+    }
+#else
     *x = njSin(ang) * radius;
     *z = njCos(ang) * radius;
+#endif
 }
 
 void bigbogy_dust_behind(NJS_POINT3 *pos, NJS_VECTOR *spd, Float radius,

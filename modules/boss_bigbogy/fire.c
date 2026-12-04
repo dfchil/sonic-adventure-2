@@ -110,9 +110,20 @@ static void hurt_player(struct task *task)
         player_work[0]->flags |= WORK_HURT;
     }
     heading = bigbogy_arena_tangent(task, &work->pos);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        velocity.x = sincos.sin * KNOCK_SPEED;
+        velocity.y = KNOCK_RISE;
+        velocity.z = sincos.cos * KNOCK_SPEED;
+    }
+#else
     velocity.x = njSin(heading) * KNOCK_SPEED;
     velocity.y = KNOCK_RISE;
     velocity.z = njCos(heading) * KNOCK_SPEED;
+#endif
     rotation.x = rotation.y = rotation.z = 0;
     player_set_speed(0, velocity.x, velocity.y, velocity.z);
 }
@@ -262,9 +273,20 @@ static void ball_flight(struct task *task)
         direct.z = ball->target.z - work->pos.z;
         njUnitVector(&direct);
         heading = bigbogy_arena_tangent(NULL, &work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            tangent.x = sincos.sin;
+            tangent.y = 0.0F;
+            tangent.z = sincos.cos;
+        }
+#else
         tangent.x = njSin(heading);
         tangent.y = 0.0F;
         tangent.z = njCos(heading);
+#endif
         ball->velocity.x = FLIGHT_VELOCITY(ball, direct, tangent, x);
         ball->velocity.y = FLIGHT_VELOCITY(ball, direct, tangent, y);
         ball->velocity.z = FLIGHT_VELOCITY(ball, direct, tangent, z);
@@ -946,9 +968,20 @@ static void breath_step(struct task *task)
         work->ang.z != 0) {
         tangent = bigbogy_arena_tangent(task, &work->pos);
         heading = tangent + work->ang.y;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            target.x = work->pos.x + (sincos.sin * drop_reach[0]);
+            target.y = bigbogy_arena_center.y + DROP_LIFT;
+            target.z = work->pos.z + (sincos.cos * drop_reach[0]);
+        }
+#else
         target.x = work->pos.x + (njSin(heading) * drop_reach[0]);
         target.y = bigbogy_arena_center.y + DROP_LIFT;
         target.z = work->pos.z + (njCos(heading) * drop_reach[0]);
+#endif
         if (work->timer % KIND_PERIOD == 0 && work->submode != KINDLESS) {
             drop_create(task, &target, 1);
         } else {
@@ -989,8 +1022,18 @@ struct task *bigbogy_breath_create(struct task *boss,
         task->motion.p = drop;
         work->pos = *position;
         heading = bigbogy_arena_tangent(task, &work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            work->pos.x += sincos.sin * BIGBOGY_BREATH_LEAD;
+            work->pos.z += sincos.cos * BIGBOGY_BREATH_LEAD;
+        }
+#else
         work->pos.x += njSin(heading) * BIGBOGY_BREATH_LEAD;
         work->pos.z += njCos(heading) * BIGBOGY_BREATH_LEAD;
+#endif
         work->ang.y = -EIGHTH_TURN;
         work->ang.z = sweep_step;
         task->destructor = breath_destroy;

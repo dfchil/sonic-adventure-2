@@ -19,6 +19,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the tank's record, at task->motion. hit is where a missile of its id
  * landed, or null. missile_target_add takes its address */
@@ -154,11 +160,16 @@ static void tank_step(struct task *task)
             velocity.x = 0.0F;
             velocity.y = BREAK_RISE;
             velocity.z = BREAK_PUSH;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_y(work->ang.y, &velocity.x, &velocity.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, work->ang.y);
             njCalcVector(NULL, &velocity, &velocity);
             njPopMatrixEx();
+#endif
             debris_break_flags(&work->pos, work->ang.y, fragments,
                                POISON_PIECES, PIECE_SPEED, PIECE_SPREAD,
                                work->pos.y, &velocity, DEBRIS_FADE_COLORS);

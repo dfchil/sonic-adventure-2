@@ -118,9 +118,20 @@ static void circle_step(struct task *circle)
             work->ang.y -=
                 (Angle)((DEGREES_PER_TURN / chao_tuning.flower_count) *
                         ANGLE_PER_DEGREE);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+                position.x = center->x + (radius * sincos.sin);
+                position.y = center->y + PROBE_HEIGHT;
+                position.z = center->z + (radius * sincos.cos);
+            }
+#else
             position.x = center->x + (radius * njSin(yaw));
             position.y = center->y + PROBE_HEIGHT;
             position.z = center->z + (radius * njCos(yaw));
+#endif
             position.y =
                 surface_probe_floor(position.x, position.y, position.z, &floor);
             plant_flower(circle, &position);

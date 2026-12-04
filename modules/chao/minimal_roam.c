@@ -150,9 +150,20 @@ void garden_minimal_roam(struct task *task)
             break;
         }
         heading = work->base.ang.y;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            position.x = (sincos.sin * 10.0F) + work->base.pos.x;
+            position.y = work->base.pos.y;
+            position.z = (sincos.cos * 10.0F) + work->base.pos.z;
+        }
+#else
         position.x = (njSin(heading) * 10.0F) + work->base.pos.x;
         position.y = work->base.pos.y;
         position.z = (njCos(heading) * 10.0F) + work->base.pos.z;
+#endif
         terrain = garden_spawn_kind(&position);
         if ((mover->flags & MOVER_FACING_WALL) || terrain == TERRAIN_WATER ||
             (terrain == 8 && work->base.pos.y > mover->flat_y)) {
@@ -168,8 +179,18 @@ void garden_minimal_roam(struct task *task)
             MINIMAL_REST(work);
         }
         speed = work->speed;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->base.ang.y);
+
+            work->base.pos.x += sincos.sin * speed;
+            work->base.pos.z += sincos.cos * speed;
+        }
+#else
         work->base.pos.x += njSin(work->base.ang.y) * speed;
         work->base.pos.z += njCos(work->base.ang.y) * speed;
+#endif
         MOVE_AND_LAND(animal);
         break;
     case ROAM_IDLE:

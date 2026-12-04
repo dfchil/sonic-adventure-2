@@ -59,9 +59,20 @@
 /* a Chao within CALL_REACH of a calling player hears the call */
 #define CALL_REACH 100.0F
 #define WALL_CONTACT (MOVER_FACING_WALL | MOVER_AT_WALL)
+#ifdef NONMATCHING
+/* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+#define ACCELERATE_AHEAD(acceleration)                                         \
+    do {                                                                       \
+        shz_sincos_t ahead = shz_sincosu16((Uint16)work->ang.y);               \
+                                                                               \
+        mover->acc.x = ahead.sin * (acceleration);                             \
+        mover->acc.z = ahead.cos * (acceleration);                             \
+    } while (0)
+#else
 #define ACCELERATE_AHEAD(acceleration)                                         \
     mover->acc.x = njSin(work->ang.y) * (acceleration);                        \
     mover->acc.z = njCos(work->ang.y) * (acceleration)
+#endif
 
 void chao_pick_wander_target(struct task *chao)
 {
@@ -183,9 +194,20 @@ int chao_climb_out_behavior(struct task *chao)
         return BEHAVIOR_FINISH;
     }
     heading = chao->work->ang.y;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        position->x += sincos.sin * 0.1F;
+        position->y += 0.08F;
+        position->z += sincos.cos * 0.1F;
+    }
+#else
     position->x += njSin(heading) * 0.1F;
     position->y += 0.08F;
     position->z += njCos(heading) * 0.1F;
+#endif
     mover->acc.y = -mover->gravity;
     return BEHAVIOR_CONTINUE;
 }
@@ -203,9 +225,20 @@ int chao_glide_behavior(struct task *chao)
         chao_set_timed_eye(chao, CHAO_EYE_GLAD, CHAO_FACE_HOLD);
         chao_link_motion_frames(chao, CHAO_ANIM_TOBU, 15);
         heading = chao->work->ang.y;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            mover->spd.x = sincos.sin * 0.4F;
+            mover->spd.y = 0.35F;
+            mover->spd.z = sincos.cos * 0.4F;
+        }
+#else
         mover->spd.x = njSin(heading) * 0.4F;
         mover->spd.y = 0.35F;
         mover->spd.z = njCos(heading) * 0.4F;
+#endif
         behavior->timer = RANDOM_COUNT(300, 301);
         behavior->mode++;
         break;
@@ -218,8 +251,18 @@ int chao_glide_behavior(struct task *chao)
     mover_turn_to_target_by(chao, GLIDE_TURN);
     drag = 0.1F;
     speed = 0.05F;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        mover->acc.x = (sincos.sin * speed) - (mover->spd.x * drag);
+        mover->acc.z = (sincos.cos * speed) - (mover->spd.z * drag);
+    }
+#else
     mover->acc.x = (njSin(work->ang.y) * speed) - (mover->spd.x * drag);
     mover->acc.z = (njCos(work->ang.y) * speed) - (mover->spd.z * drag);
+#endif
     if (behavior->timer > 0) {
         behavior->timer--;
         mover->acc.y = -(mover->gravity * 0.95F);
@@ -281,10 +324,24 @@ static int run_to_player(struct task *chao)
     mover_turn_to_target_by(chao, RUN_TURN);
     if (mover->flags & MOVER_ON_FLOOR) {
         parameters = &CHAO_WORK(chao)->profile.parameters;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+            mover->acc.x = sincos.sin *
+                           (1.0F + (parameters->stats[CHAO_RUN] * 0.001F)) *
+                           0.05F;
+            mover->acc.z = sincos.cos *
+                           (1.0F + (parameters->stats[CHAO_RUN] * 0.001F)) *
+                           0.05F;
+        }
+#else
         mover->acc.x = njSin(work->ang.y) *
                        (1.0F + (parameters->stats[CHAO_RUN] * 0.001F)) * 0.05F;
         mover->acc.z = njCos(work->ang.y) *
                        (1.0F + (parameters->stats[CHAO_RUN] * 0.001F)) * 0.05F;
+#endif
     }
     return BEHAVIOR_CONTINUE;
 }

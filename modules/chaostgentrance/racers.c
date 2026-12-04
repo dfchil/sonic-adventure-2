@@ -70,9 +70,20 @@ void entrance_racers_create(void)
             radius = (rand() * (SPREAD / (RAND_MAX + 1))) + NEAREST;
             angle = RANDOM_TURN();
             /* @hack redundant: 0.0F added to the x, which changes nothing */
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)angle);
+
+                pos.x = 0.0F + (radius * sincos.sin);
+                pos.y = SPAWN_Y;
+                pos.z = SPAWN_Z + (radius * sincos.cos);
+            }
+#else
             pos.x = 0.0F + (radius * njSin(angle));
             pos.y = SPAWN_Y;
             pos.z = SPAWN_Z + (radius * njCos(angle));
+#endif
             entrance_racers[slot] = garden_spawn_chao(
                 garden_race_entrants[slot], &pos, RANDOM_TURN());
             if (entrance_racers[slot]) {

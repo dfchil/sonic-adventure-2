@@ -1,6 +1,29 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+/* faster: SH4ZAM's vector math and one FSRRA in place of the shipped sums,
+ * FDIV and njInvertSqrt's FSRRA. inverse is FSRRA of the vector's squared
+ * length, 1 over its length: the distance is height times it, and the foot
+ * lies height times its square back along the vector. a squared length is
+ * never below 0, so njInvertSqrt's test of its sign never fired. it must be
+ * a normal float, from 2^-126 to under 2^128, as each of the game's planes'
+ * is. a vector of 0 gives a NaN distance and foot, as the shipped code does */
+Float njDistanceP2PL(NJS_POINT3 *p, NJS_PLANE *pl, NJS_POINT3 *cp)
+{
+    shz_vec3_t point = shz_vec3_deref(&p->x);
+    shz_vec3_t normal = shz_vec3_deref(&pl->vx);
+    Float height =
+        shz_vec3_dot(normal, shz_vec3_sub(point, shz_vec3_deref(&pl->px)));
+    Float inverse = shz_vec3_magnitude_inv_fsrra(normal);
+
+    if (cp != NULL) {
+        shz_vec3_deref(&cp->x) = shz_vec3_sub(
+            point, shz_vec3_scale(normal, height * inverse * inverse));
+    }
+    return njAbs(height) * inverse;
+}
+#else
 Float njDistanceP2PL(NJS_POINT3 *p, NJS_PLANE *pl, NJS_POINT3 *cp)
 {
     /* @hack redundant: register on d, height, length2 and t */
@@ -24,3 +47,4 @@ Float njDistanceP2PL(NJS_POINT3 *p, NJS_PLANE *pl, NJS_POINT3 *cp)
     }
     return njAbs(height) * njInvertSqrt(length2);
 }
+#endif

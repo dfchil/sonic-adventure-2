@@ -14,6 +14,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 #define TRACK(task) ((struct core_platform_path *)(task)->motion.p)
 /* the node is in the world's collision only while a player is within its
@@ -225,12 +231,19 @@ static void core_step_update(struct task *task)
             offset.x = work->scl.x;
             offset.y = 0.0F;
             offset.z = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_place_y(&TRACK(task)->pivot.x,
+                             work->ang.z + TRACK(task)->orbit_angle + HALF_TURN,
+                             &offset.x, &work->pos.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njTranslateEx(&TRACK(task)->pivot);
             njRotateY(NULL, work->ang.z + TRACK(task)->orbit_angle + HALF_TURN);
             njCalcPoint(NULL, &offset, &work->pos);
             njPopMatrixEx();
+#endif
             break;
         case PATH_VERTICAL:
             speed = PATH_SPEED(work);
@@ -252,12 +265,18 @@ static void core_step_update(struct task *task)
             offset.x = TRACK(task)->travel * work->scl.x;
             offset.y = 0.0F;
             offset.z = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_place_y(&TRACK(task)->origin.x, work->ang.z, &offset.x,
+                             &work->pos.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njTranslateEx(&TRACK(task)->origin);
             njRotateY(NULL, work->ang.z);
             njCalcPoint(NULL, &offset, &work->pos);
             njPopMatrixEx();
+#endif
             break;
         case PATH_RISE:
             if (work->submode & AWAY_FROM_START) {

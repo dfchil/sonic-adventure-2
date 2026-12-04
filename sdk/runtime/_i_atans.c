@@ -91,18 +91,11 @@ float _in_atans(float x)
             break;
         case 5:
         case 6:
-#ifdef NONMATCHING
-            /* this side keeps the console's bits. SHC's code forms 1 +
-             * reduced * 3/4 by one FMAC, which rounds once */
-            result =
-                offset + atan_three_quarters +
-                _app_atans((reduced + minus_three_quarters) /
-                           __builtin_fmaf(reduced, three_quarters, _IFONES));
-#else
+            /* SHC's code forms 1 + reduced * 3/4 by one FMAC, which rounds
+             * once */
             result = offset + atan_three_quarters +
                      _app_atans((reduced + minus_three_quarters) /
                                 (_IFONES + (reduced * three_quarters)));
-#endif
             break;
         case 7:
         case 8:

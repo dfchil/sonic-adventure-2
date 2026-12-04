@@ -117,13 +117,35 @@ static void training_spiral(struct task *effect)
     }
     work->timer++;
     velocity = still;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        pos.x = (sincos.sin * SPIRAL_RADIUS) + center->pos.x;
+        pos.y = center->pos.y + RISE(work);
+        pos.z = (sincos.cos * SPIRAL_RADIUS) + center->pos.z;
+    }
+#else
     pos.x = (njSin(work->ang.y) * SPIRAL_RADIUS) + center->pos.x;
     pos.y = center->pos.y + RISE(work);
     pos.z = (njCos(work->ang.y) * SPIRAL_RADIUS) + center->pos.z;
+#endif
     sparkle_create(&pos, &velocity, 1.0F);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)(-work->ang.y));
+
+        pos.x = (sincos.sin * SPIRAL_RADIUS) + center->pos.x;
+        pos.y = center->pos.y + RISE(work);
+        pos.z = (sincos.cos * SPIRAL_RADIUS) + center->pos.z;
+    }
+#else
     pos.x = (njSin(-work->ang.y) * SPIRAL_RADIUS) + center->pos.x;
     pos.y = center->pos.y + RISE(work);
     pos.z = (njCos(-work->ang.y) * SPIRAL_RADIUS) + center->pos.z;
+#endif
     sparkle_create(&pos, &velocity, 1.0F);
     if (work->timer > SPIRAL_FRAMES) {
         task_kill(effect);
@@ -186,9 +208,20 @@ static int absorb_training_item(struct task *chao)
                 pos.x = work->pos.x;
                 pos.y = work->pos.y + (RANDOM_UNIT() * 0.3F) + 0.5F;
                 pos.z = work->pos.z;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)angle);
+
+                    velocity.x = sincos.sin * 0.5F;
+                    velocity.y = (RANDOM_UNIT() * 0.5F) + 0.2F;
+                    velocity.z = sincos.cos * 0.5F;
+                }
+#else
                 velocity.x = njSin(angle) * 0.5F;
                 velocity.y = (RANDOM_UNIT() * 0.5F) + 0.2F;
                 velocity.z = njCos(angle) * 0.5F;
+#endif
                 sparkle_create(&pos, &velocity, 1.0F);
             }
             if (partner) {

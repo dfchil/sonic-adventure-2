@@ -15,6 +15,12 @@
 #include "system/cache.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y and zam_vec3_place_y, by which this side turns a vector and
+ * places a point. a way to a target, and a point within the box, lie far
+ * below 10^38, so they come near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the low byte of the work's ang.x is the count of birds less 1. each step
  * caps the byte at COUNT_BYTE_CAP, but the init has counted the birds by
@@ -377,11 +383,17 @@ static void seagull_steer(struct task *task, struct seagull *gull)
             if (turn < -MAX_STEER) {
                 turn = -MAX_STEER;
             }
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls
+             * below */
+            zam_vec3_turn_y(turn - target_ang + heading, &way.x, &way.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, turn - target_ang + heading);
             njCalcVector(NULL, &way, &way);
             njPopMatrix(1);
+#endif
         }
         gull->ang.z = -turn;
     } else {
@@ -475,12 +487,17 @@ static void seagulls_step(struct task *task)
         offset.x = work->scl.x * (((Float)rand() * RAND_SCALE) - 0.5F) * 2.0F;
         offset.y = work->scl.y * (((Float)rand() * RAND_SCALE) - 0.5F) * 2.0F;
         offset.z = work->scl.z * (((Float)rand() * RAND_SCALE) - 0.5F) * 2.0F;
+#ifdef NONMATCHING
+        /* the kernel turns by SH4ZAM in place of the matrix calls below */
+        zam_vec3_place_y(&work->pos.x, work->ang.y, &offset.x, &point.x);
+#else
         njPushMatrixEx();
         njUnitMatrix(NULL);
         njTranslateEx(&work->pos);
         njRotateY(NULL, work->ang.y);
         njCalcPoint(NULL, &offset, &point);
         njPopMatrixEx();
+#endif
         sound_play_at(CRY_SOUND, NULL, 0, 0, &point);
     }
     for (i = 0, gull = FLOCK(task)->gulls; i < FLOCK(task)->count;

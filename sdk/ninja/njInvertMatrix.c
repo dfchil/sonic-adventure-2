@@ -1,6 +1,55 @@
-/* clang-format off */
 #ifdef DREAMCAST
 #include <ninja.h>
+
+#ifdef NONMATCHING
+#include <float_bits.h>
+
+/* what the shipped body writes to each float where the determinant is 0 */
+#define SINGULAR_FILL 3.4e38F
+
+/* this side inverts by SH4ZAM, which doesn't keep the console's bits. SH4ZAM
+ * divides by the determinant untested, so a determinant of 0 leaves no float
+ * finite. the first float's exponent tells, and this side then fills as the
+ * shipped body does. the test reads the float's bits as an integer, which
+ * holds under any of GCC's float flags, where a float compare for an
+ * infinity or a NaN holds only where GCC takes a float as maybe either.
+ * shz_mat4x4_inverse works in memory and leaves XMTRX alone, so XMTRX is
+ * stored and loaded only when m is null */
+Bool njInvertMatrix(NJS_MATRIX *m)
+{
+    SHZ_ALIGNAS(32) shz_mat4x4_t keep;
+    SHZ_ALIGNAS(32) shz_mat4x4_t inverse;
+    const shz_mat4x4_t *source;
+    Bool invertible = TRUE;
+    union {
+        Float value;
+        Uint32 bits;
+    } first;
+    int i;
+
+    if (m == NULL) {
+        shz_xmtrx_store_4x4(&keep);
+        source = &keep;
+    } else {
+        source = (const shz_mat4x4_t *)m;
+    }
+    shz_mat4x4_inverse(source, &inverse);
+    first.value = inverse.elem[0];
+    if ((first.bits & FLOAT_EXPONENT) == FLOAT_EXPONENT) {
+        for (i = 0; i < 16; i++) {
+            inverse.elem[i] = SINGULAR_FILL;
+        }
+        invertible = FALSE;
+    }
+    if (m == NULL) {
+        shz_xmtrx_load_4x4(&inverse);
+    } else {
+        shz_mat4x4_copy((shz_mat4x4_t *)m, &inverse);
+    }
+    return invertible;
+}
+#else
+/* clang-format off */
 
 /* the inverse is the adjugate over the determinant, which njDetMatrix gives.
  * each cofactor is a 3 by 3 determinant, a signed sum of six products. the
@@ -1042,5 +1091,6 @@ Bool njInvertMatrix(NJS_MATRIX *m)
         RTS
         MOV.L       @R15+,R14
 }
-#endif
 /* clang-format on */
+#endif
+#endif

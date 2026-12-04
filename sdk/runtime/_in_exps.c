@@ -29,14 +29,9 @@ static float series(float x, const float *coefficient)
 
     sum = *coefficient++;
     degree = 6;
+    /* SHC's code takes each step by one FMAC, which rounds once */
     do {
-#ifdef NONMATCHING
-        /* this side keeps the console's bits: SHC's code takes each step by
-         * one FMAC, which rounds once */
-        sum = __builtin_fmaf(sum, x, *coefficient++);
-#else
         sum = (sum * x) + *coefficient++;
-#endif
     } while (--degree > 0);
     return sum;
 }

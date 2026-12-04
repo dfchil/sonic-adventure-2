@@ -28,6 +28,12 @@
 #include "system/task.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_yxz, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a platform's mode, in its work's mode. a drill starts in its platform's
  * mode, and is RIDE_FINISHED once it has run its path. nothing sets
@@ -990,6 +996,12 @@ static void platform_step(struct task *task)
                 /* @hack redundant: launch_velocity turned by the platform,
                  * and then launch_velocity as a unit vector, neither of which
                  * anything reads */
+#ifdef NONMATCHING
+                /* the kernel turns by SH4ZAM in place of the matrix calls below
+                 */
+                zam_vec3_turn_yxz(work->ang.x, work->ang.y, work->ang.z,
+                                  &launch_velocity.x, &seat.x);
+#else
                 njPushMatrixEx();
                 njUnitMatrix(NULL);
                 njRotateZ(NULL, work->ang.z);
@@ -997,6 +1009,7 @@ static void platform_step(struct task *task)
                 njRotateY(NULL, work->ang.y);
                 njCalcVector(NULL, &launch_velocity, &seat);
                 njPopMatrixEx();
+#endif
                 seat = launch_velocity;
                 gravity = njScalor(&seat);
                 track_scale(&seat.x, 1.0F / gravity);

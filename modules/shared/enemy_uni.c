@@ -23,6 +23,12 @@
 #include "system/task.h"
 #include "system/texture.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y and zam_vec3_turn_y, by which this side places a point and
+ * turns a vector. its positions and offsets lie far below 10^38, so it comes
+ * near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a uni's work->mode */
 enum uni_mode {
@@ -469,19 +475,30 @@ static void uni_check_players(struct task_work *work, struct enemy_work *enemy)
 
 static void uni_point_to_world(struct task_work *work, NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&work->pos.x, work->ang.y + QUARTER_TURN, &pos->x,
+                     &pos->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njTranslateEx(&work->pos);
     njRotateY(NULL, work->ang.y + QUARTER_TURN);
     njCalcPoint(NULL, pos, pos);
     njPopMatrixEx();
+#endif
 }
 
 static void uni_vector_to_world(struct task_work *work, NJS_VECTOR *vec)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_turn_y(work->ang.y + QUARTER_TURN, &vec->x, &vec->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njRotateY(NULL, work->ang.y + QUARTER_TURN);
     njCalcVector(NULL, vec, vec);
     njPopMatrixEx();
+#endif
 }
 
 static void uni_move(struct task_work *work, struct enemy_work *enemy)
@@ -503,9 +520,20 @@ static void uni_move(struct task_work *work, struct enemy_work *enemy)
             enemy->spd.x = -ROLL_SPEED_MAX;
         }
         enemy->spd.y += -GRAVITY - (enemy->spd.y * DRAG);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+            work->pos.x += enemy->spd.x * sincos.cos;
+            work->pos.y += enemy->spd.y;
+            work->pos.z -= enemy->spd.x * sincos.sin;
+        }
+#else
         work->pos.x += enemy->spd.x * njCos(work->ang.y);
         work->pos.y += enemy->spd.y;
         work->pos.z -= enemy->spd.x * njSin(work->ang.y);
+#endif
     }
 }
 

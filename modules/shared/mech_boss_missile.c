@@ -21,6 +21,12 @@
 #include "system/task.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the missile's own record, in task->motion */
 struct missile {
@@ -241,10 +247,15 @@ static void missile_fly(struct task *task)
             NJS_VECTOR unit;
             Float speed;
 
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_y(work->ang.y + QUARTER_TURN, &back.x, &dir.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateY(NULL, work->ang.y + QUARTER_TURN);
             njCalcVector(NULL, &back, &dir);
             njPopMatrix(1);
+#endif
             speed = missile->speed * STRAIGHT_PART;
             missile->spd.x = dir.x * speed;
             missile->spd.z = dir.z * speed;

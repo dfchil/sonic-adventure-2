@@ -2,15 +2,14 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. it copies ms as it is. XMTRX takes it
- * by pairs where ms lies on an 8-byte boundary, else by single floats. md
- * takes it by words */
+/* faster: SH4ZAM's moves copy ms as it is, by pairs, so ms must lie on 8
+ * bytes, as an NJS_MATRIX does */
 void njSetMatrix(NJS_MATRIX *md, NJS_MATRIX *ms)
 {
     if (md == NULL) {
-        shz_xmtrx_load_unaligned_4x4(*ms);
+        shz_xmtrx_load_4x4((const shz_mat4x4_t *)ms);
     } else {
-        zam_copy_matrix(*md, *ms);
+        zam_copy_matrix(md, ms);
     }
 }
 #else

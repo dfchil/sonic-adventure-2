@@ -2,8 +2,7 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. SH4ZAM's scale, through ninja_zam.h,
- * runs the same twelve FMULs */
+/* faster: SH4ZAM's scale, through ninja_zam.h, runs the same twelve FMULs */
 #undef njScaleEx
 void njScaleEx(NJS_VECTOR *v)
 {

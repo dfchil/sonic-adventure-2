@@ -92,20 +92,55 @@ Bool chao_place_held_item(struct task *chao)
         garden_lock_entry(entry);
         if (work->flags & CHAO_HOLD_AT_HAND_4) {
             if (work->flags & CHAO_HOLD_AT_HAND_11) {
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+                    entry->pos.x = ((hand_4->x + hand_11->x) * 0.5F) +
+                                   (reach * sincos.sin);
+                    entry->pos.y = (hand_4->y + hand_11->y) * 0.5F;
+                    entry->pos.z = ((hand_4->z + hand_11->z) * 0.5F) +
+                                   (reach * sincos.cos);
+                }
+#else
                 entry->pos.x =
                     ((hand_4->x + hand_11->x) * 0.5F) + (reach * njSin(yaw));
                 entry->pos.y = (hand_4->y + hand_11->y) * 0.5F;
                 entry->pos.z =
                     ((hand_4->z + hand_11->z) * 0.5F) + (reach * njCos(yaw));
+#endif
             } else {
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+                    entry->pos.x = hand_4->x + (reach * sincos.sin);
+                    entry->pos.y = hand_4->y;
+                    entry->pos.z = hand_4->z + (reach * sincos.cos);
+                }
+#else
                 entry->pos.x = hand_4->x + (reach * njSin(yaw));
                 entry->pos.y = hand_4->y;
                 entry->pos.z = hand_4->z + (reach * njCos(yaw));
+#endif
             }
         } else if (work->flags & CHAO_HOLD_AT_HAND_11) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+                entry->pos.x = hand_11->x + (reach * sincos.sin);
+                entry->pos.y = hand_11->y;
+                entry->pos.z = hand_11->z + (reach * sincos.cos);
+            }
+#else
             entry->pos.x = hand_11->x + (reach * njSin(yaw));
             entry->pos.y = hand_11->y;
             entry->pos.z = hand_11->z + (reach * njCos(yaw));
+#endif
         }
         entry->pos.y -= entry->carry_height;
         entry->ang.y = yaw;

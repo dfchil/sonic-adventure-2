@@ -14,6 +14,12 @@
 #include "system/task.h"
 #include "system/util.h"
 #include "system/vector.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_yxz, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the task level of the emitter, its flash and its sparks */
 #define EFFECT_LEVEL 3
@@ -266,12 +272,18 @@ static void emitter_step(struct task *task)
             vector_sum(&work->pos, &delta, &center);
             radial.x = SPARK_RADIUS +
                        ((Float)rand() * (SPARK_RADIUS_SPREAD * RAND_SCALE));
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_yxz(work->ang.x, angle, work->ang.z, &radial.x,
+                              &delta.x);
+#else
             matrix_push_unit();
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, angle);
             njCalcVector(NULL, &radial, &delta);
             njPopMatrix(1);
+#endif
             vector_sum(&center, &delta, &position);
             spark_create(&position, &work->ang, 0);
         }

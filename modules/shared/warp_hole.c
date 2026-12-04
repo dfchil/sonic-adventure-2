@@ -275,8 +275,17 @@ static void warp_hole_draw(struct task *task)
                         warp_hole_shrink);
             }
         }
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's power by a whole exponent, by FMULs, where the
+         * runtime's powf takes a logarithm and an exponential. i runs below
+         * warp_hole_passes, so the exponent is a whole count, 0 or more */
+        size =
+            WARP_HOLE_SIZE(task) * shz_powif(warp_hole_pass_size_ratio,
+                                             (int)(warp_hole_passes - i - 1));
+#else
         size = WARP_HOLE_SIZE(task) *
                powf(warp_hole_pass_size_ratio, warp_hole_passes - i - 1);
+#endif
         gray = CHANNEL_MAX - ((warp_hole_passes - i - 1) * PASS_DIMMING);
         color = GRAY(gray) + SPRITE_OPAQUE;
         njPtclSpriteStart(SPRITE_TEXTURE, color, TRANSLUCENT);

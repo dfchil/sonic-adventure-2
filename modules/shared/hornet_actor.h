@@ -38,6 +38,12 @@
 #include "system/task.h"
 #include "system/texture.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y and zam_vec3_turn_y, by which this side places a point and
+ * turns a vector. its positions and offsets lie far below 10^38, so it comes
+ * near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* under GREEN_HILL_AKAHIGE, the code is the akahige's. the akahige is a
  * hornet with models and textures of its own, and only HORNET_3 and HORNET_6.
@@ -980,19 +986,29 @@ static void hornet_init(struct task *task, struct task_work *work)
 
 static void hornet_to_world(struct task_work *work, NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&work->pos.x, work->ang.y, &pos->x, &pos->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njTranslateEx(&work->pos);
     njRotateY(NULL, work->ang.y);
     njCalcPoint(NULL, pos, pos);
     njPopMatrixEx();
+#endif
 }
 
 static void hornet_turn_vector(struct task_work *work, NJS_VECTOR *vec)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_turn_y(work->ang.y, &vec->x, &vec->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njRotateY(NULL, work->ang.y);
     njCalcVector(NULL, vec, vec);
     njPopMatrixEx();
+#endif
 }
 
 static void hornet_turn(struct task_work *work, struct enemy_work *enemy)
@@ -1180,11 +1196,24 @@ static void hornet_move(struct task_work *work, struct enemy_work *enemy)
         } else if (enemy->spd.x < SPEED_MIN) {
             enemy->spd.x = SPEED_MIN;
         }
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+            work->pos.x +=
+                (enemy->spd.x * sincos.cos) + (enemy->spd.z * sincos.sin);
+            work->pos.y = enemy->home.y;
+            work->pos.z +=
+                (-enemy->spd.x * sincos.sin) + (enemy->spd.z * sincos.cos);
+        }
+#else
         work->pos.x += (enemy->spd.x * njCos(work->ang.y)) +
                        (enemy->spd.z * njSin(work->ang.y));
         work->pos.y = enemy->home.y;
         work->pos.z += (-enemy->spd.x * njSin(work->ang.y)) +
                        (enemy->spd.z * njCos(work->ang.y));
+#endif
     }
     enemy_keep_near_home(work, enemy, RANGE(enemy));
 }

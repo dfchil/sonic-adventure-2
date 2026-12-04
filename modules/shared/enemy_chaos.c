@@ -29,6 +29,12 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* an E CHAOS's work->mode */
 enum chaos_mode {
@@ -1492,11 +1498,16 @@ static void chaos_bob(struct task_work *work, struct enemy_work *enemy)
  * world's */
 static void chaos_point_to_world(struct task_work *work, NJS_POINT3 *point)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&work->pos.x, work->ang.y, &point->x, &point->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njTranslateEx(&work->pos);
     njRotateY(NULL, work->ang.y);
     njCalcPoint(NULL, point, point);
     njPopMatrixEx();
+#endif
 }
 
 /* turn dir, a shot's velocity along x, to aim from pos at the nearest
@@ -3380,12 +3391,18 @@ static void path_chaos_move(struct task *task, struct task_work *work,
         }
         /* the path's point at DISTANCE, in the world. the path starts at
          * home, turned about y by PATH_TURN */
+#ifdef NONMATCHING
+        /* the kernel turns by SH4ZAM in place of the matrix calls below */
+        zam_vec3_place_y(&enemy->home.x, PATH_TURN(enemy), &sample.pos.x,
+                         &work->pos.x);
+#else
         njPushMatrixEx();
         njUnitMatrix(NULL);
         njTranslateEx(&enemy->home);
         njRotateY(NULL, PATH_TURN(enemy));
         njCalcPoint(NULL, &sample.pos, &work->pos);
         njPopMatrixEx();
+#endif
         bob_sin = njSin(PATH_BOB_PHASE(enemy));
         PATH_BOB_PHASE(enemy) += PATH_BOB_TURN;
         work->pos.y += bob_sin * PATH_BOB_RIDE;

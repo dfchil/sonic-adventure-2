@@ -408,6 +408,18 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
             if (objects[i].flags & WORLD_TURNED) {
                 njPushMatrixEx();
                 njUnitMatrix(NULL);
+#ifdef NONMATCHING
+                /* faster: the fused turns of njRotateZXY and njRotateXYZ by
+                 * SH4ZAM, in the orders y, x, z and z, y, x of the calls below
+                 */
+                if (object->evalflags & NJD_EVAL_ZXY_ANG) {
+                    njRotateZXY(NULL, object->ang[0], object->ang[1],
+                                object->ang[2]);
+                } else {
+                    njRotateXYZ(NULL, object->ang[0], object->ang[1],
+                                object->ang[2]);
+                }
+#else
                 if (object->evalflags & NJD_EVAL_ZXY_ANG) {
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
@@ -417,6 +429,7 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
                 }
+#endif
                 njCalcPoint(NULL, &object->model->center, &center);
                 njPopMatrixEx();
                 away.x = object->pos[0] + center.x - at->x;

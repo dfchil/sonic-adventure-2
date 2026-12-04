@@ -32,9 +32,20 @@ int chao_hop_forward(struct task *chao)
         chao_set_timed_mouth(chao, 2, CHAO_FACE_HOLD);
         chao_link_motion(chao, CHAO_ANIM_HABATOBI_JUMP);
         yaw = chao->work->ang.y;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+            mover->spd.x = sincos.sin * 0.4F;
+            mover->spd.y = 0.35F;
+            mover->spd.z = sincos.cos * 0.4F;
+        }
+#else
         mover->spd.x = njSin(yaw) * 0.4F;
         mover->spd.y = 0.35F;
         mover->spd.z = njCos(yaw) * 0.4F;
+#endif
         behavior->timer = 0;
         behavior->mode++;
         break;

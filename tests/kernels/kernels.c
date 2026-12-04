@@ -1,14 +1,12 @@
-/* engine/dc's kernels, their C models on console.c's FIPR, FTRV and FSCA,
- * against the shipped instructions they stand for. the reference here runs
- * each shipped member's FSCAs and FTRVs as its listing in sdk/ninja/ gives
- * them. the turns must give the reference's bits for any vector, an
- * infinite one too. the places must give them for a finite pos. for an
- * infinite pos or offset, place's check holds what turn.h says. each window
- * that calls a turn must give its function's turns' bits. the batch runs
- * the reference's own FTRV. so its check holds the stride logic alone.
- * test_kernels.py holds each asm to its model. the test selects round
- * toward zero and uses inputs whose arithmetic produces no denormal. it
- * fails at the first failed check */
+/* engine/dc's kernels against the shipped instructions they stand for. the
+ * reference here runs each shipped member's FSCAs and FTRVs as its listing
+ * in sdk/ninja/ gives them. the turns and places, which run SH4ZAM, must come
+ * within NEAR of the reference for a vector and a move each shorter than
+ * 10^38, as must each window that windows[] tabulates. the batch, a C model on
+ * console.c's FTRV, runs the reference's own FTRV. so its check holds the
+ * stride logic alone. test_kernels.py holds the batch's asm to its model. the
+ * test selects round toward zero and uses inputs whose arithmetic produces no
+ * denormal. it fails at the first failed check */
 #include <fenv.h>
 #include <math.h>
 #include <stddef.h>
@@ -24,8 +22,9 @@
 /* the cases each check runs on random inputs, which take the edge cases now
  * and then */
 #define CASES 20000
-/* the NaN FIPR gives of 0 times an infinity */
-#define FIPR_NAN 0x7fbfffffU
+/* how far a turn's float may lie from the reference's, as a fraction of the
+ * largest magnitude among the inputs that feed it */
+#define NEAR 0x1p-16F
 
 #define CHECK(test)                                                            \
     do {                                                                       \
@@ -81,12 +80,18 @@ static int same(const float *got, const float *want, size_t count)
     return memcmp(got, want, count * sizeof *got) == 0;
 }
 
-static uint32_t bits_of(float value)
+/* whether each float of got lies within NEAR of want's, as a fraction of
+ * scale's */
+static int near(const float got[3], const float want[3], const float scale[3])
 {
-    uint32_t bits;
+    size_t i;
 
-    memcpy(&bits, &value, sizeof bits);
-    return bits;
+    for (i = 0; i < 3; i++) {
+        if (!(fabsf(got[i] - want[i]) <= NEAR * scale[i])) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static const float unit[16] = {
@@ -105,6 +110,37 @@ static void nj_translate(float matrix[16], const float by[3])
 }
 
 enum axis { X, Y, Z };
+
+/* the turns about all three axes, for turn_scales */
+#define ALL_AXES 3
+
+/* the scale of each float of in turned about axis, or about all three for
+ * ALL_AXES: the largest magnitude among the floats of in that feed it. a
+ * turn about one axis keeps that axis's float, and mixes the other two */
+static void turn_scales(const float in[3], int axis, float scale[3])
+{
+    int i;
+    int j;
+
+    for (i = 0; i < 3; i++) {
+        scale[i] = 0.0F;
+        for (j = 0; j < 3; j++) {
+            if (axis == ALL_AXES || (i == axis) == (j == axis)) {
+                scale[i] = fmaxf(scale[i], fabsf(in[j]));
+            }
+        }
+    }
+}
+
+/* whether got lies near want, in turned about axis as turn_scales takes it */
+static int turned_near(const float got[3], const float want[3],
+                       const float in[3], int axis)
+{
+    float scale[3];
+
+    turn_scales(in, axis, scale);
+    return near(got, want, scale);
+}
 
 /* one turn of njRotateX, njRotateY or njRotateZ with a null matrix, or of
  * njRotateEx's block for that axis. FSCA's sine and cosine make two
@@ -196,62 +232,50 @@ static void any_matrix(float matrix[16])
     }
 }
 
-/* a vector whose components lie within most, or now and then are
- * infinite */
-static void any_vector(float vector[3], float most)
+/* a vector whose floats may lie far apart in scale: each of either sign, of
+ * a magnitude from 2^-20 to 2^121, or now and then 0. its length stays
+ * below 10^38 */
+static void any_vector(float vector[3])
 {
     int i;
 
     for (i = 0; i < 3; i++) {
-        vector[i] = next() % 32 == 0 ? copysignf(INFINITY, any(1.0F, 2.0F))
-                                     : any(0.001F, most);
+        vector[i] = ldexpf(any(1.0F, 2.0F), (int)(next() % 141) - 20);
     }
 }
 
-static int any_infinite(const float vector[3])
-{
-    return isinf(vector[0]) || isinf(vector[1]) || isinf(vector[2]);
-}
-
-/* a place kernel against its window, in place. an infinite component of
- * pos must make each of the window's floats FIPR's NaN. call pos with its
- * infinite components 0 its finite part. where an axis of pos is finite,
- * the kernel's float must be the window's for the finite part. for a
- * finite offset, a float whose component is infinite must be that
- * infinity. where flips, out[2] may be the other infinity than the
- * window's */
-static void check_place(place_t *kernel, place_t *shipped, int flips,
+/* a place kernel against its window, with out in place of offset, then of
+ * pos. axis is the place's turn, as turn_scales takes it. each float of the
+ * result may lie from the window's by NEAR of the move's float and of the
+ * offset's that feed it */
+static void check_place(place_t *kernel, place_t *shipped, int axis,
                         const float pos[3], const int32_t ang[3],
                         const float offset[3])
 {
     float pushed[3];
     float out[3];
-    float finite[3];
+    float scale[3];
     int i;
 
+    turn_scales(offset, axis, scale);
+    for (i = 0; i < 3; i++) {
+        scale[i] += fabsf(pos[i]);
+    }
+    shipped(pos, ang, offset, pushed);
     memcpy(out, offset, sizeof out);
     kernel(pos, ang, out, out);
-    shipped(pos, ang, offset, pushed);
-    if (!any_infinite(pos)) {
-        CHECK(same(out, pushed, 2));
-        CHECK(same(&out[2], &pushed[2], 1) ||
-              (flips && isinf(out[2]) && isinf(pushed[2])));
-        return;
-    }
-    for (i = 0; i < 3; i++) {
-        CHECK(bits_of(pushed[i]) == FIPR_NAN);
-        finite[i] = isinf(pos[i]) ? 0.0F : pos[i];
-    }
-    shipped(finite, ang, offset, pushed);
-    for (i = 0; i < 3; i++) {
-        CHECK(isinf(pos[i]) ? any_infinite(offset) || out[i] == pos[i]
-                            : same(&out[i], &pushed[i], 1));
-    }
+    CHECK(near(out, pushed, scale));
+    memcpy(out, pos, sizeof out);
+    kernel(out, ang, offset, out);
+    CHECK(near(out, pushed, scale));
 }
 
 /* each turn against its window. the window turns the unit matrix in the
- * kernel's order, and reads by njCalcVector. each must be the window's to the
- * bit, for an infinite component too, and in place */
+ * kernel's order, and reads by njCalcVector. each must come near the
+ * window's for a vector shorter than 10^38, and in place. a float of the
+ * result is near where it lies within NEAR of the largest float of in that
+ * feeds it, so a turn's small float beside a large one is held to its own
+ * scale */
 static void check_turns(void)
 {
     for (at = 0; at < CASES; at++) {
@@ -264,29 +288,32 @@ static void check_turns(void)
         int32_t y = any_angle();
         int32_t z = any_angle();
 
-        any_vector(in, 1000.0F);
-        any_vector(pos, 1000.0F);
+        any_vector(in);
+        any_vector(pos);
 
         running = "zam_vec3_turn_x";
         memcpy(matrix, unit, sizeof matrix);
         nj_turn(matrix, X, x);
         nj_calc(matrix, in, 0.0F, pushed);
-        zam_vec3_turn_x(x, in, out);
-        CHECK(same(out, pushed, 3));
+        memcpy(out, in, sizeof out);
+        zam_vec3_turn_x(x, out, out);
+        CHECK(turned_near(out, pushed, in, X));
 
         running = "zam_vec3_turn_y";
         memcpy(matrix, unit, sizeof matrix);
         nj_turn(matrix, Y, y);
         nj_calc(matrix, in, 0.0F, pushed);
-        zam_vec3_turn_y(y, in, out);
-        CHECK(same(out, pushed, 3));
+        memcpy(out, in, sizeof out);
+        zam_vec3_turn_y(y, out, out);
+        CHECK(turned_near(out, pushed, in, Y));
 
         running = "zam_vec3_turn_z";
         memcpy(matrix, unit, sizeof matrix);
         nj_turn(matrix, Z, z);
         nj_calc(matrix, in, 0.0F, pushed);
-        zam_vec3_turn_z(z, in, out);
-        CHECK(same(out, pushed, 3));
+        memcpy(out, in, sizeof out);
+        zam_vec3_turn_z(z, out, out);
+        CHECK(turned_near(out, pushed, in, Z));
 
         running = "zam_vec3_turn_yxz";
         memcpy(matrix, unit, sizeof matrix);
@@ -296,7 +323,7 @@ static void check_turns(void)
         nj_calc(matrix, in, 0.0F, pushed);
         memcpy(out, in, sizeof out);
         zam_vec3_turn_yxz(x, y, z, out, out);
-        CHECK(same(out, pushed, 3));
+        CHECK(turned_near(out, pushed, in, ALL_AXES));
 
         running = "zam_vec3_turn_zxy";
         memcpy(matrix, unit, sizeof matrix);
@@ -304,21 +331,17 @@ static void check_turns(void)
         nj_turn(matrix, X, x);
         nj_turn(matrix, Z, z);
         nj_calc(matrix, in, 0.0F, pushed);
-        zam_vec3_turn_zxy(x, y, z, in, out);
-        CHECK(same(out, pushed, 3));
+        memcpy(out, in, sizeof out);
+        zam_vec3_turn_zxy(x, y, z, out, out);
+        CHECK(turned_near(out, pushed, in, ALL_AXES));
 
         {
             const int32_t ang[3] = {x, y, z};
 
             running = "zam_vec3_place_y";
-            check_place(place_y, nj_place_y, 0, pos, ang, in);
+            check_place(place_y, nj_place_y, Y, pos, ang, in);
             running = "zam_vec3_place_xyz";
-            check_place(place_xyz, nj_place_xyz, 1, pos, ang, in);
-            memcpy(out, pos, sizeof out);
-            place_xyz(out, ang, in, out);
-            nj_place_xyz(pos, ang, in, pushed);
-            CHECK(any_infinite(pos) || any_infinite(in) ||
-                  same(out, pushed, 3));
+            check_place(place_xyz, nj_place_xyz, ALL_AXES, pos, ang, in);
         }
     }
 }
@@ -333,10 +356,11 @@ struct angle {
     int negated;
 };
 
-/* a window of the game's C whose non-matching side calls a kernel. turns
- * are the shipped code's njRotateX, njRotateY and njRotateZ calls, in
- * order. its listing loads their angles from the address at onward. given
- * are the kernel's angles: its x, y and z, or its one angle */
+/* a window of the game's C whose non-matching side calls a kernel, as
+ * transcribed here. turns are the shipped code's njRotateX, njRotateY and
+ * njRotateZ calls, in order. its listing loads their angles from the address
+ * at onward. given are the kernel's angles: its x, y and z, or its one
+ * angle */
 struct window {
     const char *function;
     uint32_t at;
@@ -388,6 +412,13 @@ static const struct window windows[] = {
     {"collide_standing_box2", 0x8c01b3c6, TURN_ABOUT(Z, 2, 1, TURN_Z)},
     {"collide_sphere_box", 0x8c01d1cc, TURN_ABOUT(Y, 1, 0, TURN_Y)},
     {"collide_cylinder_box", 0x8c01df76, TURN_ABOUT(Y, 1, 0, TURN_Y)},
+    {"world_sweep_ball",
+     0x8c02d9f0,
+     3,
+     {Z, X, Y},
+     {{2, 0}, {0, 0}, {1, 0}},
+     TURN_YXZ,
+     {{0, 0}, {1, 0}, {2, 0}}},
 };
 
 /* input's value as angle reads it: NEG's two's complement, where negated */
@@ -398,8 +429,12 @@ static int32_t read_angle(const int32_t input[3], struct angle angle)
     return (int32_t)(angle.negated ? 0U - value : value);
 }
 
-/* each window's kernel call against its shipped turns and njCalcVector, on
- * the unit matrix */
+/* each window's kernel call as windows[] gives it, against its shipped turns
+ * and njCalcVector as windows[] gives them, on the unit matrix: the kernel's
+ * order and signs against a window of that shape. nothing here reads the
+ * game's call. tools/windows.py --check, which test_windows.py runs on the
+ * tree, holds each call to spell its window's angles, and test_kernels.py's
+ * Windows runs three windows as make dc compiles them */
 static void check_windows(void)
 {
     size_t w;
@@ -417,9 +452,9 @@ static void check_windows(void)
             float out[3];
             int i;
 
+            any_vector(in);
             for (i = 0; i < 3; i++) {
                 input[i] = any_angle();
-                in[i] = any(0.001F, 1000.0F);
             }
             for (i = 0; i < 3; i++) {
                 given[i] = read_angle(input, window->given[i]);
@@ -447,7 +482,9 @@ static void check_windows(void)
                 zam_vec3_turn_zxy(given[0], given[1], given[2], in, out);
                 break;
             }
-            CHECK(same(out, pushed, 3));
+            CHECK(turned_near(out, pushed, in,
+                              window->count == 1 ? (int)window->axes[0]
+                                                 : ALL_AXES));
         }
     }
 }

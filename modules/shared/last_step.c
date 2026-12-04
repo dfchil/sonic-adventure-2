@@ -18,6 +18,12 @@
 #ifdef ENGINE_LAST_STEP
 #include "stg24/reactor.h"
 #endif
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a LASTSTEP's motion record. rider_steps counts the steps in a row player 0
  * has ridden or been held, up to MAX_RIDER_STEPS. panel_steps counts up to
@@ -313,6 +319,13 @@ static void last_step_step(struct task *task)
             offset.x = work->scl.x;
             offset.y = 0.0F;
             offset.z = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_place_y(&LAST_STEP(task)->path.pivot.x,
+                             work->ang.z + LAST_STEP(task)->path.orbit_angle +
+                                 HALF_TURN,
+                             &offset.x, &work->pos.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njTranslateEx(&LAST_STEP(task)->path.pivot);
@@ -320,6 +333,7 @@ static void last_step_step(struct task *task)
                                 HALF_TURN);
             njCalcPoint(NULL, &offset, &work->pos);
             njPopMatrixEx();
+#endif
             break;
         case PATH_VERTICAL:
             speed = PATH_SPEED(work);
@@ -342,12 +356,18 @@ static void last_step_step(struct task *task)
             offset.x = LAST_STEP(task)->path.travel * work->scl.x;
             offset.y = 0.0F;
             offset.z = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_place_y(&LAST_STEP(task)->path.origin.x, work->ang.z,
+                             &offset.x, &work->pos.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njTranslateEx(&LAST_STEP(task)->path.origin);
             njRotateY(NULL, work->ang.z);
             njCalcPoint(NULL, &offset, &work->pos);
             njPopMatrixEx();
+#endif
             break;
         case PATH_RISE:
             if (work->submode & AWAY_FROM_START) {

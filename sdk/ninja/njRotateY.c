@@ -2,21 +2,29 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* turn m in memory, out of line, so that the path for XMTRX needs no stack
- * frame */
-static void __attribute__((noinline, cold)) turn_rows(NJS_MATRIX *m, Angle ang)
+/* this side turns by SH4ZAM, which doesn't keep the console's bits. SH4ZAM
+ * turns a matrix in memory inside XMTRX, which holds Ninja's current matrix,
+ * and leaves it there. the shipped body turns m and leaves the current matrix
+ * alone, so this side keeps XMTRX and loads it back */
+#undef njRotateY
+/* the turn of m in memory, out of line, so that the path for XMTRX needs no
+ * stack frame */
+static void __attribute__((noinline, cold)) turn_memory(NJS_MATRIX *m,
+                                                        Angle ang)
 {
-    zam_turn_rows(m, ZAM_Y, ang);
+    shz_mat4x4_t keep;
+
+    shz_xmtrx_store_4x4(&keep);
+    shz_mat4x4_rotate_y_u16((shz_mat4x4_t *)m, (uint16_t)ang);
+    shz_xmtrx_load_4x4(&keep);
 }
 
-/* this side keeps the console's bits. SH4ZAM's turn about y runs the same FSCA
- * and two FTRVs on the same rows */
 void njRotateY(NJS_MATRIX *m, Angle ang)
 {
     if (m == NULL) {
-        zam_turn(ZAM_Y, ang);
+        shz_xmtrx_rotate_y_u16((uint16_t)ang);
     } else {
-        turn_rows(m, ang);
+        turn_memory(m, ang);
     }
 }
 #else

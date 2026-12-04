@@ -2,9 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper makes SH4ZAM's
- * turns in the body's order, and skips the same ones. each is the same FSCA and
- * two FTRVs on the same rows */
+/* faster: ninja_zam.h's helper makes the three turns in the body's order by
+ * SH4ZAM's fused turn, which skips none */
 #undef njRotateEx
 void njRotateEx(Angle *ang, Sint32 lv)
 {

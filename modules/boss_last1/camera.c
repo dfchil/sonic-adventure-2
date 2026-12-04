@@ -20,8 +20,8 @@
 #include "system/task.h"
 #include "system/vector.h"
 #ifdef NONMATCHING
-/* zam_vec3_turn_y, by which this side turns a vector. for a finite vector it
- * gives the shipped bits, as turn.h says */
+/* zam_vec3_turn_y, by which this side turns a vector. for a vector shorter
+ * than 10^38 it comes near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -756,8 +756,7 @@ static void point_step(struct task *task)
     }
     dir = ground_arm;
 #ifdef NONMATCHING
-    /* for a finite vector, the kernel gives the bits of the matrix calls below,
-     * as engine/dc/turn.h says */
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
     zam_vec3_turn_y(QUARTER_TURN - player_work[work->player]->ang.y, &dir.x,
                     &dir.x);
 #else

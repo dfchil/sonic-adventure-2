@@ -166,7 +166,9 @@ extern Sint32 *_nj_cnk_shapelink_vlist_[2];
  * can't serve, but for the current slot alone. so the other slot's
  * _nj_cnk_shapelink_data_ writes through an unset pointer where its motion
  * moves normals the chunk lacks. it does so too for the points of a chunk
- * type the setup doesn't know */
+ * type the setup doesn't know. the GCC side clears the normals' bit from
+ * each slot's type where the chunk has none, and every bit where it has no
+ * points, so neither slot moves vertices the chunk lacks */
 extern void (*_nj_cnk_shapelink_data_func_[2])(NJS_CNK_OBJECT *object);
 extern void (*_nj_cnk_shapelink_data_func_table_[SHAPE_STEPS])(
     NJS_CNK_OBJECT *object);

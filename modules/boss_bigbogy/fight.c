@@ -1101,12 +1101,32 @@ static void steer_along_circle(struct task *boss, Float limit)
         speed = limit;
     }
     bigbogy_arena_project(boss, &work->pos, &next);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)(TANGENT(mover)));
+
+        next.x += speed * sincos.sin;
+        next.z += speed * sincos.cos;
+    }
+#else
     next.x += speed * njSin(TANGENT(mover));
     next.z += speed * njCos(TANGENT(mover));
+#endif
     heading = atan2f(next.x - work->pos.x, next.z - work->pos.z) *
               (Float)ANGLE_PER_RADIAN;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        velocity->x = sincos.sin * speed;
+        velocity->z = sincos.cos * speed;
+    }
+#else
     velocity->x = njSin(heading) * speed;
     velocity->z = njCos(heading) * speed;
+#endif
     (void)state;
 }
 
@@ -1132,11 +1152,31 @@ static void steer_along_tangent(struct task *boss)
     /* @hack redundant: next projected onto his circle and moved ahead, which
      * nothing reads */
     bigbogy_arena_project(boss, &work->pos, &next);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)(TANGENT(mover)));
+
+        next.x += speed * sincos.sin;
+        next.z += speed * sincos.cos;
+    }
+#else
     next.x += speed * njSin(TANGENT(mover));
     next.z += speed * njCos(TANGENT(mover));
+#endif
     heading = bigbogy_home_tangent(boss);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        velocity->x = sincos.sin * speed;
+        velocity->z = sincos.cos * speed;
+    }
+#else
     velocity->x = njSin(heading) * speed;
     velocity->z = njCos(heading) * speed;
+#endif
     (void)state;
 }
 
@@ -2376,8 +2416,18 @@ static void bigbogy_sunlight(struct task *boss)
             bigbogy_nearest_wall_point(BIGBOGY_WALL_POINTS, state->wall_points,
                                        &player_work[0]->pos, &wall);
             shot.target_from = wall;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                direction.x = sincos.sin;
+                direction.z = sincos.cos;
+            }
+#else
             direction.x = njSin(heading);
             direction.z = njCos(heading);
+#endif
             shot.pos_from.x = wall.x + (direction.x * CUT_START_REACH);
             shot.pos_from.y = mover->floor_y + CUT_START_HEIGHT;
             shot.pos_from.z = wall.z + (direction.z * CUT_START_REACH);
@@ -2494,8 +2544,18 @@ static void bigbogy_restore_dark(struct task *boss)
             Angle heading;
 
             heading = bigbogy_home_tangent(boss);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                direction.x = sincos.sin;
+                direction.z = sincos.cos;
+            }
+#else
             direction.x = njSin(heading);
             direction.z = njCos(heading);
+#endif
             ahead.x = work->pos.x + (direction.x * DARK_AHEAD);
             ahead.y = mover->floor_y;
             ahead.z = work->pos.z + (direction.z * DARK_AHEAD);
@@ -2607,8 +2667,18 @@ static Angle accelerate_inward(struct task *boss, Float acceleration)
     direction.x = -direction.x;
     direction.z = -direction.z;
     heading = atan2f(direction.x, direction.z) * (Float)ANGLE_PER_RADIAN;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        mover->acc.x += sincos.sin * acceleration;
+        mover->acc.z += sincos.cos * acceleration;
+    }
+#else
     mover->acc.x += njSin(heading) * acceleration;
     mover->acc.z += njCos(heading) * acceleration;
+#endif
     mover->spd.x += mover->acc.x;
     mover->spd.z += mover->acc.z;
     work->pos.x += mover->spd.x;
@@ -3108,21 +3178,52 @@ static void bigbogy_pursuit(struct task *boss)
             player_mode == PLAYER_MODE_HUNTER_WALL_DIG_OUT) {
             switch (state->attack) {
             case SHADOW_FLOOR:
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos =
+                        shz_sincosu16((Uint16)(TANGENT(mover)));
+
+                    mover->spd.x = sincos.sin * DIG_OUT_SPEED;
+                    mover->spd.z = sincos.cos * DIG_OUT_SPEED;
+                }
+#else
                 mover->spd.x = njSin(TANGENT(mover)) * DIG_OUT_SPEED;
                 mover->spd.z = njCos(TANGENT(mover)) * DIG_OUT_SPEED;
+#endif
                 bigbogy_arena_advance(boss, &work->pos, -EIGHTH_TURN,
                                       &mover->target);
                 break;
             case SHADOW_WALL:
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)(-work->ang.z));
+
+                    mover->spd.x = sincos.sin * DIG_OUT_SPEED;
+                    mover->spd.z = sincos.cos * DIG_OUT_SPEED;
+                }
+#else
                 mover->spd.x = njSin(-work->ang.z) * DIG_OUT_SPEED;
                 mover->spd.z = njCos(-work->ang.z) * DIG_OUT_SPEED;
+#endif
                 bigbogy_arena_project(boss, &work->pos, &mover->target);
                 break;
             default:
                 bigbogy_arena_distance(&work->pos, &position);
                 heading = HEADING(position.x, position.z);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                    mover->spd.x = sincos.sin * DIG_OUT_SPEED;
+                    mover->spd.z = sincos.cos * DIG_OUT_SPEED;
+                }
+#else
                 mover->spd.x = njSin(heading) * DIG_OUT_SPEED;
                 mover->spd.z = njCos(heading) * DIG_OUT_SPEED;
+#endif
                 bigbogy_arena_project(boss, &work->pos, &mover->target);
                 break;
             }
@@ -3163,8 +3264,18 @@ static void bigbogy_pursuit(struct task *boss)
                 target = mover->target;
                 heading =
                     HEADING(target.x - work->pos.x, target.z - work->pos.z);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                    velocity->x += sincos.sin * SHADOW_ACCELERATION;
+                    velocity->z += sincos.cos * SHADOW_ACCELERATION;
+                }
+#else
                 velocity->x += njSin(heading) * SHADOW_ACCELERATION;
                 velocity->z += njCos(heading) * SHADOW_ACCELERATION;
+#endif
                 direction = mover->spd;
                 direction.y = 0.0F;
                 speed = njScalor(&direction);
@@ -3586,11 +3697,31 @@ static void bigbogy_grounded(struct task *boss)
             if (angle_distance(heading, player_heading) > QUARTER_TURN) {
                 heading += HALF_TURN;
                 shadow_reverse(boss);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                    direction.x = sincos.sin;
+                    direction.z = sincos.cos;
+                }
+#else
                 direction.x = njSin(heading);
                 direction.z = njCos(heading);
+#endif
             } else {
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+                    direction.x = sincos.sin;
+                    direction.z = sincos.cos;
+                }
+#else
                 direction.x = njSin(heading);
                 direction.z = njCos(heading);
+#endif
             }
             mover->target.x = work->pos.x + (direction.x * RECOIL_REACH);
             mover->target.y = work->pos.y;
@@ -3712,8 +3843,18 @@ static void bigbogy_defeat(struct task *boss)
     switch (work->submode) {
     case 0:
         heading = shadow_tangent(boss);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            mover->spd.x = sincos.sin * DEFEAT_SLIDE;
+            mover->spd.z = sincos.cos * DEFEAT_SLIDE;
+        }
+#else
         mover->spd.x = njSin(heading) * DEFEAT_SLIDE;
         mover->spd.z = njCos(heading) * DEFEAT_SLIDE;
+#endif
         state->movement = MOVE_DEFEAT;
         mover->gravity = 0.0F;
         motion_link_frames(motion, MOTION_RECOIL_HOLD, DEFEAT_LINK_FRAMES);

@@ -40,7 +40,14 @@ static int classify(float x)
         kind |= CLASS_ZERO;
     } else if ((word.bits & ~FLOAT_SIGN) == FLOAT_EXPONENT) {
         kind |= CLASS_INFINITE;
+#ifdef NONMATCHING
+    } else if ((word.bits & ~FLOAT_SIGN) > FLOAT_EXPONENT) {
+        /* a NaN's exponent is all ones and its fraction isn't 0. this side
+         * reads the bits, which hold under any of GCC's float flags, where
+         * x != x holds only where GCC takes a float as maybe a NaN */
+#else
     } else if (x != x) {
+#endif
         kind |= CLASS_NAN;
     }
     return kind;
@@ -74,13 +81,7 @@ static float polynomial(float x, const float *coefficient, int degree)
     float sum = *coefficient++;
 
     do {
-#ifdef NONMATCHING
-        /* this side keeps the console's bits: SHC's code takes each step by
-         * one FMAC, which rounds once */
-        sum = __builtin_fmaf(sum, x, *coefficient++);
-#else
         sum = (sum * x) + *coefficient++;
-#endif
     } while (--degree > 0);
     return sum;
 }

@@ -2,11 +2,12 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. shz_vec3_add adds each of vs's components
- * to vd's, as the body's three FADDs do */
+#undef njAddVector
+/* this side runs ninja_zam.h's helper, whose shz_vec3_add adds each of vs's
+ * components to vd's, as the body's three FADDs do */
 void njAddVector(NJS_VECTOR *vd, NJS_VECTOR *vs)
 {
-    zam_store_vec3(vd, shz_vec3_add(zam_load_vec3(vs), zam_load_vec3(vd)));
+    zam_njAddVector(vd, vs);
 }
 #else
 /* clang-format off */

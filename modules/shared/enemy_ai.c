@@ -29,6 +29,12 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y and zam_vec3_turn_y, by which this side places a point and
+ * turns a vector. its positions and offsets lie far below 10^38, so it comes
+ * near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the ai's work->mode, which skips 4: no path sets it */
 enum ai_mode {
@@ -620,11 +626,24 @@ static void ai_move(struct task *task, struct task_work *work,
     } else if (enemy->spd.x < -FLY_SPEED) {
         enemy->spd.x = -FLY_SPEED;
     }
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        work->pos.x +=
+            (enemy->spd.x * sincos.cos) + (enemy->spd.z * sincos.sin);
+        work->pos.y += enemy->spd.y;
+        work->pos.z +=
+            -(enemy->spd.x * sincos.sin) + (enemy->spd.z * sincos.cos);
+    }
+#else
     work->pos.x += (enemy->spd.x * njCos(work->ang.y)) +
                    (enemy->spd.z * njSin(work->ang.y));
     work->pos.y += enemy->spd.y;
     work->pos.z += -(enemy->spd.x * njSin(work->ang.y)) +
                    (enemy->spd.z * njCos(work->ang.y));
+#endif
     /* enemy_meet_stage takes the ai's pos without its bob */
     work->pos.y -= njSin(BOB_ANGLE(enemy)) * BOB_HEIGHT;
     BOB_ANGLE(enemy) += BOB_STEP;
@@ -669,19 +688,29 @@ static void ai_fall(struct task_work *work, struct enemy_work *enemy)
 /* in the ai's own axes, x points ahead and y up */
 static void ai_point_to_world(struct task_work *work, NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&work->pos.x, work->ang.y, &pos->x, &pos->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njTranslateEx(&work->pos);
     njRotateY(NULL, work->ang.y);
     njCalcPoint(NULL, pos, pos);
     njPopMatrixEx();
+#endif
 }
 
 static void ai_vector_to_world(struct task_work *work, NJS_VECTOR *vec)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_turn_y(work->ang.y, &vec->x, &vec->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njRotateY(NULL, work->ang.y);
     njCalcVector(NULL, vec, vec);
     njPopMatrixEx();
+#endif
 }
 
 /* the three jets of a moving kind, which blow back and down from behind

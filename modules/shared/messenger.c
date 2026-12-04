@@ -34,6 +34,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y and zam_vec3_turn_y, by which this side places a point and
+ * turns a vector. its positions and offsets lie far below 10^38, so it comes
+ * near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a messenger's modes, in its work's mode. a struck or bumped messenger's
  * next step stuns it. a stunned one flies home once its timer runs out, or
@@ -527,12 +533,18 @@ static void messenger_pick_goal(struct task *task, NJS_VECTOR *center,
         point.y = (rand() * RAND_SCALE) + GOAL_HEIGHT;
         point.z = 0.0F;
     }
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&center->x, GOAL_ANGLE(work), &point.x,
+                     &MESSENGER(task)->goal.x);
+#else
     njPushMatrixEx();
     njUnitMatrix(0);
     njTranslateV(0, center);
     njRotateY(0, GOAL_ANGLE(work));
     njCalcPoint(0, &point, &MESSENGER(task)->goal);
     njPopMatrix(1);
+#endif
     GOAL_ANGLE(work) += PICK_TURN;
     MESSENGER(task)->goal_center = *center;
 }
@@ -573,11 +585,17 @@ static void messenger_steer(struct task *task)
             if (turn < -turn_limit) {
                 turn = -turn_limit;
             }
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls
+             * below */
+            zam_vec3_turn_y(turn - to_target + heading, &to_goal.x, &to_goal.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(0);
             njRotateY(0, turn - to_target + heading);
             njCalcVector(0, &to_goal, &to_goal);
             njPopMatrix(1);
+#endif
         }
         /* @hack spelling: the bank stored to work's ang.z and read back,
          * where bank = -turn / BANK_PARTS would do */

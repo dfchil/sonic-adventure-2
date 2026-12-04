@@ -353,8 +353,18 @@ struct task *garden_restore_carried(void)
         goto no_resident;
     }
     position = player_work[0]->pos;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+        position.x += sincos.sin * RESTORE_AHEAD;
+        position.z += sincos.cos * RESTORE_AHEAD;
+    }
+#else
     position.x += njSin(yaw) * RESTORE_AHEAD;
     position.z += njCos(yaw) * RESTORE_AHEAD;
+#endif
     chao = garden_spawn_chao(held, &position, 0);
     /* @bug memory: reads the spawned Chao's work untested (0x0c502b00,
      * 0x0c502b04). garden_spawn_chao returns NULL for an empty record, and

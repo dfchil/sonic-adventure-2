@@ -1255,22 +1255,12 @@ static void world_land_list_drawn(void)
         if (delta > reach) {
             continue;
         }
-#ifdef NONMATCHING
-        /* SHC adds each square below by FMAC, which rounds the sum once */
-        distance = __builtin_fmaf(delta, delta, distance);
-#else
         distance += delta * delta;
-#endif
         delta = pz - entry->center.z;
         if (delta > reach) {
             continue;
         }
-#ifdef NONMATCHING
-        /* SHC adds this square by FMAC too */
-        distance = __builtin_fmaf(delta, delta, distance);
-#else
         distance += delta * delta;
-#endif
         /* @hack spelling: reach squared in place, where distance > reach *
          * reach would do */
         reach *= reach;
@@ -1320,6 +1310,17 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             dz = z - object->pos[2] - object->model->center.z;
         } else {
             njUnitMatrix(NULL);
+#ifdef NONMATCHING
+            /* faster: the fused turns of njRotateZXY and njRotateXYZ by SH4ZAM,
+             * in the orders y, x, z and z, y, x of the calls below */
+            if (object->evalflags & NJD_EVAL_ZXY_ANG) {
+                njRotateZXY(NULL, object->ang[0], object->ang[1],
+                            object->ang[2]);
+            } else {
+                njRotateXYZ(NULL, object->ang[0], object->ang[1],
+                            object->ang[2]);
+            }
+#else
             if (object->evalflags & NJD_EVAL_ZXY_ANG) {
                 njRotateY(NULL, object->ang[1]);
                 njRotateX(NULL, object->ang[0]);
@@ -1329,6 +1330,7 @@ void world_list_near(Float x, Float y, Float z, Float radius)
                 njRotateY(NULL, object->ang[1]);
                 njRotateX(NULL, object->ang[0]);
             }
+#endif
             njCalcPoint(NULL, &object->model->center, &center);
             dx = x - object->pos[0] - center.x;
             dy = y - object->pos[1] - center.y;
@@ -1337,8 +1339,8 @@ void world_list_near(Float x, Float y, Float z, Float radius)
         /* @hack spelling: distance, a local for the sum the test reads once,
          * where the sum in the test would do */
 #ifdef NONMATCHING
-        /* SHC's sum: dy's square by FMUL, then dx's and dz's added by FMAC */
-        distance = __builtin_fmaf(dz, dz, __builtin_fmaf(dx, dx, dy * dy));
+        /* faster: SH4ZAM's squared length in place of the shipped sum */
+        distance = shz_vec3_magnitude_sqr(shz_vec3_init(dx, dy, dz));
 #else
         distance = (dx * dx) + (dy * dy) + (dz * dz);
 #endif
@@ -1354,13 +1356,7 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             if (scale > object->scl[2]) {
                 scale = object->scl[2];
             }
-#ifdef NONMATCHING
-            /* SHC adds the scaled radius to radius by FMAC */
-            reach =
-                __builtin_fmaf(object->model->r, scale, radius) + ADDED_MARGIN;
-#else
             reach = (object->model->r * scale) + radius + ADDED_MARGIN;
-#endif
         }
         /* @hack spelling: reach squared in place, where distance < reach *
          * reach would do */
@@ -1397,6 +1393,11 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             /* @hack spelling: dx = dx - x, where dx -= x would do */
             dx = dx - x;
             dz -= z;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's length in place of the shipped sum and root */
+            dy = (entry->flags & WORLD_FLAT) ? 0.0F : dy - y;
+            distance = shz_vec3_magnitude(shz_vec3_init(dx, dy, dz)) - radius;
+#else
             /* @hack spelling: each difference squared in place, where the
              * squares taken in njSqrt's argument would do */
             dx *= dx;
@@ -1410,6 +1411,7 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             /* @hack spelling: distance and reach, locals for the two sides
              * of the test, where both in the test would do */
             distance = njSqrt(dx + dy + dz) - radius;
+#endif
             reach = entry->radius;
             if (distance < reach) {
                 out->flags = entry->flags;
@@ -1494,6 +1496,18 @@ void world_collect_near_players(void)
                 model_center = &object->model->center.x;
             } else {
                 njUnitMatrix(NULL);
+#ifdef NONMATCHING
+                /* faster: the fused turns of njRotateZXY and njRotateXYZ by
+                 * SH4ZAM, in the orders y, x, z and z, y, x of the calls below
+                 */
+                if (object->evalflags & NJD_EVAL_ZXY_ANG) {
+                    njRotateZXY(NULL, object->ang[0], object->ang[1],
+                                object->ang[2]);
+                } else {
+                    njRotateXYZ(NULL, object->ang[0], object->ang[1],
+                                object->ang[2]);
+                }
+#else
                 if (object->evalflags & NJD_EVAL_ZXY_ANG) {
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
@@ -1503,6 +1517,7 @@ void world_collect_near_players(void)
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
                 }
+#endif
                 njCalcPoint(NULL, &object->model->center, &center);
                 object_pos = object->pos;
                 model_center = &center.x;
@@ -1527,10 +1542,9 @@ void world_collect_near_players(void)
                 /* @hack spelling: distance, a local for the sum the test
                  * reads once, where the sum in the test would do */
 #ifdef NONMATCHING
-                /* SHC's sum: dy's square by FMUL, then dx's and dz's added by
-                 * FMAC */
-                distance =
-                    __builtin_fmaf(dz, dz, __builtin_fmaf(dx, dx, dy * dy));
+                /* faster: SH4ZAM's squared length in place of the shipped sum
+                 */
+                distance = shz_vec3_magnitude_sqr(shz_vec3_init(dx, dy, dz));
 #else
                 distance = (dx * dx) + (dy * dy) + (dz * dz);
 #endif
@@ -1604,6 +1618,15 @@ added_done:
                 dx -= *coord++;
                 dy -= *coord++;
                 dz -= *coord;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's length in place of the shipped sum and root
+                 */
+                if (entry->flags & WORLD_FLAT) {
+                    dy = 0.0F;
+                }
+                distance =
+                    shz_vec3_magnitude(shz_vec3_init(dx, dy, dz)) - radius;
+#else
                 /* @hack spelling: each difference squared in place, where
                  * the squares taken in njSqrt's argument would do */
                 dx *= dx;
@@ -1615,6 +1638,7 @@ added_done:
                 /* @hack spelling: distance and reach, locals for the two
                  * sides of the test, where both in the test would do */
                 distance = njSqrt(dx + dy + dz) - radius;
+#endif
                 reach = entry->radius;
                 if (distance < reach) {
                     *near_land = *entry;
@@ -1672,8 +1696,8 @@ void world_add(Sint32 flags, struct task *task, NJS_OBJECT *object)
         y = model->center.y;
         z = model->center.z;
 #ifdef NONMATCHING
-        /* SHC's sum: y's square by FMUL, then x's and z's added by FMAC */
-        distance = __builtin_fmaf(z, z, __builtin_fmaf(x, x, y * y));
+        /* faster: SH4ZAM's squared length in place of the shipped sum */
+        distance = shz_vec3_magnitude_sqr(shz_vec3_init(x, y, z));
 #else
         distance = (x * x) + (y * y) + (z * z);
 #endif
@@ -1788,10 +1812,20 @@ void world_tilt_gravity(Angle ang_x, Angle ang_z)
     Float x;
     Float y;
     Float z;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    shz_sincos_t tilt_x = shz_sincosu16((uint16_t)-ang_x);
+    shz_sincos_t tilt_z = shz_sincosu16((uint16_t)-ang_z);
+
+    x = -(tilt_x.cos * tilt_z.sin);
+    y = -(tilt_x.cos * tilt_z.cos);
+    z = tilt_x.sin;
+#else
 
     x = -(njCos(-ang_x) * njSin(-ang_z));
     y = -(njCos(-ang_x) * njCos(-ang_z));
     z = njSin(-ang_x);
+#endif
     gravity += 3;
     *--gravity = z;
     *--gravity = y;

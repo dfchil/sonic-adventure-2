@@ -68,7 +68,13 @@ enum ball_shape { BALL_PICKUP, BALL_CONTACT, BALL_LOWER, BALL_SHAPES };
 #endif
 /* the ball's roll, at its task's extra. each step it turns by angle about
  * axis, and orientation gathers the turns */
+#ifdef NONMATCHING
+/* GCC warns where another structure would hold this one, and its
+ * matrix, off the 8 bytes that SH4ZAM's pair moves need */
+struct HELD_ON_8 ball_roll {
+#else
 struct ball_roll {
+#endif
     Float inverse_radius;
     Sint32 unk_04;
     Angle angle;

@@ -475,10 +475,23 @@ struct task *prominence_create(struct task *parent, NJS_POINT3 *pos,
             work->ang.x = -work->ang.x;
         }
         work->ang.y = RANDOM_TURN();
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives each angle's sine and cosine at once */
+        {
+            shz_sincos_t turn_x = shz_sincosu16((Uint16)work->ang.x);
+            shz_sincos_t turn_y = shz_sincosu16((Uint16)work->ang.y);
+
+            sin_x = turn_x.sin;
+            cos_x = turn_x.cos;
+            sin_y = turn_y.sin;
+            cos_y = turn_y.cos;
+        }
+#else
         sin_x = njSin(work->ang.x);
         cos_x = njCos(work->ang.x);
         sin_y = njSin(work->ang.y);
         cos_y = njCos(work->ang.y);
+#endif
         work->pos.x = pos->x + (radius * sin_y * cos_x);
         work->pos.y = pos->y - (radius * sin_x);
         work->pos.z = pos->z + (radius * cos_y * cos_x);
@@ -610,10 +623,23 @@ struct task *dspark_create(int player, struct task *parent, Float radius)
         work = task->work;
         work->ang.x = DSPARK_PITCH - (rand() * (DSPARK_SPAN * RAND_SCALE));
         work->ang.y = RANDOM_TURN();
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives each angle's sine and cosine at once */
+        {
+            shz_sincos_t turn_x = shz_sincosu16((Uint16)work->ang.x);
+            shz_sincos_t turn_y = shz_sincosu16((Uint16)work->ang.y);
+
+            sin_x = turn_x.sin;
+            cos_x = turn_x.cos;
+            sin_y = turn_y.sin;
+            cos_y = turn_y.cos;
+        }
+#else
         sin_x = njSin(work->ang.x);
         cos_x = njCos(work->ang.x);
         sin_y = njSin(work->ang.y);
         cos_y = njCos(work->ang.y);
+#endif
         work->pos.x = radius * sin_y * cos_x;
         work->pos.y = -(radius * sin_x);
         work->pos.z = radius * cos_y * cos_x;

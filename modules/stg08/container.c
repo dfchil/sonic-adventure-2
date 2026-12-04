@@ -22,6 +22,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the work's mode: SLIDE_OUT toward scl.x, and SLIDE_BACK toward -scl.x */
 enum container_mode { SLIDE_OUT = 0, SLIDE_BACK = 2 };
@@ -236,6 +242,12 @@ static void container_step(struct task *task)
     }
 
     if (task->child != NULL) {
+#ifdef NONMATCHING
+        /* the kernel turns by SH4ZAM in place of the matrix calls below */
+        zam_vec3_place_y(&work->pos.x, work->ang.y,
+                         &CONTAINER(task)->offset.vector.x,
+                         &task->child->work->pos.x);
+#else
         njPushMatrixEx();
         njUnitMatrix(NULL);
         njTranslateV(NULL, &work->pos);
@@ -243,6 +255,7 @@ static void container_step(struct task *task)
         njCalcPoint(NULL, &CONTAINER(task)->offset.vector,
                     &task->child->work->pos);
         njPopMatrix(1);
+#endif
     }
     if (CONTAINER(task)->object.model != NULL) {
         container = task->motion.p;

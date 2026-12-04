@@ -16,6 +16,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a platform's record, at its task's motion. stop_timer counts the steps until
  * STOP_SOUND plays, or is 0 */
@@ -155,12 +161,18 @@ static void step_update(struct task *task)
         } else {
             previous.x = work->scl.x;
             previous.z = previous.y = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_place_y(&work->pos.x, work->ang.z, &previous.x,
+                             &previous.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njTranslateEx(&work->pos);
             njRotateY(NULL, work->ang.z);
             njCalcPoint(NULL, &previous, &previous);
             njPopMatrixEx();
+#endif
             TRACK(task)->pivot = previous;
         }
         TRACK(task)->bob_height = 0.0F;
@@ -195,12 +207,19 @@ static void step_update(struct task *task)
             offset.x = work->scl.x;
             offset.y = 0.0F;
             offset.z = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_place_y(&TRACK(task)->pivot.x,
+                             work->ang.z + TRACK(task)->orbit_angle + HALF_TURN,
+                             &offset.x, &work->pos.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njTranslateEx(&TRACK(task)->pivot);
             njRotateY(NULL, work->ang.z + TRACK(task)->orbit_angle + HALF_TURN);
             njCalcPoint(NULL, &offset, &work->pos);
             njPopMatrixEx();
+#endif
             break;
         case PATH_VERTICAL:
             speed = PATH_SPEED(work);
@@ -222,12 +241,18 @@ static void step_update(struct task *task)
             offset.x = TRACK(task)->travel * work->scl.x;
             offset.y = 0.0F;
             offset.z = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_place_y(&TRACK(task)->origin.x, work->ang.z, &offset.x,
+                             &work->pos.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njTranslateEx(&TRACK(task)->origin);
             njRotateY(NULL, work->ang.z);
             njCalcPoint(NULL, &offset, &work->pos);
             njPopMatrixEx();
+#endif
             break;
         case PATH_RISE:
             if (work->submode & AWAY_FROM_START) {

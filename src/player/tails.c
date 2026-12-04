@@ -30,8 +30,8 @@
 #include "system/util.h"
 
 #ifdef NONMATCHING
-/* this side turns a vector by zam_vec3_turn_yxz. for a finite vector it gives
- * the shipped bits, as turn.h says */
+/* this side turns a vector by zam_vec3_turn_yxz. for a vector shorter than
+ * 10^38 it comes near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -795,8 +795,8 @@ static void tails_step(struct task *task)
         behind.z = 0.0F;
         ang = work->ang;
 #ifdef NONMATCHING
-        /* for a finite vector, zam_vec3_turn_yxz gives the bits of the
-         * matrix calls below, as engine/dc/turn.h says */
+        /* zam_vec3_turn_yxz turns by SH4ZAM in place of the matrix calls
+         * below */
         zam_vec3_turn_yxz(ang.x, -ang.y, ang.z, &behind.x, &behind.x);
 #else
         njPushMatrixEx();
@@ -1918,9 +1918,17 @@ void tails_place_shapes(struct task_work *work, struct player *record,
         njPushMatrixEx();
         njUnitMatrix(NULL);
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         njRotateY(NULL, spin);
         offset.x = 0.0F;
         offset.y = TIP_HEIGHT;
@@ -2068,9 +2076,17 @@ void tails_draw(struct task *task)
         njSetTexture(tails->by_character.tails.texlist);
         njPushMatrixEx();
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         if (anim == ANIM_SPIN && (work->flags & PLAYER_WORK_GROUNDED)) {
             squash.x = 0.0F;
             squash.y = -SQUASH_DROP;
@@ -3279,12 +3295,26 @@ void tails_set_shapes(struct task_work *work, struct player *record,
     case PLAYER_MODE_TAILS_FLY:
         work->collision->shapes[SHAPE_BODY].radius = FLY_BODY_RADIUS;
         work->collision->shapes[SHAPE_ABOVE].flags &= ~SHAPE_OFF;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+            work->collision->shapes[SHAPE_ABOVE].center.x =
+                work->pos.x - (sincos.cos * ABOVE_BACK);
+            work->collision->shapes[SHAPE_ABOVE].center.y =
+                work->pos.y + ABOVE_HEIGHT;
+            work->collision->shapes[SHAPE_ABOVE].center.z =
+                work->pos.z - (sincos.sin * ABOVE_BACK);
+        }
+#else
         work->collision->shapes[SHAPE_ABOVE].center.x =
             work->pos.x - (njCos(work->ang.y) * ABOVE_BACK);
         work->collision->shapes[SHAPE_ABOVE].center.y =
             work->pos.y + ABOVE_HEIGHT;
         work->collision->shapes[SHAPE_ABOVE].center.z =
             work->pos.z - (njSin(work->ang.y) * ABOVE_BACK);
+#endif
         break;
     }
 }

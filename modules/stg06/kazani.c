@@ -16,6 +16,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. a way to a target
+ * within the box lies far below 10^38, so it comes near the shipped floats,
+ * as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the low byte of the work's ang.x, plus 1, is the count of flyers */
 #define COUNT_BYTE 0xff
@@ -279,11 +285,17 @@ static void kazani_steer(struct task *task, struct flyer *flyer)
             if (turn < -MAX_STEER) {
                 turn = -MAX_STEER;
             }
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls
+             * below */
+            zam_vec3_turn_y(turn - target_ang + moving, &way.x, &way.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, turn - target_ang + moving);
             njCalcVector(NULL, &way, &way);
             njPopMatrix(1);
+#endif
         }
         flyer->ang.z = -(turn / 2);
     } else {

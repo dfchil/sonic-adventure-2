@@ -2,15 +2,17 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits: it copies _nj_unit_matrix_ as it is.
- * a null m loads _nj_unit_matrix_ into XMTRX by pairs, so _nj_unit_matrix_
- * must lie on 8 bytes */
+/* ninja_zam.h's njUnitMatrix macro runs the null case inline. this is the
+ * callable definition, for assembly and for code that takes its address. a
+ * null m takes SH4ZAM's identity, which FLDI1 and FLDI0 write into XMTRX with
+ * no load. any other m takes it by pair stores, so it must lie on 8 */
+#undef njUnitMatrix
 void njUnitMatrix(NJS_MATRIX *m)
 {
     if (m == NULL) {
-        shz_xmtrx_load_4x4((const shz_mat4x4_t *)&_nj_unit_matrix_);
+        shz_xmtrx_init_identity();
     } else {
-        zam_copy_matrix(*m, _nj_unit_matrix_);
+        shz_mat4x4_init_identity((shz_mat4x4_t *)m);
     }
 }
 #else

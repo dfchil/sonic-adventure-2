@@ -20,7 +20,7 @@ void njInitMatrix(NJS_MATRIX *m, Sint32 n, Int flag)
     _nj_max_stack_size_ = n;
     _nj_current_matrix_ptr_ = m;
     _nj_base_matrix_ptr_ = m;
-    zam_copy_matrix(*m, _nj_unit_matrix_);
+    zam_copy_matrix(m, &_nj_unit_matrix_);
     (*m)[SCALE_X] = -(*m)[SCALE_X];
     (*m)[SCALE_Y] = -(*m)[SCALE_Y];
     shz_xmtrx_load_4x4((const shz_mat4x4_t *)m);

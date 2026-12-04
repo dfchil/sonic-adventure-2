@@ -26,6 +26,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* what a breaking kind leaves: a model in the prop's place, and the pieces
  * the prop breaks into. texlist and object are null for a kind that leaves
@@ -637,12 +643,18 @@ static void street_prop_wobble(struct task *task, struct task_work *work,
                 spd.x = 0.0F;
                 spd.y = DUST_RISE;
                 spd.z = 0.0F;
+#ifdef NONMATCHING
+                /* the kernel turns by SH4ZAM in place of the matrix calls below
+                 */
+                zam_vec3_place_y(&work->pos.x, work->ang.y, &pos.x, &pos.x);
+#else
                 njPushMatrixEx();
                 njUnitMatrix(NULL);
                 njTranslateV(NULL, &work->pos);
                 njRotateY(NULL, work->ang.y);
                 njCalcPoint(NULL, &pos, &pos);
                 njPopMatrixEx();
+#endif
                 dust_steady_create(&pos, &spd,
                                    (rand() * (DUST_SCALE_SPREAD * RAND_SCALE)) +
                                        DUST_SCALE,

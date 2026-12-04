@@ -28,6 +28,12 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_yxz, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the emi's work->mode, which skips 10: no code sets it. work->submode holds
  * its emi_kind */
@@ -611,12 +617,17 @@ static void emi_point_to_world(struct task_work *work, NJS_POINT3 *pos)
 
 static void emi_vector_to_world(struct task_work *work, NJS_VECTOR *vec)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_turn_yxz(work->ang.x, work->ang.y, work->ang.z, &vec->x, &vec->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njRotateZ(NULL, work->ang.z);
     njRotateX(NULL, work->ang.x);
     njRotateY(NULL, work->ang.y);
     njCalcVector(NULL, vec, vec);
     njPopMatrixEx();
+#endif
 }
 
 /* send a jet from each side of the emi's back as it aims and charges. the

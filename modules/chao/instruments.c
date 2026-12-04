@@ -170,9 +170,20 @@ int chao_start_band(struct task *chao)
     if (count > 0) {
         instrument = PICK_LEARNED(known, count);
         heading = work->ang.y;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+            position.x = work->pos.x + (sincos.sin * BAND_AHEAD);
+            position.y = work->pos.y;
+            position.z = work->pos.z + (sincos.cos * BAND_AHEAD);
+        }
+#else
         position.x = work->pos.x + (njSin(heading) * BAND_AHEAD);
         position.y = work->pos.y;
         position.z = work->pos.z + (njCos(heading) * BAND_AHEAD);
+#endif
         chao_set_behavior(chao, instrument_actions[instrument]);
         garden_create_timed_field(chao, BAND_FIELD, &position, BAND_RADIUS,
                                   RANDOM_COUNT(1800, 2401));

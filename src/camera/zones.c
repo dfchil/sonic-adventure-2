@@ -56,10 +56,20 @@ static Bool step_crosses_plane(struct shape_test *test)
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njTranslateV(NULL, test->pos);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about z, x and y, in the order of the calls
+     * below, and its inverse of a rigid transform. the unit matrix moved and
+     * turned is [R t; 0 1], R orthonormal to FSCA's rounding, whose inverse
+     * takes R's transpose (test_zam.TurnedUnitMatrices) */
+    shz_xmtrx_rotate_zxy_u16((Uint16)test->ang->z, (Uint16)test->ang->x,
+                             (Uint16)test->ang->y);
+    shz_xmtrx_invert_rigid();
+#else
     njRotateZ(NULL, test->ang->z);
     njRotateX(NULL, test->ang->x);
     njRotateY(NULL, test->ang->y);
     njInvertMatrix(NULL);
+#endif
     njCalcPoint(NULL, test->prev, &prev);
     njCalcPoint(NULL, test->point, &point);
     njPopMatrix(1);
@@ -112,10 +122,20 @@ Bool point_in_box(struct shape_test *test)
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njTranslateV(NULL, test->pos);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about z, x and y, in the order of the calls
+     * below, and its inverse of a rigid transform. the unit matrix moved and
+     * turned is [R t; 0 1], R orthonormal to FSCA's rounding, whose inverse
+     * takes R's transpose (test_zam.TurnedUnitMatrices) */
+    shz_xmtrx_rotate_zxy_u16((Uint16)test->ang->z, (Uint16)test->ang->x,
+                             (Uint16)test->ang->y);
+    shz_xmtrx_invert_rigid();
+#else
     njRotateZ(NULL, test->ang->z);
     njRotateX(NULL, test->ang->x);
     njRotateY(NULL, test->ang->y);
     njInvertMatrix(NULL);
+#endif
     njCalcPoint(NULL, test->point, &point);
     njPopMatrix(1);
     /* @hack redundant: the elses after the arms that return */

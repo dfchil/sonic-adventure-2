@@ -2,8 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helpers test n's sign as
- * the bodies do, and run the same FSQRT and FSRRA */
+/* faster: ninja_zam.h's helpers test n's sign as the bodies do, and run the
+ * same FSQRT and FSRRA inline */
 #undef njSqrt
 #undef njInvertSqrt
 Float njSqrt(Float n)

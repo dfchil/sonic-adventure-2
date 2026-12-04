@@ -22,6 +22,12 @@
 #include "system/task.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 #define BOMB_VOLUME 100
 #define TORUS_VOLUME 120
@@ -479,10 +485,15 @@ struct task *mech_boss_beam_fire(struct task *parent,
             NJS_VECTOR dir = {-1.0F, 0.0F, 0.0F};
             NJS_VECTOR spd;
 
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_y(work->ang.y + QUARTER_TURN, &dir.x, &spd.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateY(NULL, work->ang.y + QUARTER_TURN);
             njCalcVector(NULL, &dir, &spd);
             njPopMatrix(1);
+#endif
             shot->spd.x = spd.x * shot_tuning.speed;
             shot->spd.y = spd.y * shot_tuning.speed;
             shot->spd.z = spd.z * shot_tuning.speed;

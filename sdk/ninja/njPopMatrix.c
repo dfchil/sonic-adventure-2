@@ -2,7 +2,9 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* Share the checked stack contract with inline callers. */
+/* this side repairs the pop below the stack that the shipped body's unsigned
+ * test lets through: ninja_zam.h's helper fails an n above the depth too. it
+ * loads the same slot as the shipped body for any other n */
 #undef njPopMatrix
 Bool njPopMatrix(Uint32 n)
 {

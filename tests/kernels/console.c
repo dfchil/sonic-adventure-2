@@ -1,6 +1,6 @@
-/* fpu.h's FIPR, FTRV and FSCA for the kernels' C models, and console.h's
- * for tests/sh4.py. the fixtures use sh4_fpu_approx.h with round toward zero
- * and denormals treated as zero (FPSCR.RM = 1, DN = 1) */
+/* fpu.h's FIPR, FTRV and FSCA for the kernels' C models, and console.h's,
+ * with FSRRA, for tests/sh4.py. the fixtures use sh4_fpu_approx.h with round
+ * toward zero and denormals treated as zero (FPSCR.RM = 1, DN = 1) */
 #include "console.h"
 
 #include <fenv.h>
@@ -52,6 +52,11 @@ void console_ftrv(const uint32_t xmtrx[16], uint32_t vector[4])
 void console_fsca(uint32_t angle, uint32_t pair[2])
 {
     sh4_fsca(angle, ROUND_TO_ZERO, &pair[0], &pair[1]);
+}
+
+uint32_t console_fsrra(uint32_t x)
+{
+    return sh4_fsrra(x, ROUND_TO_ZERO);
 }
 
 int console_toward_zero(void)

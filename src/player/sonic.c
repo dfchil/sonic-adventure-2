@@ -47,6 +47,11 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* this side turns a vector by zam_vec3_turn_yxz. for a vector shorter than
+ * 10^38 it comes near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the size in bytes of a Sonic's record, which its task's extra points to.
  * its own fields are struct player's by_character.sonic */
@@ -4446,9 +4451,17 @@ static void light_dash_afterimage(struct task_work *work, struct player *record,
         }
         njPushMatrix(&_nj_unit_matrix_);
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         player_afterimage(object, NULL, sonic->by_character.sonic.texlist, 0.0F,
                           NULL, record->slot);
         njPopMatrixEx();
@@ -4480,9 +4493,17 @@ void sonic_pose_afterimage(struct task_work *work, struct player *record,
         }
         njPushMatrix(&_nj_unit_matrix_);
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         player_afterimage(object, ANIM_MOTION(record, current),
                           sonic->by_character.sonic.texlist, record->anim.frame,
                           NULL, record->slot);
@@ -4834,12 +4855,20 @@ static void sonic_draw(struct task *task)
             shape = work->collision->shapes;
             offset.x = offset.z = 0.0F;
             offset.y = -(record->consts.height * HANG_DROP);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below.
+             * the hang's drop is a share of the player's height, far below
+             * turn.h's 10^38 */
+            zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &offset.x,
+                              &pos.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, -work->ang.y);
             njCalcVector(NULL, &offset, &pos);
             njPopMatrixEx();
+#endif
             pos.x += shape->center.x;
             pos.y += shape->center.y;
             pos.z += shape->center.z;
@@ -4848,9 +4877,17 @@ static void sonic_draw(struct task *task)
         if (game_state.solo_player == record->slot + 1) {
             njRotateY(NULL, HALF_TURN - work->ang.y);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)(HALF_TURN - work->ang.y));
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
             if (current == ANIM_SPIN && (work->flags & PLAYER_WORK_GROUNDED)) {
                 offset.x = 0.0F;
                 offset.y = -SPIN_POSE_DROP;
@@ -8114,9 +8151,16 @@ void sonic_rail(struct task_work *work, struct player_motion *motion,
             work->ang.y = motion->aim_y = heading;
         }
     }
+#ifdef NONMATCHING
+    /* faster and NaN-free under -ffast-math: a positive scale doesn't change
+     * the dot product's sign, and a zero speed gives 0 >= 0 (downhill = 1)
+     * without normalizing a zero vector to NaNs */
+    if (njInnerProduct(&motion->spd, &world_gravity) >= 0.0F) {
+#else
     acc = motion->spd;
     njUnitVector(&acc);
     if (njInnerProduct(&acc, &world_gravity) >= 0.0F) {
+#endif
         downhill = 1;
     } else {
         downhill = 0;

@@ -24,6 +24,16 @@ typedef Float NJS_MATRIX[16];
 #else
 typedef Float NJS_MATRIX[16];
 #endif
+#ifdef NONMATCHING
+/* what a structure that holds a matrix under #pragma pack(8) opens with, after
+ * its keyword. on the console GCC then warns where another structure would
+ * hold it, and its matrix, off 8. the host's matrix needs no such boundary */
+#ifdef DREAMCAST
+#define HELD_ON_8 __attribute__((warn_if_not_aligned(8)))
+#else
+#define HELD_ON_8
+#endif
+#endif
 typedef struct {
     Float x, y;
 } NJS_POINT2;

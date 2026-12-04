@@ -27,6 +27,12 @@
 
 #include "shared/monkey/text.inc"
 #include "shared/monkey_art/models.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a monkey's modes, in its work's mode */
 enum monkey_mode {
@@ -342,11 +348,16 @@ static void monkey_check_hit(struct task *task, struct task_work *work,
 /* move pos from the monkey's axes, which ang.y turns, to the world's */
 static void monkey_point_to_world(struct task_work *work, NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&work->pos.x, work->ang.y, &pos->x, &pos->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njTranslateEx(&work->pos);
     njRotateY(NULL, work->ang.y);
     njCalcPoint(NULL, pos, pos);
     njPopMatrixEx();
+#endif
 }
 
 static void monkey_mark_player_near(struct task_work *work,

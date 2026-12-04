@@ -197,8 +197,22 @@ void sea_draw(void)
                     fade = 0.0F;
                 }
                 if (fade != 0.0F) {
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's FSRRA quotient, where the console
+                     * divides. dist is a root, 0 or more, and
+                     * sea_wave_falloff is 0.005, which nothing writes, so the
+                     * divisor is 1 or more, and a vertex's distance from a
+                     * wave in the stage keeps it far below 2^64. the swing
+                     * only lifts and tints the drawn sea, so FSRRA's error
+                     * of about 2^-20 moves no play. fade keeps its divide:
+                     * its test of 0 decides whether the wave lifts the
+                     * vertex at all */
+                    swing = shz_divf_fsrra(njSin(angle) * fade,
+                                           1.0F + (dist * sea_wave_falloff));
+#else
                     swing = njSin(angle) * fade /
                             (1.0F + (dist * sea_wave_falloff));
+#endif
                     sum += swing;
                     swing *= wave->pos.z;
                     if (swing > sea_wave_height_max) {

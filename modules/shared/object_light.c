@@ -190,7 +190,16 @@ static Bool object_light_blend(struct task *task, struct light *out, int player)
         if (peak > 1.0F) {
             /* @hack spelling: peak reused for its own reciprocal, where the
              * reciprocal in a local of its own would do */
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA of peak's square gives 1 / peak, where
+             * the console divides. peak is past 1 here, so FSRRA's operand
+             * is positive and well inside its range. the colors it scales
+             * are clamped to 0 to 1 below, and only shade the players, so
+             * FSRRA's error of about 2^-20 moves no play */
+            peak = shz_invf_fsrra(peak);
+#else
             peak = 1.0F / peak;
+#endif
             out->r *= peak;
             out->g *= peak;
             out->b *= peak;
@@ -313,11 +322,28 @@ struct light *object_light_add_near(const struct light *light, int player,
         /* @bug arithmetic: divides by distance, which is 0 for a player at
          * pos. scale is then infinite, and each part of dir, 0 times it, is
          * not a number (FDIV FR4,FR5 at 0x662 of the object's code) */
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSRRA of distance's square gives 1 / distance,
+         * where the console divides. njScalor's FSQRT gives 0, as the tag
+         * above says, or the root of a normal square, at least 2^-63. for 0
+         * FSRRA's 1 / 0 is infinite as the divide's is, so the tag holds on
+         * this side too */
+        scale = shz_invf_fsrra(distance);
+#else
         scale = 1.0F / distance;
+#endif
         queued->dir.x = to_player.x * scale;
         queued->dir.y = to_player.y * scale;
         queued->dir.z = to_player.z * scale;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSRRA quotient, where the console divides. range
+         * is past distance, which is 0 or more, so range is positive: 30 or
+         * 50, or a torch's placed scale. the fade only dims the light's
+         * color, so FSRRA's error of about 2^-20 moves no play */
+        fade = shz_divf_fsrra(range - distance, range);
+#else
         fade = (range - distance) / range;
+#endif
         queued->r *= fade;
         queued->g *= fade;
         queued->b *= fade;

@@ -2942,8 +2942,18 @@ static void place_beside_winner(int winner, int loser)
     player_motion[loser]->aim_y = work->ang.y;
     work->pos = player_work[winner]->pos;
     heading = player_work[winner]->ang.y;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        work->pos.x += (offset.x * sincos.sin) + (offset.z * sincos.cos);
+        work->pos.z += (-offset.x * sincos.cos) + (offset.z * sincos.sin);
+    }
+#else
     work->pos.x += (offset.x * njSin(heading)) + (offset.z * njCos(heading));
     work->pos.z += (-offset.x * njCos(heading)) + (offset.z * njSin(heading));
+#endif
     player_records[loser]->ground.below_y = work->pos.y - BELOW_START;
     player_records[loser]->look_mode = PLAYER_LOOK_NONE;
     player_set_past(loser, 0, &work->pos, NULL);

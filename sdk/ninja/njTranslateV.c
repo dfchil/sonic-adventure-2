@@ -2,9 +2,9 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the same FTRV
- * for the current matrix, and the same four FIPRs, in the shipped operand
- * order, for a matrix in memory */
+/* faster: ninja_zam.h's helper runs the same FTRV for the current matrix.
+ * for a matrix in memory, it runs SH4ZAM's transform of v and 1 by the
+ * matrix, which makes the matrix's row 3 */
 #undef njTranslateV
 void njTranslateV(NJS_MATRIX *m, NJS_VECTOR *v)
 {

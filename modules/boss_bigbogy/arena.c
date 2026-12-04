@@ -8,8 +8,8 @@
 #include "system/angle.h"
 #include "system/matrix.h"
 #ifdef NONMATCHING
-/* zam_vec3_turn_y, by which this side turns a vector. for a finite vector it
- * gives the shipped bits, as turn.h says */
+/* zam_vec3_turn_y, by which this side turns a vector. for a vector shorter
+ * than 10^38 it comes near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -153,8 +153,8 @@ Angle bigbogy_arena_advance(struct task *task, const NJS_POINT3 *position,
      * 0x8c50990c and the sum returned at 0x8c509944 read it */
 #ifdef NONMATCHING
     /* this side repairs the bug tagged above by the else above, where turn is 0
-     * without the boss. for a finite vector, the kernel gives the bits of the
-     * matrix calls below, as engine/dc/turn.h says */
+     * without the boss. the kernel turns by SH4ZAM in place of the matrix
+     * calls below */
     zam_vec3_turn_y(turn, &radial.x, &radial.x);
 #else
     njPushMatrix(&_nj_unit_matrix_);
@@ -201,8 +201,8 @@ Angle bigbogy_arena_turn(const NJS_POINT3 *position, Angle angle,
      * 0x8c509990 and the sum returned at 0x8c5099c8 read it */
 #ifdef NONMATCHING
     /* this side repairs the bug tagged above by the else above, where turn is 0
-     * without the boss. for a finite vector, the kernel gives the bits of the
-     * matrix calls below, as engine/dc/turn.h says */
+     * without the boss. the kernel turns by SH4ZAM in place of the matrix
+     * calls below */
     zam_vec3_turn_y(turn, &radial.x, &radial.x);
 #else
     matrix_push_unit();
@@ -248,12 +248,32 @@ Angle bigbogy_arena_angle_between(const NJS_POINT3 *from, const NJS_POINT3 *to)
 
 void bigbogy_add_speed(NJS_VECTOR *velocity, Angle heading, Float speed)
 {
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        velocity->x += sincos.sin * speed;
+        velocity->z += sincos.cos * speed;
+    }
+#else
     velocity->x += njSin(heading) * speed;
     velocity->z += njCos(heading) * speed;
+#endif
 }
 
 void bigbogy_set_speed(NJS_VECTOR *velocity, Angle heading, Float speed)
 {
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)heading);
+
+        velocity->x = sincos.sin * speed;
+        velocity->z = sincos.cos * speed;
+    }
+#else
     velocity->x = njSin(heading) * speed;
     velocity->z = njCos(heading) * speed;
+#endif
 }

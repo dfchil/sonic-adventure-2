@@ -1499,7 +1499,12 @@ static Sint32 vertex_chunk_copy(Sint32 *dst, Sint32 *src, Uint32 color,
         *dst++ = *src++;
         *dst++ = *src++;
         src += NORMAL_WORDS;
+#ifdef NONMATCHING
+        /* SH4ZAM's PREF, which lets GCC move loads and stores past it */
+        SHZ_PREFETCH(src);
+#else
         prefetch(src);
+#endif
         *dst++ = color;
     }
     /* @hack spelling: the two assignments chained, where two statements would
@@ -1998,6 +2003,10 @@ static void trail_draw_plain(struct trail_style *style, struct trail *trail,
     NJS_POINT3 *p0;
     NJS_POINT3 *p1;
     Float scale;
+#ifdef NONMATCHING
+    /* 1 / scale, by which this side takes each point's part */
+    Float inverse;
+#endif
     Float part;
     Float rest;
     Float len;
@@ -2045,8 +2054,21 @@ static void trail_draw_plain(struct trail_style *style, struct trail *trail,
     out = vtx;
     nv = 0;
     scale = used - 1;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA gives 1 / scale once, where each point divided.
+     * the loop runs only while i >= 1, where scale = used - 1 is at least 1,
+     * well inside FSRRA's range. guard used > 1 so a one-point trail doesn't
+     * pass 0 to FSRRA. part is clamped and then only shapes the strip's
+     * colour and width, so FSRRA's error moves no play */
+    inverse = used > 1 ? shz_invf_fsrra(scale) : 0.0F;
+#endif
     for (i = used - 1; i >= 1; i--) {
+#ifdef NONMATCHING
+        /* faster: a multiply by the 1 / scale taken above */
+        part = (Float)i * inverse;
+#else
         part = (Float)i / scale;
+#endif
         if (part < 0.0F) {
             part = 0.0F;
         }
@@ -2066,12 +2088,27 @@ static void trail_draw_plain(struct trail_style *style, struct trail *trail,
         across.x = p1->y - p0->y;
         across.y = -p1->x + p0->x;
         across.z = 0.0F;
+#ifdef NONMATCHING
+        /* faster: this side holds the squared length in len, which passes 1
+         * where the length does, and SH4ZAM's FSRRA of it gives 1 / length.
+         * past 1 it lies well inside FSRRA's range. across.z is 0 */
+        len = shz_vec3_magnitude_sqr(shz_vec3_deref(&across.x));
+#else
         len = njScalor(&across);
+#endif
         if (len > 1.0F) {
+#ifdef NONMATCHING
+            /* faster: a multiply by FSRRA's 1 / length, of len's square */
+            vector_scale_by(&across.x,
+                            ((part * (style->new_width - style->old_width)) +
+                             style->old_width) *
+                                shz_inv_sqrtf_fsrra(len));
+#else
             vector_scale_by(&across.x,
                             ((part * (style->new_width - style->old_width)) +
                              style->old_width) /
                                 len);
+#endif
             if (nv == 0) {
                 point_minus(&across.x, &tip.x, &out->x);
                 out->col = style->new_color;
@@ -2141,6 +2178,10 @@ static void trail_draw_textured(struct trail_style *style, struct trail *trail,
     NJS_POINT3 *p0;
     NJS_POINT3 *p1;
     Float scale;
+#ifdef NONMATCHING
+    /* 1 / scale, by which this side takes each point's part */
+    Float inverse;
+#endif
     Float part;
     Float rest;
     Float tex_u;
@@ -2178,8 +2219,21 @@ static void trail_draw_textured(struct trail_style *style, struct trail *trail,
     out = vtx;
     nv = 0;
     scale = used - 1;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA gives 1 / scale once, where each point divided.
+     * the loop runs only while i >= 1, where scale = used - 1 is at least 1,
+     * well inside FSRRA's range. guard used > 1 so a one-point trail doesn't
+     * pass 0 to FSRRA. part is clamped and then only shapes the strip's
+     * colour and width, so FSRRA's error moves no play */
+    inverse = used > 1 ? shz_invf_fsrra(scale) : 0.0F;
+#endif
     for (i = used - 1; i >= 1; i--) {
+#ifdef NONMATCHING
+        /* faster: a multiply by the 1 / scale taken above */
+        part = (Float)i * inverse;
+#else
         part = (Float)i / scale;
+#endif
         if (part < 0.0F) {
             part = 0.0F;
         }
@@ -2202,12 +2256,27 @@ static void trail_draw_textured(struct trail_style *style, struct trail *trail,
         across.x = p1->y - p0->y;
         across.y = -p1->x + p0->x;
         across.z = 0.0F;
+#ifdef NONMATCHING
+        /* faster: this side holds the squared length in len, which passes 1
+         * where the length does, and SH4ZAM's FSRRA of it gives 1 / length.
+         * past 1 it lies well inside FSRRA's range. across.z is 0 */
+        len = shz_vec3_magnitude_sqr(shz_vec3_deref(&across.x));
+#else
         len = njScalor(&across);
+#endif
         if (len > 1.0F) {
+#ifdef NONMATCHING
+            /* faster: a multiply by FSRRA's 1 / length, of len's square */
+            vector_scale_by(&across.x,
+                            ((part * (style->new_width - style->old_width)) +
+                             style->old_width) *
+                                shz_inv_sqrtf_fsrra(len));
+#else
             vector_scale_by(&across.x,
                             ((part * (style->new_width - style->old_width)) +
                              style->old_width) /
                                 len);
+#endif
             if (nv == 0) {
                 point_minus(&across.x, &tip.x, &out->x);
                 out->col = style->new_color;

@@ -2,8 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits: ninja_zam.h's helper copies the same
- * three Floats, from XMTRX or from m */
+/* faster: ninja_zam.h's helper copies the same three Floats inline, from
+ * XMTRX or from m */
 #undef njGetTranslation
 void njGetTranslation(NJS_MATRIX *m, NJS_POINT3 *p)
 {

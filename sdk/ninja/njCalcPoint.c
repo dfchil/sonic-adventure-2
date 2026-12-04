@@ -2,9 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the same FTRV
- * for the current matrix, and the same three FIPRs, in the shipped operand
- * order, for a matrix in memory */
+/* faster: ninja_zam.h's helper runs the same FTRV for the current matrix, and
+ * SH4ZAM's transform of a point for a matrix in memory */
 #undef njCalcPoint
 void njCalcPoint(NJS_MATRIX *m, NJS_POINT3 *ps, NJS_POINT3 *pd)
 {

@@ -28,6 +28,12 @@
 #include "system/task.h"
 #include "system/texture.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y and zam_vec3_turn_y, by which this side places a point and
+ * turns a vector. its positions and offsets lie far below 10^38, so it comes
+ * near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* draw_control_set under a second name, which config/1st_read/symbols.txt
  * places at its address. it is declared with the Float that kyoko_draw
@@ -382,20 +388,30 @@ static void kyoko_init(struct task *task)
 /* move pos from the kyoko's frame into the world */
 static void kyoko_point_to_world(struct task_work *work, NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&work->pos.x, work->ang.y, &pos->x, &pos->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njTranslateEx(&work->pos);
     njRotateY(NULL, work->ang.y);
     njCalcPoint(NULL, pos, pos);
     njPopMatrixEx();
+#endif
 }
 
 /* turn vec from the kyoko's frame into the world */
 static void kyoko_vector_to_world(struct task_work *work, NJS_VECTOR *vec)
 {
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_turn_y(work->ang.y, &vec->x, &vec->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njRotateY(NULL, work->ang.y);
     njCalcVector(NULL, vec, vec);
     njPopMatrixEx();
+#endif
 }
 
 static void kyoko_turn(struct task_work *work, struct enemy_work *enemy)
@@ -425,7 +441,13 @@ static void kyoko_mark_away(struct task_work *work, struct enemy_work *enemy)
         return;
     }
     distance = enemy_home_distance2_flat(work, enemy);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's power by a whole exponent, one FMUL for a square,
+     * where the runtime's powf takes a logarithm and an exponential */
+    if (distance > shz_powif(work->scl.z + RANGE, 2)) {
+#else
     if (distance > powf(work->scl.z + RANGE, 2.0F)) {
+#endif
         work->flags |= KYOKO_AWAY;
     } else {
         work->flags &= ~KYOKO_AWAY;
@@ -534,11 +556,24 @@ static void kyoko_move(struct task *task, struct task_work *work,
     } else if (enemy->spd.x < -WALK_SPEED) {
         enemy->spd.x = -WALK_SPEED;
     }
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        work->pos.x +=
+            (enemy->spd.x * sincos.cos) + (enemy->spd.z * sincos.sin);
+        work->pos.y += enemy->spd.y;
+        work->pos.z +=
+            (-enemy->spd.x * sincos.sin) + (enemy->spd.z * sincos.cos);
+    }
+#else
     work->pos.x += (enemy->spd.x * njCos(work->ang.y)) +
                    (enemy->spd.z * njSin(work->ang.y));
     work->pos.y += enemy->spd.y;
     work->pos.z += (-enemy->spd.x * njSin(work->ang.y)) +
                    (enemy->spd.z * njCos(work->ang.y));
+#endif
     if (work->scl.y < 0.0F) {
         low = work->scl.y + enemy->home.y;
         high = enemy->home.y;

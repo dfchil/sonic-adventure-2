@@ -44,6 +44,11 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* this side turns a vector by zam_vec3_turn_yxz. for a vector shorter than
+ * 10^38 it comes near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the walkers' slots of model_table. the EWALK_ slots hold the models of
  * Eggman's walker or of the dark Chao walker. the TWALK_ slots hold those of
@@ -2351,12 +2356,20 @@ static void ewalk_draw(struct task *task)
             dir.z = 0.0F;
             dir.x = 0.0F;
             dir.y = -(record->consts.height * 0.5F);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below.
+             * the hang's drop is half the walker's height, far below turn.h's
+             * 10^38 */
+            zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &dir.x,
+                              &pos.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, -work->ang.y);
             njCalcVector(NULL, &dir, &pos);
             njPopMatrixEx();
+#endif
             pos.x += shape->center.x;
             pos.y += shape->center.y;
             pos.z += shape->center.z;
@@ -2365,9 +2378,17 @@ static void ewalk_draw(struct task *task)
         if (game_state_solo_player == record->slot + 1) {
             njRotateY(NULL, HALF_TURN - work->ang.y);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)(HALF_TURN - work->ang.y));
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         }
         njScaleEx(&work->scl);
         if (work->mode == PLAYER_MODE_EVENT && record->event != NULL) {
@@ -2865,12 +2886,20 @@ static void cwalk_draw(struct task *task)
             shape = work->collision->shapes;
             dir.x = dir.z = 0.0F;
             dir.y = -(record->consts.height * 0.5F);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below.
+             * the hang's drop is half the walker's height, far below turn.h's
+             * 10^38 */
+            zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &dir.x,
+                              &pos.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, -work->ang.y);
             njCalcVector(NULL, &dir, &pos);
             njPopMatrixEx();
+#endif
             pos.x += shape->center.x;
             pos.y += shape->center.y;
             pos.z += shape->center.z;
@@ -2879,9 +2908,17 @@ static void cwalk_draw(struct task *task)
         if (game_state.solo_player == record->slot + 1) {
             njRotateY(NULL, HALF_TURN - work->ang.y);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)(HALF_TURN - work->ang.y));
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         }
         njScaleEx(&work->scl);
         if (work->mode == PLAYER_MODE_EVENT && record->event != NULL) {
@@ -3065,12 +3102,20 @@ static void bwalk_draw(struct task *task)
             shape = work->collision->shapes;
             dir.x = dir.z = 0.0F;
             dir.y = -(record->consts.height * 0.5F);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below.
+             * the hang's drop is half the walker's height, far below turn.h's
+             * 10^38 */
+            zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &dir.x,
+                              &pos.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, -work->ang.y);
             njCalcVector(NULL, &dir, &pos);
             njPopMatrixEx();
+#endif
             pos.x += shape->center.x;
             pos.y += shape->center.y;
             pos.z += shape->center.z;
@@ -3079,9 +3124,17 @@ static void bwalk_draw(struct task *task)
         if (game_state_solo_player == record->slot + 1) {
             njRotateY(NULL, HALF_TURN - work->ang.y);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)(HALF_TURN - work->ang.y));
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         }
         njScaleEx(&work->scl);
         if (work->mode == PLAYER_MODE_EVENT && record->event != NULL) {
@@ -3422,12 +3475,20 @@ static void twalk_draw(struct task *task)
             shape = work->collision->shapes;
             dir.x = dir.z = 0.0F;
             dir.y = -(record->consts.height * 0.5F);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below.
+             * the hang's drop is half the walker's height, far below turn.h's
+             * 10^38 */
+            zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &dir.x,
+                              &pos.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, -work->ang.y);
             njCalcVector(NULL, &dir, &pos);
             njPopMatrixEx();
+#endif
             pos.x += shape->center.x;
             pos.y += shape->center.y;
             pos.z += shape->center.z;
@@ -3436,9 +3497,17 @@ static void twalk_draw(struct task *task)
         if (game_state_solo_player == record->slot + 1) {
             njRotateY(NULL, HALF_TURN - work->ang.y);
         } else {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs
+             * (test_zam.TurnedUnitMatrices) */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)(HALF_TURN - work->ang.y));
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         }
         njScaleEx(&work->scl);
         if (record->anim.mode != PLAYER_ANIM_BLEND) {

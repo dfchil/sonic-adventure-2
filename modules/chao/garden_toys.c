@@ -146,9 +146,21 @@ static int dismount_horse(struct task *chao)
     switch (behavior->mode) {
     case 0:
         chao_set_motion(chao, CHAO_ANIM_LOOKUP_JUMP);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos =
+                shz_sincosu16((Uint16)(work->ang.y + QUARTER_TURN));
+
+            jump.x = sincos.sin * DISMOUNT_SPEED;
+            jump.y = DISMOUNT_LIFT;
+            jump.z = sincos.cos * DISMOUNT_SPEED;
+        }
+#else
         jump.x = njSin(work->ang.y + QUARTER_TURN) * DISMOUNT_SPEED;
         jump.y = DISMOUNT_LIFT;
         jump.z = njCos(work->ang.y + QUARTER_TURN) * DISMOUNT_SPEED;
+#endif
         mover_set_spd(chao, &jump);
         chao_resist_displacement(chao);
         break;
@@ -175,9 +187,20 @@ static int ride_horse(struct task *chao)
         chao_link_motion(chao, CHAO_ANIM_LOOKUP_JUMP);
         CHOOSE_PLAYFUL_FACE(chao);
         chao_resist_displacement(chao);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+            jump.x = sincos.sin * MOUNT_SPEED;
+            jump.y = MOUNT_LIFT;
+            jump.z = sincos.cos * MOUNT_SPEED;
+        }
+#else
         jump.x = njSin(work->ang.y) * MOUNT_SPEED;
         jump.y = MOUNT_LIFT;
         jump.z = njCos(work->ang.y) * MOUNT_SPEED;
+#endif
         mover_set_spd(chao, &jump);
         behavior->mode++;
         /* fall through */

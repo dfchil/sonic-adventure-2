@@ -221,13 +221,20 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
     }
 #ifdef NONMATCHING
     /* this side sets length first, since GCC can't see that each loop below
-     * sets it. path.h requires a point, so each loop runs */
+     * sets it. path.h requires 2 points, so each loop runs */
     length = 1.0F;
 #endif
     switch (path->flags & PATH_LAYOUT_BITS) {
     case PATH_LAYOUT_SLOPES: {
         struct path_point ends[2];
         struct path_point *point;
+#ifdef NONMATCHING
+        /* the sine and cosine of each of the sample's four angles */
+        shz_sincos_t slope_x;
+        shz_sincos_t slope_z;
+        shz_sincos_t ang_x;
+        shz_sincos_t ang_z;
+#endif
 
         point = path->points;
         distance = sample->distance;
@@ -241,7 +248,14 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
             }
         }
         segment_ends(path, i, ends);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over
+         * the divisor's magnitude, in place of FDIV. that square must be a
+         * normal float, as each length of the stages' paths gives */
+        part = shz_divf_fsrra(distance - sum, length);
+#else
         part = (distance - sum) / length;
+#endif
         sample->slope_x = ends[0].slope_x;
         sample->slope_z = ends[0].slope_z;
         sample->ang_x =
@@ -256,12 +270,27 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
         sample->pos.x = ends[0].pos.x + (part * delta.x);
         sample->pos.y = ends[0].pos.y + (part * delta.y);
         sample->pos.z = ends[0].pos.z + (part * delta.z);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives each angle's sine and cosine at once,
+         * four FSCAs in all, where the ten calls below run one each */
+        slope_x = shz_sincosu16((uint16_t)sample->slope_x);
+        slope_z = shz_sincosu16((uint16_t)sample->slope_z);
+        ang_x = shz_sincosu16((uint16_t)sample->ang_x);
+        ang_z = shz_sincosu16((uint16_t)sample->ang_z);
+        sample->point_up.x = -(slope_z.sin * slope_x.cos);
+        sample->point_up.y = slope_z.cos * slope_x.cos;
+        sample->point_up.z = slope_x.sin;
+        sample->up.x = -(ang_z.sin * ang_x.cos);
+        sample->up.y = ang_z.cos * ang_x.cos;
+        sample->up.z = ang_x.sin;
+#else
         sample->point_up.x = -(njSin(sample->slope_z) * njCos(sample->slope_x));
         sample->point_up.y = njCos(sample->slope_z) * njCos(sample->slope_x);
         sample->point_up.z = njSin(sample->slope_x);
         sample->up.x = -(njSin(sample->ang_z) * njCos(sample->ang_x));
         sample->up.y = njCos(sample->ang_z) * njCos(sample->ang_x);
         sample->up.z = njSin(sample->ang_x);
+#endif
         njUnitVector(&delta);
         sample->ahead = delta;
         break;
@@ -282,7 +311,14 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
             }
         }
         segment_ends(path, i, ends);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over
+         * the divisor's magnitude, in place of FDIV. that square must be a
+         * normal float, as each length of the stages' paths gives */
+        part = shz_divf_fsrra(distance - sum, length);
+#else
         part = (distance - sum) / length;
+#endif
         /* @hack spelling: rest, a local for 1 - part, where the sums below
          * would subtract in place */
         rest = 1.0F - part;

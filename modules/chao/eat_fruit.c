@@ -351,9 +351,20 @@ int chao_eat_fruit_behavior(struct task *chao)
                 NJS_VECTOR velocity;
                 (void)fruit_work;
                 (void)x;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+                {
+                    shz_sincos_t sincos = shz_sincosu16((Uint16)throw_angle);
+
+                    velocity.x = sincos.sin * THROW_SPEED;
+                    velocity.y = THROW_LIFT;
+                    velocity.z = sincos.cos * THROW_SPEED;
+                }
+#else
                 velocity.x = njSin(throw_angle) * THROW_SPEED;
                 velocity.y = THROW_LIFT;
                 velocity.z = njCos(throw_angle) * THROW_SPEED;
+#endif
                 mover_set_spd(fruit, &velocity);
             }
             garden_separate_partners(chao);

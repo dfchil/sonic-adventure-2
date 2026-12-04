@@ -180,9 +180,20 @@ Bool garden_visible_box(struct task *task, Float half_width, Float half_height,
     to_object.x = work->pos.x - camera->pos.x;
     to_object.y = work->pos.y - camera->pos.y;
     to_object.z = work->pos.z - camera->pos.z;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
+
+        facing.x = sincos.sin;
+        facing.y = 0.0F;
+        facing.z = sincos.cos;
+    }
+#else
     facing.x = njSin(yaw);
     facing.y = 0.0F;
     facing.z = njCos(yaw);
+#endif
     if (njInnerProduct(&to_object, &facing) > 0.0F) {
         return FALSE;
     }
@@ -342,16 +353,36 @@ void chao_set_forward_acceleration(struct task *chao, Float acceleration)
     struct task_work *work = chao->work;
     struct mover *mover = chao->motion.p;
 
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        mover->acc.x = sincos.sin * acceleration;
+        mover->acc.z = sincos.cos * acceleration;
+    }
+#else
     mover->acc.x = njSin(work->ang.y) * acceleration;
     mover->acc.z = njCos(work->ang.y) * acceleration;
+#endif
 }
 
 void garden_move_forward(struct task *task, Float distance)
 {
     struct task_work *work = task->work;
 
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        work->pos.x += sincos.sin * distance;
+        work->pos.z += sincos.cos * distance;
+    }
+#else
     work->pos.x += njSin(work->ang.y) * distance;
     work->pos.z += njCos(work->ang.y) * distance;
+#endif
 }
 
 void chao_slow_on_floor(struct task *chao, Float scale)

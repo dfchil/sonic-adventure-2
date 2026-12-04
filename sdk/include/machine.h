@@ -4,7 +4,10 @@
 
 #ifdef DREAMCAST
 #ifdef NONMATCHING
+#include <zam.h>
 #include <sh4zam/shz_scalar.h>
+#include <sh4zam/shz_trig.h>
+#include <sh4zam/shz_vector.h>
 #include <sh4zam/shz_xmtrx.h>
 
 /* SHC builds each intrinsic in. this side defines each for GCC, as the
@@ -85,19 +88,15 @@ __attribute__((always_inline)) static inline void *_builtin_get_vbr(void)
  * instruction's precision */
 #ifdef DREAMCAST
 #ifdef NONMATCHING
-/* FSCA writes its pair directly to FR0 and FR1. Binding both outputs here
- * saves the two register moves in SH4ZAM's scalar helper. */
+/* this side runs SH4ZAM's LDS and FSCA. FSCA reads FPUL's low 16 bits alone,
+ * so the conversion to uint16_t changes no bit it reads. SH4ZAM's helper
+ * writes the pair to DR8, and moves each float out of it by an FMOV */
 static inline void _builtin_fsca(long angle, float *sinv, float *cosv)
 {
-    register float sine __asm__("fr0");
-    register float cosine __asm__("fr1");
+    shz_sincos_t pair = shz_sincosu16_sh4((uint16_t)angle);
 
-    __asm__("lds %2,fpul\n\tfsca fpul,dr0"
-            : "=f"(sine), "=f"(cosine)
-            : "r"(angle)
-            : "fpul");
-    *sinv = sine;
-    *cosv = cosine;
+    *sinv = pair.sin;
+    *cosv = pair.cos;
 }
 
 #define _builtin_fsrra shz_inv_sqrtf_fsrra_sh4
@@ -137,21 +136,18 @@ static inline void _builtin_st_ext(float (*mx)[4])
  * i + 12, to the instruction's precision. vec2 may be vec1 */
 #ifdef DREAMCAST
 #ifdef NONMATCHING
-/* FTRV reads and writes FV0, FR0 to FR3, which the four register variables
- * name. the asm is volatile so that it keeps its place among ld_ext's and
- * st_ext's. ld_ext sets XMTRX, and st_ext reads it */
+/* this side runs SH4ZAM's FTRV, whose asm is volatile, so it keeps its place
+ * among ld_ext's and st_ext's: ld_ext sets XMTRX, and st_ext reads it. vec1
+ * is read whole before vec2 is written. no source this side compiles calls
+ * ftrv: njQuaternionEx's call is on its matching side */
 static inline void _builtin_ftrv(float *vec1, float *vec2)
 {
-    register float x __asm__("fr0") = vec1[0];
-    register float y __asm__("fr1") = vec1[1];
-    register float z __asm__("fr2") = vec1[2];
-    register float w __asm__("fr3") = vec1[3];
+    shz_vec4_t v = shz_xmtrx_transform_vec4(shz_vec4_deref(vec1));
 
-    __asm__ volatile("ftrv xmtrx,fv0" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
-    vec2[0] = x;
-    vec2[1] = y;
-    vec2[2] = z;
-    vec2[3] = w;
+    vec2[0] = v.x;
+    vec2[1] = v.y;
+    vec2[2] = v.z;
+    vec2[3] = v.w;
 }
 #endif
 #endif
@@ -196,7 +192,8 @@ static inline void _builtin_prefetch(void *p)
 #ifdef DREAMCAST
 #ifdef NONMATCHING
 /* this side's asm takes vector as TRAPA's immediate. its memory clobber keeps
- * loads and stores on their side of the trap */
+ * loads and stores on their side of the trap. the asm names no register, so
+ * a handler that returns puts back every register the trap interrupted */
 #define _builtin_trapa(vector)                                                 \
     __asm__ volatile("trapa %0" : : "i"(vector) : "memory")
 #endif

@@ -27,45 +27,43 @@ float sqrtf(float x);
 #define _builtin_sqrtf __builtin_sqrtf
 #include <zam.h>
 #include <sh4zam/shz_scalar.h>
+#include <sh4zam/shz_trig.h>
 
-/* the least magnitude from which no float holds a fraction, 2^23 */
-#define ZAM_FLOAT_WHOLE 0x1p23F
+/* on this side a C call of acosf, asinf, atan2f, atanf or logf runs
+ * SH4ZAM's approximation of it, whose error its page gives: atanf's reaches
+ * 0.005 radians, about 50 Angle units, and logf's 0.04. none sets errno. an
+ * x past 1 in magnitude gives acosf and asinf the angle of the nearer end,
+ * and logf of 0 or a negative x is finite, about -88 for 0, where the
+ * runtime's routines give a NaN or minus infinity. SH4ZAM forces asinf's
+ * and logf's code inline at each call. it leaves acosf, atan2f and atanf to
+ * GCC, which may call one copy out of line instead: a link holds one
+ * shz_atan2f for its image's callers, and 1ST_READ.BIN two of shz_acosf.
+ * powf stays the runtime's, since SH4ZAM's is off by up to 8% at a power of
+ * 2, and gives 0.97 for any x to the power 0 */
+#define acosf(...) shz_acosf(__VA_ARGS__)
+#define asinf(...) shz_asinf(__VA_ARGS__)
+#define atan2f(...) shz_atan2f(__VA_ARGS__)
+#define atanf(...) shz_atanf(__VA_ARGS__)
+#define logf(...) shz_logf(__VA_ARGS__)
+
 /* on this side, a C call of floorf or ceilf runs zam_floorf or zam_ceilf
- * inline. neither sets errno, where the runtime's routines set it for a NaN
- * or an infinite result. each returns the runtime's result for every x but a
- * NaN. for a NaN, zam_floorf and zam_ceilf return x. the runtime's floorf
- * adds -1 to a NaN whose sign is set. its ceilf adds 1 to one whose sign is
- * clear. each such sum is a NaN, which may hold other bits than x.
- *
- * a float of magnitude ZAM_FLOAT_WHOLE or more is its own floor and ceiling.
- * so is an infinity or a NaN. shz_floorf and shz_ceilf round a smaller x by
- * FTRC and FLOAT, as the runtime's routines do. FLOAT's zero is +0, but the
- * runtime's zero has x's sign: floorf(-0.0F) and ceilf(-0.5F) give -0. so a
- * zero result here is x * 0.0F. with FPSCR.DN set, the FPU takes a denormal
- * as a zero of its sign. so on both sides, a negative denormal floors to -0,
- * and a positive one ceils to +0. for a constant x, GCC folds the call to the
- * exact floor or ceiling */
+ * inline, SH4ZAM's floor and ceiling. neither sets errno, where the
+ * runtime's routines set it for a NaN or an infinite result. SH4ZAM's
+ * shz_truncf returns a float of magnitude 2^23 or more, which holds no
+ * fraction, as it is, infinity among them. so such a float is its own floor
+ * and ceiling. shz_floorf and shz_ceilf round a smaller x by FTRC and FLOAT, as
+ * the runtime's routines do, but FLOAT's zero is +0 where the runtime's has x's
+ * sign: floorf(-0.0F) and ceilf(-0.5F) give -0 there. for a constant x, GCC
+ * folds the call to the exact floor or ceiling */
 ZAM_INLINE float zam_floorf(float x)
 {
-    float result;
-
-    if (!(__builtin_fabsf(x) < ZAM_FLOAT_WHOLE)) {
-        return x;
-    }
-    result = shz_floorf(x);
-    return result == 0.0F ? x * 0.0F : result;
+    return shz_floorf(x);
 }
 ZAM_ASSERT_COMPATIBLE(floorf);
 #define floorf(x) zam_floorf(x)
 ZAM_INLINE float zam_ceilf(float x)
 {
-    float result;
-
-    if (!(__builtin_fabsf(x) < ZAM_FLOAT_WHOLE)) {
-        return x;
-    }
-    result = shz_ceilf(x);
-    return result == 0.0F ? x * 0.0F : result;
+    return shz_ceilf(x);
 }
 ZAM_ASSERT_COMPATIBLE(ceilf);
 #define ceilf(x) zam_ceilf(x)

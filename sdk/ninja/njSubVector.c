@@ -2,11 +2,12 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. shz_vec3_sub subtracts each of vs's
- * components from vd's, as the body's three FSUBs do */
+#undef njSubVector
+/* this side runs ninja_zam.h's helper, whose shz_vec3_sub subtracts each of
+ * vs's components from vd's, as the body's three FSUBs do */
 void njSubVector(NJS_VECTOR *vd, NJS_VECTOR *vs)
 {
-    zam_store_vec3(vd, shz_vec3_sub(zam_load_vec3(vd), zam_load_vec3(vs)));
+    zam_njSubVector(vd, vs);
 }
 #else
 /* clang-format off */

@@ -424,11 +424,24 @@ static void e1000_move(struct task_work *work, struct enemy_work *enemy)
     } else if (enemy->spd.x < FLY_SPEED_MIN) {
         enemy->spd.x = FLY_SPEED_MIN;
     }
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        work->pos.x +=
+            (enemy->spd.x * sincos.cos) + (enemy->spd.z * sincos.sin);
+        work->pos.y += enemy->spd.y;
+        work->pos.z +=
+            -(enemy->spd.x * sincos.sin) + (enemy->spd.z * sincos.cos);
+    }
+#else
     work->pos.x += (enemy->spd.x * njCos(work->ang.y)) +
                    (enemy->spd.z * njSin(work->ang.y));
     work->pos.y += enemy->spd.y;
     work->pos.z += -(enemy->spd.x * njSin(work->ang.y)) +
                    (enemy->spd.z * njCos(work->ang.y));
+#endif
     /* enemy_meet_stage takes the E-1000's pos without its bob */
     work->pos.y -= njSin(BOB_ANGLE(enemy)) * work->scl.y;
     BOB_ANGLE(enemy) += BOB_STEP;

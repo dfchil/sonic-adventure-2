@@ -17,6 +17,12 @@
 #include "system/game_state.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the platform's kind, scl.x as placed, modulo PLATFORM_KINDS */
 enum platform_kind {
@@ -159,12 +165,17 @@ static void platform_travel(struct task_work *work, struct task_work *parent)
             offset.z = 0.0F;
         }
     }
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below */
+    zam_vec3_place_y(&parent->pos.x, parent->ang.y, &offset.x, &work->pos.x);
+#else
     njPushMatrixEx();
     njUnitMatrix(NULL);
     njTranslateEx(&parent->pos);
     njRotateY(NULL, parent->ang.y);
     njCalcPoint(NULL, &offset, &work->pos);
     njPopMatrixEx();
+#endif
     work->ang.y = parent->ang.y;
 }
 

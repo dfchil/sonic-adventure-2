@@ -11,9 +11,12 @@
 #include <stdint.h>
 
 /* Transform count points by XMTRX with w = 1. Each byte stride is a multiple
- * of 4 and at least 12. Overlapping buffers are safe when out starts at or
- * before in and out_stride <= in_stride. Reads stop at the last point.
- * The SH-4 kernel clobbers FR0 to FR7. */
+ * of 4 and at least 12. The SH-4 kernel loads each point before it stores the
+ * point before it, as the shipped njCalcPoints does, so a point's result may
+ * overlap the next point's input but no later one's. The host C model stores
+ * each point before it loads the next. Both give each point its input's
+ * product when out starts at or before in and out_stride <= in_stride. Reads
+ * stop at the last point. The SH-4 kernel clobbers FR0 to FR7. */
 void zam_xmtrx_transform_points(const float *in, uint32_t in_stride, float *out,
                                 uint32_t out_stride, uint32_t count);
 

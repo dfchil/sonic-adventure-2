@@ -78,10 +78,22 @@ static int zone_table_collide(int table, int player)
                 njPushMatrix(NULL);
                 njUnitMatrix(NULL);
                 njTranslateV(NULL, &zone->pos);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
+                 * the calls below, and its inverse of a rigid transform. the
+                 * unit matrix moved and turned is [R t; 0 1], R orthonormal to
+                 * FSCA's rounding, whose inverse takes R's transpose
+                 * (test_zam.TurnedUnitMatrices) */
+                shz_xmtrx_rotate_zxy_u16((Uint16)zone->ang.z,
+                                         (Uint16)zone->ang.x,
+                                         (Uint16)zone->ang.y);
+                shz_xmtrx_invert_rigid();
+#else
                 njRotateZ(NULL, zone->ang.z);
                 njRotateX(NULL, zone->ang.x);
                 njRotateY(NULL, zone->ang.y);
                 njInvertMatrix(NULL);
+#endif
                 njCalcPoint(NULL, &camera_state.pos, &place);
                 /* @bug logic: leaves the matrix it pushed on Ninja's stack
                  * when the camera lies outside the box. the branches at
@@ -133,7 +145,13 @@ static int zone_table_collide(int table, int player)
                     }
                     break;
                 }
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's inverse of a rigid transform. XMTRX holds
+                 * the zone's inverse taken above, which is rigid too */
+                shz_xmtrx_invert_rigid();
+#else
                 njInvertMatrix(NULL);
+#endif
                 njCalcPoint(NULL, &place, &camera_state.pos);
                 njPopMatrix(1);
                 count++;
@@ -214,10 +232,22 @@ static int zone_table_collide(int table, int player)
                     njPushMatrix(NULL);
                     njUnitMatrix(NULL);
                     njTranslateV(NULL, &zone->pos);
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's fused turn about z, x and y, in the
+                     * order of the calls below, and its inverse of a rigid
+                     * transform. the unit matrix moved and turned is [R t; 0
+                     * 1], R orthonormal to FSCA's rounding, whose inverse takes
+                     * R's transpose (test_zam.TurnedUnitMatrices) */
+                    shz_xmtrx_rotate_zxy_u16((Uint16)zone->ang.z,
+                                             (Uint16)zone->ang.x,
+                                             (Uint16)zone->ang.y);
+                    shz_xmtrx_invert_rigid();
+#else
                     njRotateZ(NULL, zone->ang.z);
                     njRotateX(NULL, zone->ang.x);
                     njRotateY(NULL, zone->ang.y);
                     njInvertMatrix(NULL);
+#endif
                     njCalcPoint(NULL, &camera_state.pos, &place);
                     /* @bug logic: leaves the matrix it pushed on Ninja's
                      * stack when the camera lies outside the box. the
@@ -338,7 +368,14 @@ static int zone_table_collide(int table, int player)
                             place = crossings[2];
                         }
                     }
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's inverse of a rigid transform. XMTRX
+                     * holds the zone's inverse taken above, which is rigid too
+                     */
+                    shz_xmtrx_invert_rigid();
+#else
                     njInvertMatrix(NULL);
+#endif
                     njCalcPoint(NULL, &place, &camera_state.pos);
                     njPopMatrix(1);
                     count++;

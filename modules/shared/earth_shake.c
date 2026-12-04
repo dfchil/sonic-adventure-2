@@ -9,6 +9,12 @@
 #include "shared/earth_shake.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_y, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the task level of both tasks */
 #define SHAKE_LEVEL 3
@@ -132,11 +138,16 @@ static void shake_step(struct task *task)
             sway = weight * njAbs(SPEED(work));
             shake.y = weight * STRETCH(work);
             shake.x = shake.z = sway * SWAY;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_y(work->ang.y, &shake.x, &shake.x);
+#else
             njPushMatrixEx();
             njUnitMatrix(NULL);
             njRotateY(NULL, work->ang.y);
             njCalcVector(NULL, &shake, &shake);
             njPopMatrixEx();
+#endif
             shake_add(i, &shake);
         }
     }

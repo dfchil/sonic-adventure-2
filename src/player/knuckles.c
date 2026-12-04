@@ -48,6 +48,11 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* this side turns a vector by zam_vec3_turn_yxz. for a vector shorter than
+ * 10^38 it comes near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the size in bytes of a hunter's record, which its task's extra points to.
  * its own fields are struct player's by_character.hunter */
@@ -3335,9 +3340,17 @@ void hunter_spin_afterimage(struct task_work *work, struct player *record,
         }
         njPushMatrix(&_nj_unit_matrix_);
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         njRotateY(NULL, spin);
         player_afterimage(object, NULL, hunter->by_character.hunter.texlist,
                           0.0F, NULL, record->slot);
@@ -3366,9 +3379,17 @@ static void hunter_afterimage(struct task_work *work, struct player *record,
         }
         njPushMatrix(&_nj_unit_matrix_);
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         player_afterimage(object, ANIM_MOTION(record, current),
                           hunter->by_character.hunter.texlist,
                           record->anim.frame, NULL, record->slot);
@@ -3554,12 +3575,19 @@ void knuckles_draw(struct task *task)
             shape = work->collision->shapes;
             pos.x = pos.z = 0.0F;
             pos.y = -(record->consts.height * 0.5F);
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below.
+             * the drop is half the player's height, far below turn.h's 10^38 */
+            zam_vec3_turn_yxz(work->ang.x, -work->ang.y, work->ang.z, &pos.x,
+                              &center.x);
+#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, -work->ang.y);
             njCalcVector(NULL, &pos, &center);
             njPopMatrixEx();
+#endif
             center.x += shape->center.x;
             center.y += shape->center.y;
             center.z += shape->center.z;
@@ -3589,9 +3617,18 @@ void knuckles_draw(struct task *task)
                                          ANGLE_PER_RADIAN));
                 break;
             default:
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
+                 * the calls below, from one batch of FSCAs and three FTRVs
+                 * (test_zam.TurnedUnitMatrices) */
+                shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z,
+                                         (Uint16)work->ang.x,
+                                         (Uint16)(HALF_TURN - work->ang.y));
+#else
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
                 njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
                 break;
             }
         }
@@ -5739,11 +5776,24 @@ int hunter_probe_glide(struct task_work *work, struct player_motion *motion,
     /* @bug memory: reads through null for a work without a collision
      * record. the test of COLLISION_PUSHED at 0x8c082d7c lets it through, and
      * the read at 0x8c082e40 takes it */
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    {
+        shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+        ball.pos.x =
+            work->collision->shapes->center.x + (ball.radius * sincos.cos);
+        ball.pos.y = work->collision->shapes->center.y;
+        ball.pos.z =
+            work->collision->shapes->center.z + (ball.radius * sincos.sin);
+    }
+#else
     ball.pos.x =
         work->collision->shapes->center.x + (ball.radius * njCos(work->ang.y));
     ball.pos.y = work->collision->shapes->center.y;
     ball.pos.z =
         work->collision->shapes->center.z + (ball.radius * njSin(work->ang.y));
+#endif
     ball.speed = motion->spd;
     polygon_collect_near(&ball);
     for (i = world_count, object = world_objects; i > 0; i--, object++) {
@@ -5999,6 +6049,25 @@ void hunter_set_shapes(struct task_work *work, struct player *record)
         SET_ATTACK(shapes, 0);
         SET_GUARD(shapes, HIGHEST_LEVEL);
         shapes[GLIDE_FRONT_SHAPE].flags &= ~SHAPE_OFF;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+        {
+            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
+
+            shapes[GLIDE_FRONT_SHAPE].center.x =
+                shapes->center.x + (sincos.cos * GLIDE_FRONT_REACH);
+            shapes[GLIDE_FRONT_SHAPE].center.y = shapes->center.y;
+            shapes[GLIDE_FRONT_SHAPE].center.z =
+                shapes->center.z + (sincos.sin * GLIDE_FRONT_REACH);
+            shapes[GLIDE_BACK_SHAPE].flags &= ~SHAPE_OFF;
+            shapes[GLIDE_BACK_SHAPE].center.x =
+                shapes->center.x - (sincos.cos * GLIDE_BACK_REACH);
+            shapes[GLIDE_BACK_SHAPE].center.y =
+                shapes->center.y - GLIDE_BACK_DROP;
+            shapes[GLIDE_BACK_SHAPE].center.z =
+                shapes->center.z - (sincos.sin * GLIDE_BACK_REACH);
+        }
+#else
         shapes[GLIDE_FRONT_SHAPE].center.x =
             shapes->center.x + (njCos(work->ang.y) * GLIDE_FRONT_REACH);
         shapes[GLIDE_FRONT_SHAPE].center.y = shapes->center.y;
@@ -6010,6 +6079,7 @@ void hunter_set_shapes(struct task_work *work, struct player *record)
         shapes[GLIDE_BACK_SHAPE].center.y = shapes->center.y - GLIDE_BACK_DROP;
         shapes[GLIDE_BACK_SHAPE].center.z =
             shapes->center.z - (njSin(work->ang.y) * GLIDE_BACK_REACH);
+#endif
         break;
     case ANIM_ATTACK_1:
     case ANIM_ATTACK_3:

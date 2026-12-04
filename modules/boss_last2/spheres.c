@@ -23,8 +23,8 @@
 #include "system/util.h"
 #include "system/vector.h"
 #ifdef NONMATCHING
-/* zam_vec3_turn_z, by which this side turns a vector. for a finite vector it
- * gives the shipped bits, as turn.h says */
+/* zam_vec3_turn_z, by which this side turns a vector. for a vector shorter
+ * than 10^38 it comes near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -209,8 +209,7 @@ static void sphere_charge(struct task *task)
                 turn = -turn;
             }
 #ifdef NONMATCHING
-            /* for a finite vector, the kernel gives the bits of the matrix
-             * calls below, as engine/dc/turn.h says */
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
             zam_vec3_turn_z(turn, &direction.x, &direction.x);
 #else
             matrix_push_unit();

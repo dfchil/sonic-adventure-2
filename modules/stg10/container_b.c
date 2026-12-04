@@ -15,6 +15,12 @@
 #include "stg10/container_b/text.inc"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* zam_vec3_place_y, by which this side places a point. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* a container's modes, in its work's mode. it slides toward +z in MODE_OUT
  * and toward -z in MODE_BACK. container_b_init sets MODE_START, which slides as
@@ -256,12 +262,18 @@ static void container_b_step(struct task *task)
         break;
     }
     if (task->child != NULL) {
+#ifdef NONMATCHING
+        /* the kernel turns by SH4ZAM in place of the matrix calls below */
+        zam_vec3_place_y(&work->pos.x, work->ang.y, &CONTAINER(task)->offset.x,
+                         &task->child->work->pos.x);
+#else
         njPushMatrixEx();
         njUnitMatrix(NULL);
         njTranslateEx(&work->pos);
         njRotateY(NULL, work->ang.y);
         njCalcPoint(NULL, &CONTAINER(task)->offset, &task->child->work->pos);
         njPopMatrixEx();
+#endif
     }
     if (CONTAINER(task)->object.model != NULL) {
         /* @hack spelling: container, a local for task's record, where

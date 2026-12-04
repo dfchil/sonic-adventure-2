@@ -412,8 +412,18 @@ static void item_stock_draw_stock(int player, Float x, Float y, Float width)
             cy = y + ((ITEM_DROPPING - timer) * width * DROP_FALL);
             ang = ((ITEM_DROPPING - timer) * DROP_SPIN) + EIGHTH_TURN;
             size = width * DROP_HALF_DIAGONAL;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+            {
+                shz_sincos_t turn = shz_sincosu16((Uint16)ang);
+
+                cos_part = size * turn.cos;
+                sin_part = size * turn.sin;
+            }
+#else
             cos_part = size * njCos(ang);
             sin_part = size * njSin(ang);
+#endif
             vtx[0].x = cx + sin_part;
             vtx[0].y = cy - cos_part;
             vtx[1].x = cx - cos_part;

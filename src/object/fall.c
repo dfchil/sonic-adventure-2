@@ -13,6 +13,11 @@
 #include "system/areas.h"
 #include "system/task.h"
 #include "system/util.h"
+#ifdef NONMATCHING
+/* this side turns a vector by zam_vec3_turn_yxz. for a vector shorter than
+ * 10^38 it comes near the shipped floats, as turn.h says */
+#include "engine/dc/turn.h"
+#endif
 
 /* each moving step subtracts its gravity from spd.y, and keeps its drag's
  * share of spd.x and spd.z. the large step's are the medium step's */
@@ -421,12 +426,19 @@ static void fall_turn(struct task_work *work, NJS_VECTOR *vector)
     tmp.x = vector->x;
     tmp.y = vector->y;
     tmp.z = vector->z;
+#ifdef NONMATCHING
+    /* the kernel turns by SH4ZAM in place of the matrix calls below. each
+     * caller turns a probe's or a shape's height, far below turn.h's 10^38 */
+    zam_vec3_turn_yxz(work->ang.x, work->ang.y, work->ang.z, &tmp.x,
+                      &vector->x);
+#else
     njPushMatrix(&_nj_unit_matrix_);
     njRotateZ(NULL, work->ang.z);
     njRotateX(NULL, work->ang.x);
     njRotateY(NULL, work->ang.y);
     njCalcVector(NULL, &tmp, vector);
     njPopMatrix(1);
+#endif
 }
 
 void object_states_clear(void)

@@ -2,8 +2,7 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the same
- * FSCA */
+/* faster: ninja_zam.h's helper runs the same FSCA inline */
 #undef njCos
 Float njCos(Angle n)
 {

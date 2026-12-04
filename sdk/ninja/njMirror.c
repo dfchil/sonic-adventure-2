@@ -12,9 +12,10 @@ ZAM_INLINE Float minus_twice_product(Float a, Float b)
     return product * -2.0F;
 }
 
-/* this side keeps the console's bits. each element takes the body's FMULs
- * and FADDs, in the body's order. each product is a statement of its own, so
- * no build fuses it into a sum */
+/* this side spells the shipped arithmetic. each element takes the body's FMULs
+ * and FADDs, in the body's order, each product in a statement of its own.
+ * GCC's contraction fuses products into sums across statements all the same,
+ * so the port's elements may round otherwise than the body's */
 void njMirror(NJS_MATRIX *m, NJS_PLANE *pl)
 {
     NJS_MATRIX mirror;

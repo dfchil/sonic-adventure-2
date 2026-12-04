@@ -38,6 +38,12 @@
 #include "system/texture.h"
 #include "system/util.h"
 #include "vmu/vibration.h"
+#ifdef NONMATCHING
+/* zam_vec3_turn_yxz, by which this side turns a vector. its positions and
+ * offsets lie far below 10^38, so it comes near the shipped floats, as turn.h
+ * says */
+#include "engine/dc/turn.h"
+#endif
 
 /* the bytes a super form's record takes, as each maker allocates it: struct
  * player through by_character.super */
@@ -2060,12 +2066,18 @@ static void super_accelerate(struct task_work *work,
         if (njScalor(&record->wall_normal) > 0.0F) {
             ahead.x = 1.0F;
             ahead.y = ahead.z = 0.0F;
+#ifdef NONMATCHING
+            /* the kernel turns by SH4ZAM in place of the matrix calls below */
+            zam_vec3_turn_yxz(work->ang.x, -angle, work->ang.z, &ahead.x,
+                              &dir.x);
+#else
             matrix_push_unit();
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, -angle);
             njCalcVector(NULL, &ahead, &dir);
             njPopMatrixEx();
+#endif
             if (njInnerProduct(&dir, &record->wall_normal) < 0.0F) {
                 wall.px = 0.0F;
                 wall.py = 0.0F;

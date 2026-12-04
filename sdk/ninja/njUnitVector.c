@@ -2,8 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side keeps the console's bits. ninja_zam.h's helper runs the same FIPR
- * and FSRRA, and the FMULs by the root */
+/* faster: ninja_zam.h's helper runs SH4ZAM's sum of squares, the same FSRRA,
+ * and the FMULs by the root, inline */
 #undef njUnitVector
 Float njUnitVector(NJS_VECTOR *v)
 {
