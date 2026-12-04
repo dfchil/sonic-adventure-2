@@ -48,6 +48,19 @@ class ResidentChaoTest(unittest.TestCase):
                          work / 'bound.o', '-o', work / 'lobby.elf'], check=True)
                     self.assertEqual(run([nm, '-u', work / 'lobby.elf'], check=True).stdout, '')
 
+            # a readable resident still binds nothing for an image that is no
+            # area, nor into a file the bind reads
+            bind = ['python3', 'tools/chao_area.py', '--toolchain', SH_ELF]
+            for image, output, said in (('stg13', work / 'bound.o', 'stg13: not a Chao area'),
+                                        ('chaostglobby', work / 'lobby.o', 'would replace the area it binds'),
+                                        ('chaostglobby', work / 'world.elf', 'would replace the resident')):
+                with self.subTest(image=image, output=output.name):
+                    kept = output.read_bytes()
+                    failed = run([*bind, image, work / 'lobby.o', work / 'world.elf', output])
+                    self.assertEqual(failed.returncode, 1, failed.stdout)
+                    self.assertIn(said, failed.stdout)
+                    self.assertEqual(output.read_bytes(), kept)
+
             # The paired LTO check rejects an incompatible source declaration.
             source = work / 'wrong.c'
             source.write_text('extern void *garden_flag_test(double *);\n'

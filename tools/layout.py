@@ -58,7 +58,8 @@ QUALIFIERS = ('const', 'volatile')
 STORAGE = {'static', 'extern', 'register', 'auto', 'typedef'}
 BASIC = {'void', 'char', 'short', 'int', 'long', 'float', 'double', 'signed', 'unsigned'}
 KEYWORDS = {*QUALIFIERS, *STORAGE, *BASIC, 'struct', 'union', 'enum', 'sizeof'}
-# the words of a GNU attribute, which a declarator may hold after its name
+# the words of a GNU attribute, which a declarator may hold after its name, and a struct, union or enum after its
+# keyword
 ATTRIBUTES = ('__attribute__', '__attribute')
 # C's binary operators and their precedence: a higher one binds tighter
 BINARY = {'||': 1, '&&': 2, '|': 3, '^': 4, '&': 5, '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7,
@@ -375,6 +376,16 @@ class Types:
                 if term is not None or words:
                     raise LayoutError(f'{token} after another type')
                 kind, key, index = token, None, index + 1
+                # past layout-neutral GNU attributes (such as HELD_ON_8's warn_if_not_aligned);
+                # reject layout-changing ones such as packed or aligned
+                while tokens[index] in ATTRIBUTES and tokens[index + 1] == '(':
+                    close = self.closing(tokens, index + 1)
+                    attr_tokens = [t for t in tokens[index + 2:close] if identifier(t)]
+                    if not attr_tokens or any(
+                        t.strip('_') not in ('warn_if_not_aligned', 'may_alias') for t in attr_tokens
+                    ):
+                        raise LayoutError(f'{kind} attribute {" ".join(tokens[index:close + 1])}: unsupported layout')
+                    index = close + 1
                 if identifier(tokens[index]) and tokens[index] not in KEYWORDS:
                     key, index = tokens[index], index + 1
                 if tokens[index] == '{':

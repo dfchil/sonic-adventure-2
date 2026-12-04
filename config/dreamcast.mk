@@ -21,7 +21,7 @@ DC_REPLACED += sdk/ninja/njTexMemCopy.src:engine/dc/texture_copy.c
 # DC_ADDED, the C an image adds, each as IMAGE:C. C compiles to
 # build/dc/C.o, which IMAGE's census takes after its sources'. The main
 # executable adds the Dreamcast engine's kernels: a batch of points, and
-# the turns the game's windows call (PORTS.md#kernels)
+# the turns the game's windows call (ENGINE.md#kernels)
 DC_ADDED := 1st_read:engine/dc/xmtrx.c 1st_read:engine/dc/turn.c
 DC_ADDED += 1st_read:engine/dc/prs_checked.c
 DC_ADDED += 1st_read:engine/dc/pvm.c

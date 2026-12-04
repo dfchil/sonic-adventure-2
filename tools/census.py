@@ -23,12 +23,14 @@ For IMAGE, its checked data.txt also supplies symbols the final link takes
 from the original disc. Checking those declarations needs no disc.
 
 It fails, naming the file, on an ELF that isn't 32-bit, little-endian and
-relocatable, or that holds no symbol table, and on a name OUT would get
-that doesn't open with an underscore, which no C name lacks. A malformed
-row of SYMBOLS fails as tools/config.py fails it.
+relocatable, or that holds no symbol table, on an OUT that names LINKED,
+MAIN or SYMBOLS, and on a name OUT would get that doesn't open with an
+underscore, which no C name lacks. A malformed row of SYMBOLS fails as
+tools/config.py fails it.
 """
 
 import argparse
+from pathlib import Path
 
 from config import Image, content, fail, named, save
 from content import objects
@@ -73,6 +75,13 @@ def main(argv=None):
     parser.add_argument('--symbols', metavar='SYMBOLS', help="the main executable's symbols.txt")
     parser.add_argument('--content', metavar='IMAGE', help='image whose data.txt supplies disc objects at final link')
     args = parser.parse_args(argv)
+    inputs = [args.linked, args.main, args.symbols]
+    if args.content:
+        image = Image(args.content)
+        inputs.extend(image.path / name for name in ('data.txt', 'splits.txt', 'symbols.txt'))
+    for given in inputs:
+        if given and Path(given).resolve() == Path(args.out).resolve():
+            fail(f'{args.out}: would replace a file the census reads')
     save(args.out, ''.join(f'{name}\n' for name in census(args.linked, args.main, args.symbols, args.content)).encode())
 
 

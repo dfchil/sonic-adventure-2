@@ -4,7 +4,8 @@ The main executable loads CHAO into the stage slot. CHAO loads one of seven area
 above that slot. The two images retain separate code, data and BSS. The resident
 input can be its placed relocatable object or the final SH-4 ELF at the same base.
 Before this step, GCC checks the area's declarations against the resident sources
-through an LTO link. The output keeps every import that the resident does not own.
+through an LTO link, which reads only the sources compiled for it
+(config/chao/areas.mk). The output keeps every import that the resident does not own.
 """
 
 import argparse
@@ -14,12 +15,16 @@ import tempfile
 from pathlib import Path
 
 from census import symbols
-from config import fail
+from config import CHAO_AREAS, fail
 from dc_overlay import Elf, chao_imports
 from tool_process import run
 
 
 def bind(area, image, resident, output, toolchain):
+    if image not in CHAO_AREAS:
+        raise ValueError(f'{image}: not a Chao area')
+    if output.resolve() == area.resolve():
+        raise ValueError(f'{output}: would replace the area it binds')
     if output.resolve() == resident.resolve():
         raise ValueError(f'{output}: would replace the resident it binds against')
     ld = toolchain / 'bin/sh-elf-ld'

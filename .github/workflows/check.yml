@@ -13,12 +13,17 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
-      - run: make test
+      # lint installs the clang-tidy that a test of lint's include-cleaner runs.
+      # Its failure skips neither the tests nor check
+      - id: lint
+        run: make -j"$(nproc)" lint
+      - if: success() || (!cancelled() && steps.lint.outcome == 'failure')
+        run: make test
       - name: Check matching objects
+        if: success() || (!cancelled() && steps.lint.outcome == 'failure')
         run: make -j"$(nproc)" check
         env:
           RETRY_WIBO_TIMEOUT: '1'
-      - run: make -j"$(nproc)" lint
       # without the disc, nothing else builds these
       - run: make build/gdi build/prskit
 
@@ -60,6 +65,10 @@ jobs:
         with:
           path: tools/sh4zam
           key: ${{ steps.sh4zam.outputs.key }}
+      # make hashes the staged files only where fetched.txt differs from their pins, so a restored cache is checked here
+      - if: steps.sh4zam-cache.outputs.cache-hit == 'true'
+        name: Check the restored SH4ZAM files against their pins
+        run: grep ' tools/sh4zam/' tools/SHA256SUMS | sha256sum -c --quiet
       - if: steps.sh4zam-cache.outputs.cache-hit != 'true'
         run: make tools/sh4zam/fetched.txt
       - if: steps.sh4zam-cache.outputs.cache-hit != 'true'

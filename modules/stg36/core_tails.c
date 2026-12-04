@@ -707,8 +707,10 @@ joints:
 #define BLOCK_7_BOTTOM_Y (-1200.0F)
 #define LAST_BLOCK_START_Z (-2140.0F)
 
-/* give camera 0 the one land block where player 0 stands. a NaN coordinate
- * passes each !(a < b) test, as in the image. it would fail a >= b */
+/* give camera 0 the one land block where player 0 stands. both the shipped
+ * image and make dc (-ffast-math -mno-ieee) lower each !(a < b) to a single
+ * FCMP/GT, so a NaN coordinate passes the negated test; under IEEE C it would
+ * fail a >= b */
 static void land_clip_step(struct task *task)
 {
     struct task_work *player = player_work[0];

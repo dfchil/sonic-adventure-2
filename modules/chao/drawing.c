@@ -319,17 +319,9 @@ Bool chao_try_drawing(struct task *chao)
         kind = lessons[(int)(rand() * (count - 0.00001F) * RAND_SCALE)];
         /* @hack redundant: a place 8 ahead of the Chao, which
          * nothing reads */
-        yaw = work->ang.y;
 #ifdef NONMATCHING
-        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-        {
-            shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
-
-            position.x = work->pos.x + (sincos.sin * 8.0F);
-            position.y = work->pos.y;
-            position.z = work->pos.z + (sincos.cos * 8.0F);
-        }
 #else
+        yaw = work->ang.y;
         position.x = work->pos.x + (njSin(yaw) * 8.0F);
         position.y = work->pos.y;
         position.z = work->pos.z + (njCos(yaw) * 8.0F);
@@ -368,17 +360,9 @@ Bool chao_try_drawing(struct task *chao)
         NJS_POINT3 position;
         /* @hack redundant: a place 8 ahead of the Chao, which
          * nothing reads */
-        Angle yaw = work->ang.y;
 #ifdef NONMATCHING
-        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-        {
-            shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
-
-            position.x = work->pos.x + (sincos.sin * 8.0F);
-            position.y = work->pos.y;
-            position.z = work->pos.z + (sincos.cos * 8.0F);
-        }
 #else
+        Angle yaw = work->ang.y;
         position.x = work->pos.x + (njSin(yaw) * 8.0F);
         position.y = work->pos.y;
         position.z = work->pos.z + (njCos(yaw) * 8.0F);

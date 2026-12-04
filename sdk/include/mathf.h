@@ -38,6 +38,8 @@ float sqrtf(float x);
  * and logf's code inline at each call. it leaves acosf, atan2f and atanf to
  * GCC, which may call one copy out of line instead: a link holds one
  * shz_atan2f for its image's callers, and 1ST_READ.BIN two of shz_acosf.
+ * shz_atan2f returns 0 at (0, 0), and requires |x| + |y| == 0 or >= ~1e-19
+ * (tiny sub-1e-19 inputs underflow the squared norm to 0 before FSRRA).
  * powf stays the runtime's, since SH4ZAM's is off by up to 8% at a power of
  * 2, and gives 0.97 for any x to the power 0 */
 #define acosf(...) shz_acosf(__VA_ARGS__)

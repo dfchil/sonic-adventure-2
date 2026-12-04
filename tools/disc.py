@@ -1,4 +1,4 @@
-"""Replace the programs on a Japanese SA2 GDI and read them back before publishing the disc."""
+"""Replace the programs on a Japanese SA2 GDI and read the whole disc back before publishing it."""
 
 import argparse
 from contextlib import contextmanager
@@ -10,11 +10,13 @@ from pathlib import Path
 import re
 import shutil
 from subprocess import PIPE
+import sys
 import tempfile
 from typing import NamedTuple
 
 from config import fail, rows
-from dc_manifest import replacements
+from dc_iso import HIGH
+from dc_manifest import DIGEST, replacements
 from tool_process import run
 
 
@@ -22,9 +24,24 @@ SECTOR = 2048
 RECEIPT = 'disc.txt'
 PREVIOUS = '.previous'
 FORMAT = 'sa2-gdi-1'
+# the file a build writes first in its work, which marks the directory as
+# work a later build of the same output may delete
+MARK = 'dc-disc.work'
+# the Japanese disc's inventory: each file, and the bootstrap as an
+# extraction holds it, IP.BIN, the 16 sectors that open the high-density
+# track
+CATALOG = Path('config/jp-disc.sha256')
+BOOTSTRAP = 'IP.BIN'
+# ISO paths in the Japanese file inventory have a single extension and use
+# uppercase ASCII. Require this spelling before looking up a host file.
+DISC_PATH = re.compile(r'(?:[A-Z0-9_]+/)*[A-Z0-9_]+\.[A-Z0-9]+')
 # The two row forms written by build/gdi map. Paths can contain spaces.
 NAMED = re.compile(r' *(\d+) +(\d+) +(\d+)  (.+?)( \(boot\))?')
 UNNAMED = re.compile(r' *(\d+) +(\d+) {13}(\S.*)')
+# a track's row in a .gdi, as gdi reads one: its number, first sector, type
+# and sector's bytes, its file, quoted where the name holds a space, and the
+# bytes before its first sector
+TRACK = re.compile(r'[ \t]*\d+[ \t]+(\d+)[ \t]+\d+[ \t]+(\d+)[ \t]+(?:"([^"]+)"|([^ \t"]+))(?:[ \t]+(\d+))?[ \t]*')
 
 
 class Extent(NamedTuple):
@@ -32,6 +49,13 @@ class Extent(NamedTuple):
     sectors: int
     size: int
     boot: bool
+
+
+class Track(NamedTuple):
+    start: int
+    size: int
+    path: Path
+    offset: int
 
 
 def gdi(*args):
@@ -135,6 +159,50 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def inventory(path):
+    expected = {}
+    for where, fields in rows(path):
+        if len(fields) != 2 or not DIGEST.fullmatch(fields[0]) or not DISC_PATH.fullmatch(fields[1]):
+            raise ValueError(f'{where}: expected SHA256 DISC_PATH')
+        digest, name = fields
+        if name in expected:
+            raise ValueError(f'{where}: duplicate disc file {name}')
+        expected[name] = digest
+    if BOOTSTRAP not in expected:
+        raise ValueError(f'{path}: missing bootstrap {BOOTSTRAP}')
+    return expected
+
+
+def tracks(image):
+    """The tracks the .gdi at image names, as Tracks, each its file's path as gdi reads it: beside the file a link at
+    image names."""
+    folder = image.resolve().parent
+    found = []
+    for line in [line for line in image.read_text(errors='replace').splitlines() if line.strip()][1:]:
+        row = TRACK.fullmatch(line)
+        if row is None:
+            raise ValueError(f'{image}: unreadable track row {line.strip()!r}')
+        found.append(Track(int(row[1]), int(row[2]), folder / (row[3] or row[4]), int(row[5] or 0)))
+    return found
+
+
+def identity(image, sources):
+    """The SHA-256 of image, a .gdi, and of each of sources, its Tracks, by the name a rebuild gives its copy."""
+    return {image.name: sha256(image), **{track.path.name: sha256(track.path) for track in sources}}
+
+
+def bootstrap(track):
+    """The 16 sectors that open track, a high-density Track, as an extraction's IP.BIN holds them: each sector's
+    2,048 bytes of data, which a raw sector holds from byte 16 in mode 1 and from byte 24 in mode 2."""
+    with track.path.open('rb') as stream:
+        stream.seek(track.offset)
+        raw = stream.read(16 * track.size)
+    sectors = [raw[at:at + track.size] for at in range(0, len(raw), track.size)]
+    if track.size == SECTOR:
+        return b''.join(sectors)
+    return b''.join(sector[16 if sector[15:16] == b'\1' else 24:][:SECTOR] for sector in sectors)
+
+
 def retail_hashes():
     result = {}
     for where, fields in rows(Path('SHA256SUMS')):
@@ -147,29 +215,60 @@ def retail_hashes():
     return result
 
 
-def check_payloads(image, expected, scratch):
-    """Check the actual ISO9660 payloads independently of the rebuilder's placement report."""
+def check_rooms(directory):
+    """Hold the disc's files in directory to the rooms config/loads.txt gives their loads, as tools/dc_loads.py
+    DIRECTORY does, naming each that its load would refuse."""
+    result = run([sys.executable, Path(__file__).resolve().with_name('dc_loads.py'), directory], stdout=PIPE,
+                 stderr=PIPE, text=True)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or f'dc_loads.py {directory}: exit {result.returncode}')
+
+
+def check_payloads(image, expected, scratch, rooms=False):
+    """Check the actual ISO9660 payloads independently of the rebuilder's placement report, and with rooms, hold
+    them to their loads' rooms as check_rooms() does."""
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
         gdi('extract', image, directory, *sorted(expected))
         for path, digest in expected.items():
             if sha256(Path(directory) / path) != digest:
                 raise ValueError(f'{image}: {path} SHA-256 differs from its expected disc hash')
+        if rooms:
+            check_rooms(Path(directory))
 
 
 def check_output(out):
     """A prior disc can be rebuilt in place only when its directory still holds its own files."""
-    if not os.path.lexists(out):
-        return
+    if os.path.lexists(out):
+        check_published(out)
+
+
+def check_published(out):
+    """Raise ValueError, naming what differs, unless out is a directory that holds its receipt and each file the
+    receipt names, and no other entry, each a file and not a link."""
     if out.is_dir() and not out.is_symlink() and (out / RECEIPT).is_file():
         record = json.loads((out / RECEIPT).read_text())
         if isinstance(record, dict) and record.get('format') == FORMAT:
             declared = record.get('files')
-            if isinstance(declared, list) and all(isinstance(name, str) for name in declared):
-                entries = list(out.iterdir())
-                if ({entry.name for entry in entries} == {RECEIPT, *declared}
-                        and all(entry.is_file() and not entry.is_symlink() for entry in entries)):
-                    return
-    raise ValueError(f'{out}: existing directory is not an earlier dc-disc output')
+            if isinstance(declared, list) and all(isinstance(name, str) for name in declared) and RECEIPT not in declared:
+                entries = {entry.name: entry for entry in out.iterdir()}
+                named = {RECEIPT, *declared}
+                faults = [f'{out / name}: named by {RECEIPT}, and missing' for name in sorted(named - entries.keys())]
+                faults += [f'{entry}: not named by {RECEIPT}' if name not in named else f'{entry}: not a file'
+                           for name, entry in sorted(entries.items())
+                           if name not in named or not entry.is_file() or entry.is_symlink()]
+                if faults:
+                    raise ValueError('\n'.join(faults))
+                return
+    raise ValueError(f'{out}: holds no dc-disc output')
+
+
+def published(out):
+    """Fail, naming what differs, unless out, a path, holds a disc as a build publishes it, whole. make accept
+    sums its files."""
+    try:
+        check_published(Path(out))
+    except (OSError, ValueError) as error:
+        fail(error)
 
 
 def previous(out):
@@ -182,10 +281,22 @@ def work(out):
     return out.with_name('.' + out.name + '.work')
 
 
+def check_inputs(out, *inputs):
+    """Refuse a build of out that reads one of inputs, paths, from a directory the build deletes or replaces:
+    out, previous(out) or work(out)."""
+    for removed in (out, previous(out), work(out)):
+        held = removed.resolve()
+        for path in inputs:
+            whole = path.resolve()
+            if held == whole or held in whole.parents:
+                raise ValueError(f'{removed}: a build of {out} can delete this directory, which holds its input {path}')
+
+
 @contextmanager
 def staged_disc(out):
     """Publish a completed generation; restore a previous one left by an interruption."""
-    # A build of NAME adopts NAME.previous and deletes .NAME.work beside it, so no output may take either form of name.
+    # A build of NAME adopts NAME.previous and deletes .NAME.work beside it, where a build's mark shows it made it, so
+    # no output may take either form of name.
     if out.name.startswith('.') or out.name.endswith(PREVIOUS):
         raise ValueError(f'{out}: a build of another output reserves this name')
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -201,8 +312,13 @@ def staged_disc(out):
         check_output(out)
         scratch = work(out)
         if os.path.lexists(scratch):
+            # a build killed before it marked its work leaves the directory empty
+            if (scratch.is_symlink() or not scratch.is_dir()
+                    or not (scratch / MARK).is_file() and any(scratch.iterdir())):
+                raise ValueError(f'{scratch}: holds no work of a build of {out}, which would delete it; move it away')
             shutil.rmtree(scratch)
         scratch.mkdir()
+        (scratch / MARK).touch()
         try:
             if backup.exists():
                 # An interruption after installing the new image left both generations.
@@ -240,29 +356,46 @@ def build(manifest, original, out):
         if len(images) != 1:
             raise ValueError(f'{original}: expected one original .gdi and its tracks, found {len(images)}')
         original = images[0]
-    for removed in (out, previous(out), work(out)):
-        if removed.resolve() in original.resolve().parents:
-            raise ValueError(f'{removed}: the build can delete this directory, which contains the original disc')
+    # gdi accepts only sibling track names, beside the descriptor a link names
+    check_inputs(out, manifest, original, original.resolve().parent)
     manifest_hash = sha256(manifest)
     products = replacements(manifest)
     originals = retail_hashes()
-    if products.keys() != originals.keys():
-        raise ValueError(f'{manifest}: list of programs differs from the original files in SHA256SUMS')
+    catalog = inventory(CATALOG)
+    if products.keys() != originals.keys() or any(catalog.get(path) != digest for path, digest in originals.items()):
+        raise ValueError('program inventory differs between the manifest, SHA256SUMS and Japanese disc catalog')
     sizes = {path: source.stat().st_size for path, (source, _) in products.items()}
     expected = {path: digest for path, (_, digest) in products.items()}
     files, free = disc_map(original)
+    sources = tracks(original)
+    if original.name == RECEIPT or any(track.path.name == RECEIPT for track in sources):
+        raise ValueError(f'{original}: reserves {RECEIPT} for the publication receipt')
+    check_inputs(out, *(source for source, _ in products.values()), *(track.path for track in sources))
+    high = next((track for track in sources if track.start == HIGH), None)
+    if high is None:
+        raise ValueError(f'{original}: names no track at sector {HIGH}')
+    if files.keys() != catalog.keys() - {BOOTSTRAP}:
+        raise ValueError(f'{original}: files differ from the Japanese disc catalog, {CATALOG}')
+    # each file the disc holds: a program as the manifest gives it, and any
+    # other as the catalog does
+    stored = {**{path: catalog[path] for path in files}, **expected}
     places = placements(files, free, sizes)
     edits = []
     for path in sorted(products):
         edits.extend(('--replace', path, products[path][0]))
         if path in places:
             edits.extend(('--place', path, str(places[path])))
+    # the rebuild's input, which the hashes after it show unchanged: gdi
+    # holds each input's size and change time throughout its own run
+    source_files = identity(original, sources)
     with staged_disc(out) as staged:
         scratch = staged.parent
         check_payloads(original, originals, scratch)
         gdi('rebuild', original, staged, *edits)
         image = staged / original.name
-        check_payloads(image, expected, scratch)
+        check_payloads(image, stored, scratch, rooms=True)
+        if hashlib.sha256(bootstrap(high._replace(path=staged / high.path.name))).hexdigest() != catalog[BOOTSTRAP]:
+            raise ValueError(f'{staged / high.path.name}: bootstrap differs from {BOOTSTRAP} in {CATALOG}')
         rebuilt, _ = disc_map(image)
         planned = dict(files)
         for path, size in sizes.items():
@@ -272,10 +405,15 @@ def build(manifest, original, out):
             raise ValueError(f'{image}: rebuilt file extents disagree with the plan')
         if sha256(manifest) != manifest_hash:
             raise ValueError(f'{manifest}: changed during the disc build')
-        # gdi accepts only sibling track names and recreates the descriptor
-        # and each referenced track under those same names.
-        # These hashes are read after the rebuild, so they name its input only while the original stays unchanged.
-        source_files = {entry.name: sha256(original.parent / entry.name) for entry in sorted(staged.iterdir())}
+        # gdi recreates the descriptor and each track it names under the same
+        # names, and copies each but the high-density track unchanged
+        if sorted(entry.name for entry in staged.iterdir()) != sorted(source_files):
+            raise ValueError(f'{staged}: rebuilt files differ from those {original} names')
+        for name, digest in source_files.items():
+            if name != high.path.name and sha256(staged / name) != digest:
+                raise ValueError(f'{staged / name}: differs from the file it copies')
+        if identity(original, sources) != source_files:
+            raise ValueError(f'{original}: a file of the disc changed during the disc build')
         receipt(staged, image, manifest_hash, rebuilt, expected, 'gdi', {'files_sha256': source_files})
 
 

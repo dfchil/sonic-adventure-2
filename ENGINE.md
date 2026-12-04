@@ -1,10 +1,10 @@
 # Engine
 
-[`engine/dc/`](engine/dc) holds the C the Dreamcast port adds or uses in place of shipped assembly. The matching build doesn't compile it. [Build model](PORTS.md#build-model) describes how the GCC build selects the objects for each image.
+This document describes what the GCC Dreamcast port adds and changes relative to the shipped game: its replacements for shipped assembly, matrix kernels, checked loaders, play features, diagnostics, and tests. The matching build doesn't compile [`engine/dc/`](engine/dc). [Build model](PORTS.md#build-model) explains how the GCC build selects objects for each image.
 
 ## Replacements
 
-If an image uses one of these four assembly files in the matching build, the port links its C replacement instead.
+If the matching build uses one of these four assembly files in an image, the port links the corresponding C file instead.
 
 | Shipped assembly | Port C | Functions |
 |---|---|---|
@@ -13,58 +13,56 @@ If an image uses one of these four assembly files in the matching build, the por
 | `sdk/runtime/__strcmp.src` | [`strcmp.c`](engine/dc/strcmp.c) | `_slow_strcmp1` and `_quick_strcmp1` |
 | `sdk/ninja/njTexMemCopy.src` | [`texture_copy.c`](engine/dc/texture_copy.c) | `njTexMemCopy` and its 32-, 16- and 8-byte copies |
 
-The shipped point and line drawers use `BSR` to call a near clipper. GCC can place the clipper beyond the branch's reach of about 4 KB in either direction. The shipped D8 loop also overwrites R8 without saving it. Both C point loops skip strips of fewer than three records.
+**Point and line drawers.** The shipped assembly calls a near clipper via `BSR`, which GCC can place beyond `BSR`'s roughly 4 KB reach; the shipped D8 loop also overwrites `R8` without saving it. Both C point loops skip strips of fewer than three records and use one `FTRV` per corner (`w` set to 1 or read from the D8 record). The line drawer uses SH4ZAM for `FTRV` and `FSRRA`. Because GCC may fuse other float operations into `FMAC` ([Floats](PORTS.md#floats)), float results are not bit-identical to the shipped assembly.
 
-The point loops use one `FTRV` per corner, with w set to 1 or taken from the D8 record. The line drawer uses SH4ZAM for `FTRV` and `FSRRA` and keeps the operand and instruction order of the other float operations. With matching FPSCR settings, both C drawers pass on the same float bits as the shipped assembly.
+**String routines.** Both C routines compare bytes as signed `char` and read one byte at a time, so `_quick_strcmp1` stops at the null terminator rather than reading ahead by words.
 
-Both string routines compare bytes as signed chars. The C reads one byte at a time, so even the quick comparison stops at the terminator.
-
-The shipped `njTexMemCopy` falls through into the branch at the start of SHC's `njTexScalar.c`. The replacement calls the copy it selects. Each copy does nothing for a size below its width.
+**Texture copy.** The shipped `njTexMemCopy` falls through directly into a branch at the start of SHC's `njTexScalar.c`. The C replacement calls its selected 32-, 16- or 8-byte copy explicitly, and each copy returns without writing when given a size below its width.
 
 ## Kernels
 
-The main executable adds two files of SH-4 matrix kernels. Each has the assembly and its C model.
+The main executable adds two files of SH-4 matrix kernels: [`xmtrx.c`](engine/dc/xmtrx.c) for paired point transforms (with its C model) and [`turn.c`](engine/dc/turn.c) for SH4ZAM one-off vector rotations.
 
-When XMTRX holds the matrix, [`njCalcPoints`](sdk/ninja/njCalcPoints.c) can use [`xmtrx.c`](engine/dc/xmtrx.c) to transform points in pairs. The kernel pipelines two `FTRV`s and reads exactly the requested count. With an explicit matrix `njCalcPoints` works forward one point at a time. It does the same if writing a result would overwrite a later input.
+**Paired point transforms (`xmtrx.c`).** When `XMTRX` holds the current matrix, [`njCalcPoints`](sdk/ninja/njCalcPoints.c) calls `xmtrx.c` to transform points in pairs, pipelining two `FTRV`s and reading only the requested count. Like the shipped body, it loads each point before storing the previous result, preserving behavior when input and output overlap. With an explicit matrix, `njCalcPoints` transforms forward one point at a time, storing each result before loading the next.
 
-[`turn.c`](engine/dc/turn.c) replaces an uninterrupted run of matrix calls: push the unit matrix, move it if the shape has a move, turn it, transform one vector or point, and pop. There can be no intervening statement, second read or branch. The kernel for that shape works in registers, leaves XMTRX and the stack alone, and gives the same bits for finite vectors.
+**One-off rotations (`turn.c`).** Many call sites run an uninterrupted push-to-pop sequence ("window"): push the unit matrix, optionally translate, rotate, transform one vector or point, and pop, with no intervening statement, second read, or branch. `turn.c` replaces each supported window shape with SH4ZAM's `shz_vec3_rotate_*_u16`, leaving `XMTRX` and the matrix stack untouched. Because SH4ZAM rotates one axis at a time via `FMUL` and `FMAC` instead of forming a matrix and running `FTRV`, results are not bit-identical and vectors near float overflow (`10^38`) can overflow between axes where the matrix product does not.
 
-Include `"engine/dc/turn.h"` after the other includes under `#ifdef NONMATCHING`. Keep the whole push-to-pop sequence in the matching branch. The other branch is one kernel call with the same operands: the move vector if any, angles in x, y, z order, and the input and output vectors by their first floats. [`turn_to_world`](src/player/player.c) is an example; [`tools/windows.py`](tools/windows.py) lists the supported shapes. Chunk nodes still use [Ninja's translation, turn and scale](PORTS.md#a-nodes-translation-turn-and-scale).
+To use a rotation kernel, include `"engine/dc/turn.h"` after the other includes, inside `#ifdef NONMATCHING`. At the call site, put the kernel call in the `NONMATCHING` branch and keep the full push-to-pop sequence in `#else`. Pass the move vector if there is one, the angles in `x, y, z` order, and pointers to the first floats of the input and output vectors. [`turn_to_world`](src/player/player.c) is an example; [`tools/windows.py`](tools/windows.py) lists supported shapes. Chunk nodes still use Ninja's fused `njRotateEx` ([SH4ZAM and the runtime](PORTS.md#sh4zam-and-the-runtime)).
 
 ## Checked loading
 
-**PRS.** [`prs_decompress_checked`](engine/dc/prs_checked.c) checks the whole stream before writing. The end marker must be inside the input, a copy must not reach back before the output buffer, and the decoded bytes must fit. It also rejects output that overlaps the stream. Downloaded karts use this decoder.
+**Common loader rules.** A bounded load fails if the file won't fit its destination buffer. The loader waits for the full GD request to finish and copies retained data before reusing the scratch buffer. Before jumping into a decoded overlay, it writes back the data cache and invalidates the instruction cache.
 
-[`loader_read_prs_buffer`](src/system/loader.c) reads a file into the end of its destination and calls `prs_decompress_in_place`. `PRS_INVALID` fails the load. `PRS_OVERRUN` means the stream is valid but decoding would overwrite unread input. In either case the decoder leaves the buffer untouched. Only on `PRS_OVERRUN` does the loader retry from a heap copy.
+**PRS.** [`prs_decompress_checked`](engine/dc/prs_checked.c) validates the whole stream before writing: the end marker must lie within the input, no back-reference may precede the output buffer, decoded bytes must fit, and output must not overlap input. Downloaded karts use this decoder.
 
-**Textures.** The [PVM loader](engine/dc/pvm.c) checks the directory, chunk bounds and texture count before Ninja opens an archive. Each texture must have a format, dimensions and palette Ninja accepts. Some mipmaps on the disc end 4 or 10 bytes short of the surface Ninja copies. `texture_load_pvm_memory` pads those chunks with zeros in a heap copy. `texture_load_pvm_buffer` pads them in the load buffer if there's room.
+[`loader_read_prs_buffer`](src/system/loader.c) reads a file into the end of its destination buffer and calls `prs_decompress_in_place`. `PRS_INVALID` fails the load; `PRS_OVERRUN` means the stream is valid but decoding in place would overwrite unread input. On either return, the decoder leaves the buffer as it found it; only on `PRS_OVERRUN` does the loader retry from a heap copy.
 
-Ninja loads into a temporary list. The destination list gets its handles only once every texture has loaded. The loader records the handles by list address so [`njReleaseTexture`](sdk/ninja/njReleaseTexture.c) can release them even after another overlay replaces the list. A failed load releases the recorded handles and clears the destination list's handles.
+**Textures.** The [PVM loader](engine/dc/pvm.c) validates the directory, chunk bounds, texture count, formats, dimensions and palettes before handing an archive to Ninja. Some retail mipmaps end 4 or 10 bytes short of the surface Ninja copies; `texture_load_pvm_memory` zero-pads those chunks in a heap copy, and `texture_load_pvm_buffer` pads them in place when the load buffer has room.
 
-**Downloaded karts.** [`cart_chunk_streams_valid`](engine/dc/cart_chunk.c) checks the vertex and polygon lists before [`CART.PRS` relocates the model's offsets](modules/cart/model_archive.c). It accepts the chunks `njCnkSimpleVlist` and `njCnkSimplePlist` can draw. Every read must stay inside the model, and a strip can name only vertices the vertex list writes.
+Ninja loads into a temporary list, and the destination list receives its handles only after every texture succeeds. The loader tracks acquired handles by destination list address: [`njReleaseTexture`](sdk/ninja/njReleaseTexture.c) releases those recorded handles (not whatever the list currently holds) and clears the list, so the list's overlay must still be loaded at release time. Resetting texture memory drops all records without reading any list. A failed load releases any recorded handles and clears the destination list.
 
-**File sizes and lifetimes.** A bounded load fails if the file won't fit its buffer. The loader waits for the whole GD request and copies anything it needs to keep before reusing the scratch buffer. It writes back a decoded overlay and invalidates the instruction cache before calling its entry.
+**Downloaded karts.** [`cart_chunk_streams_valid`](engine/dc/cart_chunk.c) validates vertex and polygon lists before [`CART.PRS` relocates the model's offsets](modules/cart/model_archive.c). It accepts only chunks drawable by `njCnkSimpleVlist` and `njCnkSimplePlist`, keeping every read inside the model and every strip vertex within the written vertex list.
 
-A Chao area's callbacks expire when the next area replaces it. The model and motion archives stay live with the parent. Each archive must fill its reserved extent. The [camera loader](src/system/loader.c) checks the camera parts before copying them into the 64 KiB common bank and four 16 KiB player banks.
+**Archives and cameras.** A Chao area's callbacks expire when the next area replaces it; the model and motion archives stay live with the Chao parent and must fill their reserved extents. The [camera loader](src/system/loader.c) validates camera parts before copying them into the 64 KiB common bank and four 16 KiB player banks.
 
 ## Features
 
-The timing readout, 16:9 and universal 60 fps are off at boot. [`port.c`](engine/dc/port.c) handles their controls. 16:9 and universal 60 fps are both persisted on unused bits of `save_data.status`: `0x10` and `0x20`. The treasure radar and the extra cutscene skips have no toggle.
+[`port.c`](engine/dc/port.c) handles the port's controls. At boot, the readout is off, and 16:9 and universal 60 fps default to off until a save loads; both toggles persist in previously unused bits of `save_data.status` (`0x10` and `0x20`). The treasure radar and extra cutscene skips are always on.
 
 | Press, on the first pad | Does |
 |---|---|
-| Hold L and R, then up | Steps the readout |
-| Hold L and R, then right | Turns 16:9 on or off |
-| Hold L and R, then down | Turns universal 60 fps on or off |
+| Hold L and R, then up | Steps the [readout](#the-readout) |
+| Hold L and R, then right | Turns [16:9](#169) on or off |
+| Hold L and R, then down | Turns [universal 60 fps](#universal-60-fps) on or off |
 | Start, in a story event or a stage's opening scene | Skips it, with the [exceptions below](#skips) |
 
-A chord's effect appears on screen for two seconds. The game doesn't see L, R or d-pad input from the press until all are up.
+A chord displays its effect on screen for two seconds and suppresses L, R and d-pad input from the game until all are released.
+
+`OTHERPRINT.PRS` also inserts a SH4ZAM splash ([`sh4zam_splash.c`](engine/dc/sh4zam_splash.c), [`logos.c`](modules/otherprint/logos.c)) after the Sonic Team logo (fade in, 120-step hold, fade out; Start ends the fade-in or hold early). If allocating or loading the splash fails, the logo sequence continues without it.
 
 ### Universal 60 fps
 
-Most of the game already runs at 60 fps: the menus, one-player stages, bosses, the Chao world and most story events. Two-player games and the events that ask for half rate run at 30. Universal 60 fps brings those up to 60 too.
-
-A [simulation step](src/system/frame.h) advances play by one vertical blank's time. The game sets a frame interval in blanks (`frame_interval`) and a step count (`frame_step_count`). On a 60 Hz display the shipped rates are:
+A [simulation step](src/system/frame.h) advances play by one vertical blank's time. The game sets a frame interval in blanks (`frame_interval`) and a step count (`frame_step_count`). On a 60 Hz display, the shipped rates are:
 
 | Where | Interval | Steps | Pictures per second |
 |---|---:|---:|---:|
@@ -74,79 +72,79 @@ A [simulation step](src/system/frame.h) advances play by one vertical blank's ti
 | Event whose first sound cue asks for half rate | 2 | 2 | 30 |
 | Other events | 1 | 1 | 60 |
 
-`stage_run` chooses the step count from the last frame's timings. A stage that takes two blanks to draw can take two steps next frame and keep its speed.
+`stage_run` chooses the step count from the previous frame's timings so a stage taking two blanks to draw can take two steps next frame and keep its speed.
 
-With universal 60 fps on, [`pace.c`](engine/dc/pace.c) can show two pictures in a two-blank frame with two steps. Instead of drawing once after both steps, it shows each step at its own blank. Fades and saved play time still advance at the game's rate.
+**When a frame splits.** With universal 60 fps on, [`pace.c`](engine/dc/pace.c) can split a two-blank, two-step frame into two pictures—drawing and flipping after step 1 as well as after step 2—while fades and saved play time still advance at the shipped rate. Stage frames split only during `STAGE_PLAY` outside demos. Splitting starts after three consecutive held frames with enough CPU and PVR headroom for two pictures. If three split frames run late within a 30-frame window, the port goes back to one picture. The wait before a retry grows exponentially, up to 480 frames. With the toggle on, the readout shows `HELD` when a held frame draws once.
 
-After the extra draw the port restores Ninja's view and the state of `rand()`. The game's frame timer stands still during that draw. The second step samples the pads one blank later. Effects timed by draws, such as the score popup, advance with each picture.
+**What the extra draw suppresses.** After the first picture, the port restores state the following steps read: Ninja's view and matrix stack, `rand()` state, player records and held-object positions, and the half-rate event culling center. It freezes the game's frame timer across the middle blank so the extra picture doesn't make `stage_run` raise the step count. During the first picture, draws also skip known side effects: writing visibility/target state back to actors, allocating/freeing or mutating live draw batches (lines and points draw immediately without modifying batches), and advancing per-frame trails, HUD counters, or event sprite slots.
 
-Stage frames split only in `STAGE_PLAY`, outside demos. Splitting starts when three held frames in a row could each have drawn both pictures with a fourteenth of a blank to spare. If two split frames run late within 30 frames of each other, the port returns to one picture. It waits 30 frames before trying again and doubles the wait after each stop, up to 480 frames. The readout shows `HELD` when a held frame draws once with the toggle on.
+**What still changes.** The second step samples pads one blank later. A draw-side counter the port doesn't suppress can advance once per picture, or once per camera per picture in split screen. The fog task, which runs inside Ninja's end-of-render callback, runs twice per split frame.
 
 ### 16:9
 
-The Dreamcast still draws 640 by 480 pixels. [`wide.c`](engine/dc/wide.c) draws a view a third wider so a 16:9 display stretches it back to shape. Ninja's horizontal aspect (`_nj_scr_aspect_x_`) goes from 1 to 3/4. The view keeps its height. Positions the game projects for itself stay in 4:3 screen coordinates.
+The Dreamcast still outputs 640 by 480 pixels; [`wide.c`](engine/dc/wide.c) renders a view one-third wider (`_nj_scr_aspect_x_` from `1` to `3/4`, height unchanged) so a 16:9 display stretches it back to shape. Positions the game projects for itself remain in 4:3 screen coordinates.
 
-During play, objects in the wider view count as on screen. Demos keep the 4:3 window when playing or recording. Changing which objects are in view can change the calls to `rand()` and put a replay out of step. Black bands cover the sides during demos. Land and sphere culling follow the picture's width.
+During play, objects in the wider view count as on screen, and land and sphere culling follow the wider width. Demos keep the 4:3 window (with black side bands) when playing or recording: changing which objects are on screen can change `rand()` calls and desynchronize a replay.
 
-A 2D draw squeezes horizontally about the center of its view to keep its shape. Each player in split screen has a separate center. One-player counters stay anchored to the left edge. Fades cover the full screen, and movies play between black bands. A full-screen textured picture stays centered with the scene visible at the sides. Debug text and the readout stretch with the display.
+2D draws squeeze horizontally around their view center (each player has a separate center in split screen), one-player counters stay anchored to the left edge, fades cover the full screen, movies play between black bands, and full-screen textured pictures stay centered over the scene. Debug text and the readout stretch with the display.
 
 ### The radar
 
-The [treasure radar](src/player/knuckles.c) follows all three pieces, as in the first game. In the retail game, the radar would only follow one item at a time. Each remaining piece has a gauge that shows its distance. In two-player hunts each player has the gauges on their own screen.
+The [treasure radar](src/player/knuckles.c) tracks all three remaining pieces at once instead of one at a time, giving each piece its own distance gauge (per screen in two-player hunts).
 
-The nearest piece sets the beep rate: every 64 steps within 500, 32 within 300 and 16 within 100. The hunter speaks once for each piece within 100. Taking a piece resets the voice cues. Hints still follow the game's original piece order. Time and hints still determine the bonus.
+The nearest piece sets the beep rate: every 64 steps within 500, 32 within 300, and 16 within 100. The hunter speaks once for each piece within 100, and collecting a piece resets voice cues. Hints still follow the shipped piece order, and time and hints still determine the bonus.
 
 ### Skips
 
-Start skips movies and most story events, even on first viewing. The hero story's finale and the three staff-roll events keep playing. The port also takes Start during an event's opening typed line.
+Start skips movies and most story events, even on first viewing. The hero story's finale and the three staff-roll events can't be skipped. In a skippable event, Start works even during the opening typed line.
 
-[Fifteen story stages](src/system/sequence.c), including boss fights, open with a mini event. Start takes the scene and camera to the step before their last. The game runs the final step itself, puts the players in place and starts the stage or fight. A skip plays the last music cue it passes, so the stage gets its music. It closes the text window and stops the voices without playing the skipped scene's other cues.
+[Fifteen story stages](src/system/sequence.c), including boss fights, open with a mini event. Start advances the scene and camera to the step before their last, plays the last passed music cue, closes the text window, stops voices, and lets the game run the final step to place the players and begin play.
+
+## Diagnostics
 
 ### The readout
 
-The first press shows pictures per second at the top right, the second adds the times page, and the third turns the [readout](engine/dc/readout.c) off. The rate counts pictures over at least the last half second. A split frame counts as two pictures. At one picture per blank on a 50 Hz display it reads 50; outside PAL it counts 60 blanks per second. A frame that runs at least a second late restarts the count. Shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
+The readout chord cycles through four states: pictures per second (top right), the times page, the tasks page, and off ([`readout.c`](engine/dc/readout.c)). The rate averages pictures over at least the last half second (a split frame counts as two pictures; 50 Hz PAL reads 50 at one picture per blank, non-PAL reads 60). A frame running at least a second late restarts the window; shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
 
-The times page shows the modes, frame time, steps per frame, draw time and render time. It also counts frames that used up their blanks before `frame_wait`. The color of the frame time shows how its peak compares with the time available.
+The times page displays active modes, frame time (color-coded by peak against available budget), steps per frame, draw time, render time, and frames that exhausted their blanks before `frame_wait`.
 
-### The splash
-
-`OTHERPRINT.PRS` shows a SH4ZAM splash after the Sonic Team logo. It fades in, holds for 120 steps and fades out. Start ends the fade-in or the hold early.
-
-[`sh4zam_splash.c`](engine/dc/sh4zam_splash.c) supplies the picture and [`logos.c`](modules/otherprint/logos.c) runs the sequence. The overlay loads the picture through the checked PVM loader and releases its texture after the fade or when the logo task ends. If the picture can't be allocated or loaded, the logos continue.
+The tasks page times [tasks](src/system/task.c) with Shinobi's free-running timer. For the half-second sample it lists the four costliest draws and three costliest steps, with task names (or function addresses for unnamed tasks) and mean milliseconds per frame. Tasks sharing a name string share a line; both cameras in split screen and both pictures of a split frame add their draws. Each table holds 64 entries and rolls overflow into `OTHER`. Timing every task adds per-call overhead that can prevent frames from splitting while the page is visible. Level 6 tasks (such as fog) step inside Ninja's end-of-render callback, so their time can be billed to whichever task they interrupted.
 
 ## Crash screen
 
-[`crash.c`](engine/dc/crash.c) writes straight into the displayed frame buffer, independently of Kamui, Ninja and the game's drawing code.
+[`crash.c`](engine/dc/crash.c) draws straight into the displayed frame buffer without Kamui, Ninja, or the game's drawing code. **Stop reports** halt the game; **hang watch reports** draw over the current picture without halting the game.
+
+The reporter uses fixed storage and a private stack. It draws only if the report fits in VRAM at the 640-pixel scanout layout. If the reporter itself faults and a second exception reaches it, it adds `REPORT FAULTED` and the second exception's code and PC below what remains of the first report.
 
 ### Stops
 
-An address error, a `TRAPA` or an illegal instruction stops the game with a report. `port_stop` uses the same screen when the game can't continue. If a required file fails to load, the screen names it. A failed read that the drive won't end also stops the game.
+Exceptions dispatched through the installed general-exception and TLB-miss vectors halt the game with a report: address errors, TLB misses and protection faults, FPU exceptions, FPU-disabled faults, `TRAPA`, illegal instructions, and user breaks. (Exceptions that bypass those vectors—such as a TLB multiple-hit or a fault taken with `SR.BL` set—reset the console.) `port_stop` uses the same screen when the game cannot continue, such as a missing required file or an unrecoverable GD read.
 
-An [exception report](engine/dc/crash_report.h) shows the PC, PR, SR, stack pointer and R0 to R14. An address error gives the fault address; `TRAPA` gives the trap number. `port_stop` leaves out PR and R0 to R14. The screen shows the game mode, stage and name in the stage slot, with `?` for an unrecognized name.
+An [exception report](engine/dc/crash_report.h) shows the exception or interrupt code, its cause name, `PC`, `PR`, `SR`, `SP`, and `R0`–`R14` (`port_stop` omits `PR` and `R0`–`R14`). Address and TLB faults show the fault address, `TRAPA` shows the trap number, and FPU exceptions show `FPSCR`. An IRL interrupt code gives level `15 − (code − 0x200) / 0x20` (Dreamcast levels 6, 4 and 2 are `0x320`, `0x360` and `0x3a0`). The screen also prints the game mode, stage, stage-slot name (`?` if unrecognized), and up to 24 **possible** return addresses scanned from the first 512 stack words in main RAM (stale return addresses can remain on the stack).
 
-The caller list shows up to 24 possible return addresses from the first 512 stack words in main RAM. A return address can remain on the stack after its function returns.
-
-The resident and `MCWARN.PRS` each install their own handlers and restore the old ones on exit. The memory card warning can give a report even under a retail resident.
+**Installation and interrupt ownership.** `crash_install` writes a five-word vector over Shinobi's general-exception and TLB-miss stubs. The exception entry switches to a private stack without using the interrupted stack. Interrupts still enter Shinobi's stub; if a stack access there faults with `SR.BL` set, the console resets. `crash_install` claims NMI and only those interrupt slots still holding Shinobi's `syIntBrkRteRte`, leaving Kamui (level 6), the chains (level 4), and game-installed timer/serial handlers untouched; a pending level-triggered source left at `syIntBrkRteRte` would otherwise re-trigger indefinitely. The resident executable and `MCWARN.PRS` each install their own handlers, so the memory-card warning can report faults even under a retail resident. On exit, each restores the handlers it replaced.
 
 ### Hangs
 
-The [hang watch](engine/dc/crash_watch.c) counts consecutive vblank callbacks with the same scanout address (`FB_R_SOF1`). After 1,800 it draws a report: 30 seconds at 60 Hz or 36 at 50 Hz. The game keeps running. The watch redraws the report every 30 callbacks until the address changes.
+Two independent watches in [`crash_watch.c`](engine/dc/crash_watch.c) detect stalled output without halting the game:
 
-The watch reads Shinobi's outermost interrupt frame to find where the game was interrupted. If a fiber switch is pending, it uses the PC and SR saved before the switch. `CODE UNDER A HANDLER WHOSE PC IS NOT KNOWN` means the vertical blank interrupted another handler. The reported PC belongs to the code underneath it. Without a separate interrupt stack the screen says `PC SR AND SP NOT KNOWN` and gives the mode, stage and slot.
+| Watch | Trigger | Delay | Reported PC & callers | What it does not prove |
+|---|---|---|---|---|
+| **Vblank scanout watch** | Consecutive vblank callbacks with unchanged `FB_R_SOF1` | 1,800 callbacks (30 s at 60 Hz, 36 s at 50 Hz); redraws every 30 | Outermost Shinobi interrupt frame (or pending fiber-switch PC/SR). `CODE UNDER A HANDLER WHOSE PC IS NOT KNOWN` means vblank preempted another handler; `PC SR AND SP NOT KNOWN` means no separate interrupt stack | Cannot see hangs that block the vblank chain; an unchanged scanout address alone does not prove the CPU is wedged |
+| **Timer 1 stall watch** | Priority-15 TMU1 1 Hz tick sees no vblank callback | 10 seconds (`HANG … SECONDS WITH NO VBLANK`); redraws every tick | Interrupted code's own PC, SR, registers, and stack frame (covers game code and level 4/6 handlers running below mask 15) | Cannot run under interrupt mask 15 or `SR.BL` |
 
-### Limits
+### What no watch sees
 
-The exception report uses fixed storage and its own stack. If the report faults, `REPORT FAULTED` gives the second exception's code and PC below what remains of the first report. The screen draws only if the report fits in video memory at the 640-pixel scanout layout.
+- **Code looping at interrupt mask 15 or with `SR.BL` set** (for example while `set_imask(IMASK_ALL)` is in effect or inside a handler that keeps Shinobi's entry mask 15, such as Kamui outside the vblank chain). Neither watch can interrupt the loop; only NMI (with `SR.BL` clear) or a reset can break out.
+- **The sound CPU.** Neither watch monitors the AICA program. A sound already looping can continue when the SH-4 stalls, so looping audio does not rule out an SH-4 hang.
+- **A soft lock**, where the game keeps flipping frames normally while waiting on an event or load that never completes.
 
 ## Tests
 
-[`test_windows.py`](tests/test_windows.py) checks the guarded calls against their windows. [`test_kernels.py`](tests/test_kernels.py) compares the windows with the listings, the C models with the shipped instructions, and the compiled kernels with their models. [`test_zam.py`](tests/test_zam.py) checks Ninja helpers against instruction references in the SH-4 model.
+The automated engine tests fall into three groups (see [Checks](CONTRIBUTING.md#checks) for commands):
 
-| Tests | What they check |
-|---|---|
-| [`test_loader.py`](tests/test_loader.py), [`test_system.py`](tests/test_system.py), [`test_cart.py`](tests/test_cart.py) | The checked loaders: files, PRS streams, textures and downloaded karts |
-| [`test_port.py`](tests/test_port.py) | The chord and its toggles, the save's two bits, the split frame, the readout's rate and 16:9 |
-| [`test_hunt_radar.py`](tests/test_hunt_radar.py), [`test_event_typing.py`](tests/test_event_typing.py), [`test_sh4zam_splash.py`](tests/test_sh4zam_splash.py) | The radar, the end of an event's typed line and the splash's archive |
-| [`test_crash.py`](tests/test_crash.py) | The crash report, the handlers' vectors and the hang watch |
+- **Guarded source patterns:** [`test_windows.py`](tests/test_windows.py) verifies guarded `turn.c` calls against their matching push-to-pop windows.
+- **SH-4 instruction model:** [`test_kernels.py`](tests/test_kernels.py) compares windows with listings and compiled kernels with C models; [`test_zam.py`](tests/test_zam.py) runs Ninja helpers, `memset` (including `MOVCA.L` cache lines) and `memcpy` in the SH-4 model, verifying `XMTRX`, callee-saved registers, and stores; [`test_divide.py`](tests/test_divide.py) tests the [division wrappers](PORTS.md#shcs-c-under-gcc) beside SHC and libgcc helpers; [`test_crash.py`](tests/test_crash.py) runs crash vectors and entries in the SH-4 model and tests both hang watches.
+- **Host C harnesses:** [`test_loader.py`](tests/test_loader.py), [`test_system.py`](tests/test_system.py), [`test_cart.py`](tests/test_cart.py), [`test_port.py`](tests/test_port.py), [`test_hunt_radar.py`](tests/test_hunt_radar.py), [`test_event_typing.py`](tests/test_event_typing.py), and [`test_sh4zam_splash.py`](tests/test_sh4zam_splash.py) test checked loaders, toggles, save bits, split frames, readout, 16:9, radar, skips, and the splash.
 
-See [Checks](CONTRIBUTING.md#checks) for what to run on a change.
+The SH-4 model tests compare floating-point results within stated tolerances, not bit for bit against the retail game. Timing and display behavior still need to be checked on a Dreamcast.

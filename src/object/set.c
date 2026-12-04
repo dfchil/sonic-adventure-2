@@ -340,10 +340,11 @@ static Bool point_near_either(const Float *point, Float x, Float y, Float z,
 
 /* TRUE where point lies within range of (x, y, z), and FALSE otherwise.
  * range is squared. the sums of x's square, then y's, then z's are tested in
- * turn, and the first above range ends the tests with FALSE. the image tests
- * each by FCMP/GT and a branch, so a sum that is a NaN passes. a NaN in point
- * or (x, y, z) thus counts as near where the sums before it pass, and
- * placement_try_leave keeps the task. C's !(sum > range) passes a NaN too */
+ * turn, and the first above range ends the tests with FALSE. both the shipped
+ * image and make dc (-ffast-math -mno-ieee) test each by a single FCMP/GT and
+ * a branch, so a sum that is a NaN passes. a NaN in point or (x, y, z) thus
+ * counts as near where the sums before it pass, and placement_try_leave keeps
+ * the task. the matching build writes !(sum > range) to keep that SHC shape */
 static Bool point_near(const Float *point, Float x, Float y, Float z,
                        Float range)
 {

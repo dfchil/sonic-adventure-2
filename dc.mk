@@ -251,7 +251,7 @@ gcc_quiet = > $@.log 2>&1 || (cat $@.log; false)
 # where given, is the C split from the source, which compiles in its place
 # and finds its quoted includes in the source's directory. GCC searches the
 # root last, so that a non-matching side names a header of engine/ by its
-# path from the root, as "engine/dc/turn.h" (PORTS.md#kernels)
+# path from the root, as "engine/dc/turn.h" (ENGINE.md#kernels)
 gcc = $(call compile,$(call gcc_flags,$<,$2) $(if $3,-iquote $(<D)) $(addprefix -I,$(subst $(comma), ,$1) .),$(call \
 	unit,$(or $3,$<)))
 # $(call unit,C) is what GCC reads to compile C. For a body source it is

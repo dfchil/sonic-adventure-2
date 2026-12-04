@@ -18,8 +18,9 @@ rewrites its block, leaving the rest of tools/SHA256SUMS as it was. It reads
 them from a clone of the block's repository, which it makes in a temporary
 directory, or from CLONE, a clone that holds COMMIT already. CLONE only has
 to hold COMMIT; a pin that others can refresh needs COMMIT pushed to the
-block's repository too. A refresh fails before changing anything where git
-can't give a file, or gives a commit ID that isn't SHA-1's 40 digits.
+block's repository too. A refresh fails before changing anything where
+tools/TOOL/ or one of its files is a link, git can't give a file, or gives a
+commit ID that isn't SHA-1's 40 digits.
 """
 
 import argparse
@@ -122,6 +123,10 @@ def refresh(tool, commit, clone):
     if tool not in pinned:
         fail(f'{SUMS}: no block for {tool}')
     repository, old, _ = pinned[tool]
+    # a link would take the files to whatever it names, another clone of the tool's among them
+    linked = [path for path in (Path('tools', tool), *map(Path, files(tool))) if path.is_symlink()]
+    if linked:
+        fail(*(f'{path}: a link; a refresh writes only into tools/{tool}/ itself' for path in linked))
     with tempfile.TemporaryDirectory() as scratch:
         if clone is None:
             clone = scratch

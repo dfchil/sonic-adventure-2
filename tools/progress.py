@@ -194,8 +194,9 @@ def percent(tenths, count):
 
 def table(rows):
     """README.md's lines for rows, as tally() gives them: the headline, then
-    the table, with a row for all the images last, then the share of the
-    assembly an @asm tag with a basis covers. The headline's share is what
+    the table, with a row for all the images last, then an italic link to
+    the accounting and a line on the assembly's handwritten origins. The
+    headline's share is what
     the row for all leaves the disc, so the two agree. The disc's column is
     left out where no row counts code from the disc."""
     total = [sum(row[at] for row in rows.values()) for at in range(5)]
@@ -211,9 +212,10 @@ def table(rows):
         if label == '**All**':
             cells = [f'**{cell}**' for cell in cells]
         lines.append(f'| {label} | {" | ".join(cells)} |')
-    covered = percent(total[4] * 1000 // total[2] if total[2] else 0, total[4])
-    return lines + ['', f'[@asm tags](TAGS.md#assembly) record evidence of handwritten origins for {covered} of '
-                        'the assembly.']
+    return lines + ['', '*[Accounting](TOOLCHAIN.md#accounting) explains the percentages.*', '',
+                    'Most of the remaining assembly is handwritten, not compiled from C. Compiler analysis and '
+                    'original symbol names provide [evidence](TAGS.md#assembly) of handwritten origins for much of '
+                    'its instructions and data.']
 
 
 def data_line(data):

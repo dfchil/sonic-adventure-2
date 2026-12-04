@@ -102,3 +102,16 @@ class Census(TreeTest):
                              'build/dc/census/1st_read.o', '--symbols', 'config/1st_read/symbols.txt')
         self.assertEqual((status, output), (0, ''))
         self.assertEqual(Path('build/dc/census/stg13.txt').read_text(), 'a\n')
+
+    def test_writes_no_census_over_a_file_it_reads(self):
+        self.write('stage.o', elf([('_a', GLOBAL, UNDEFINED)]))
+        self.write('main.o', elf([]))
+        self.write('symbols.txt', '')
+        for given in ('stage.o', 'main.o', 'symbols.txt'):
+            with self.subTest(given):
+                kept = Path(given).read_bytes()
+                status, output = run(census.main, 'stage.o', f'./{given}', '--main', 'main.o',
+                                     '--symbols', 'symbols.txt')
+                self.assertEqual(status, 1, output)
+                self.assertIn(f'{given}: would replace a file the census reads', output)
+                self.assertEqual(Path(given).read_bytes(), kept)

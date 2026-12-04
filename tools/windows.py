@@ -10,12 +10,13 @@ njUnitMatrix(NULL). A push is njPushMatrixEx(), or njPushMatrix with any
 matrix. The window closes at the pop that takes the stack back to where
 the window found it: njPopMatrixEx() pops one level, and njPopMatrix(n)
 pops n. A pop past that level closes no window. A count that isn't a C
-integer literal counts as one. FILE is each C source to read, by default
-each .c file of src/ and modules/. Without FILE, a working directory that
-lacks one of them fails. The C reads as SHC reads it, where a conditional
-tests NONMATCHING or DREAMCAST by #ifdef, #ifndef or #if [!]defined: the
-side SHC builds, with comments blanked. The scan for calls and branches
-also blanks literals, and an argument keeps them as written.
+integer literal counts as one. FILE is each C source or header to read,
+by default each .c and .h file of src/ and modules/. Without FILE, a
+working directory that lacks one of them fails. The C reads as SHC reads
+it, where a conditional tests NONMATCHING or DREAMCAST by #ifdef, #ifndef
+or #if [!]defined: the side SHC builds, its first group or the groups
+after that, with comments blanked. The scan for calls and branches also
+blanks literals, and an argument keeps them as written.
 
 A window's steps are its calls on the current matrix, in order, and its
 shape names them: X, Y or Z for a turn by njRotateX, njRotateY or
@@ -36,13 +37,13 @@ order. A window counts under four marks where they hold:
 - guarded: it stands on the matching side of a guard, whose non-matching
   side holds what replaces it.
 
-KERNELS names the shapes whose bits a kernel of engine/dc/turn.h gives:
+KERNELS names the shapes a kernel of engine/dc/turn.h stands in for:
 one read of a vector after one turn, or after three in an order that
 zam_vec3_turn_yxz or zam_vec3_turn_zxy takes, and one read of a point
 after a move and a turn about y, or after a move and three turns in the
 order zam_vec3_place_xyz takes. A window of such a shape that counts under
 no mark but guarded is one run of statements, which a guard can hold
-whole: PORTS.md's form gives it its kernel's call (PORTS.md#kernels).
+whole: ENGINE.md's form gives it its kernel's call (ENGINE.md#kernels).
 
 It prints a row for each shape: how many windows hold it, in how many
 sources, how many of them count under each mark, and its kernel. Totals
@@ -56,13 +57,21 @@ With --check it checks each guarded window: its guard's matching side
 must be exactly the window, its push's statement through its pop's, and
 the guard's non-matching side must be one call statement, of its shape's
 kernel. Each pop inside the window and the one that closes it must count
-its levels by a number, no step's argument may call a function or change a
-variable, and no directive may lie inside the guard.
+its levels by a number, no argument of its push or of a step may call a
+function or change a variable, and no directive may lie inside the guard.
+A function-like macro that the file defines reads as no call where each of
+its definitions calls nothing and changes nothing, but by another such
+macro: an accessor, as a cast of a task's member is.
 The call must take each angle as the window's turn about that axis spells
 it, and a move's vector and the read's two vectors each by its first
-float: &v.x for &v, &p->x for p, and e for a cast (T *)e. It fails,
-naming each window that breaks the rule and how. It measures and checks,
-and changes no file.
+float: &v.x for &v, &p->x for p, and e for a cast (T *)e. It checks each
+call of a kernel too, in the C as the port reads it: the call must be the
+non-matching side of a guard whose matching side is a guarded window.
+Neither the window's push nor the call may follow what would take it
+alone as its body, an if, an else or a loop's head: a brace, a
+statement's ; or a label's : must come before each. It fails, naming each
+window or call that breaks the rule and how. It measures and checks, and
+changes no file.
 """
 
 import argparse
@@ -86,9 +95,14 @@ DEFINED = re.compile(r'(!?)\s*defined\s*(?:\(\s*(\w+)\s*\)|(\w+))\s*')
 SWITCHES = {'NONMATCHING': False, 'DREAMCAST': True}
 # a C integer literal, and its digits
 INTEGER = re.compile(r'(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)[uUlL]*')
-# what changes a variable in a step's argument
-ASSIGNS = re.compile(r'\+\+|--|(?<![=!<>])=(?!=)')
+# what changes a variable in a step's argument: an increment, a decrement
+# or an assignment, but no comparison
+ASSIGNS = re.compile(r'\+\+|--|<<=|>>=|(?<![=!<>])=(?!=)')
 CALL = re.compile(r'\b([A-Za-z_]\w*)\s*\(')
+# a call through an expression, as (*f)() or f[i]() make: an argument list
+# after a ) or a ]. A cast of a parenthesized operand, as (Angle)(a), reads
+# as one too
+INDIRECT = re.compile(r'[)\]]\s*\(')
 # what makes a window's steps run in other than their written order
 BRANCH = re.compile(r'\b(if|for|while|do|switch|goto|return|break|continue)\b|\?')
 # what C spells with a parenthesis after a name, which no call is
@@ -98,8 +112,15 @@ NULL = ('NULL', '0')
 UNIT = '&_nj_unit_matrix_'
 # a cast to a pointer, and what it casts
 CAST = re.compile(r'\(\s*(?:const\s+)?\w+\s*\*\s*\)\s*(.+)')
-# a name with members and subscripts, which binds tighter than & and a cast
-POSTFIX = re.compile(r'[A-Za-z_]\w*(?:\.\w+|->\w+|\[[^\[\]]*\])*')
+# a name, or a call of one with no parentheses inside, with members and
+# subscripts, which binds tighter than & and a cast
+POSTFIX = re.compile(r'[A-Za-z_]\w*(?:\([^()]*\))?(?:\.\w+|->\w+|\[[^\[\]]*\])*')
+# a function-like macro's definition: its name, and its body with each
+# line it continues
+DEFINE = re.compile(r'^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)\(([^()]*)\)((?:[^\n]*\\\n)*[^\n]*)', re.M)
+# an old-style definition's declarator, its name and its list of names,
+# before the declaration of a parameter
+OLD_STYLE = re.compile(r'([A-Za-z_]\w*)\s*\(\s*[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*\)\s*(?=[A-Za-z_])')
 
 # each step's letters by the member that takes the matrix first, and by the
 # member that works on the current matrix alone
@@ -108,7 +129,7 @@ STEPS = {'njRotateX': 'X', 'njRotateY': 'Y', 'njRotateZ': 'Z', 'njRotate': 'R', 
          'njUnitMatrix': 'U', 'njCalcVector': 'vector', 'njCalcPoint': 'point', 'njCalcPoints': 'points'}
 CURRENT = {'njTranslateEx': 'T', 'njScaleEx': 'S'}
 MARKS = ('calls', 'spread', 'branches', 'guarded')
-# turn.h's kernel for each shape whose bits it gives, and what each of its
+# turn.h's kernel for each shape it stands in for, and what each of its
 # arguments takes: the angle of the turn about an axis, the move's vector,
 # or the read's vector in or out
 KERNELS = {
@@ -127,7 +148,8 @@ MOST = 12
 @dataclass
 class Call:
     """A call in a function's body: its name, its arguments as written with
-    their spaces collapsed, its line, and the span of its text."""
+    the spaces between their tokens collapsed, its line, and the span of its
+    text."""
     name: str
     args: list
     line: int
@@ -142,20 +164,28 @@ class Call:
 class Window:
     """A window, as the module's docstring defines it: where it opens, its
     function, the call that opens it, its steps as (letters, call), with
-    'call' for a call that is none, and its marks. closed is False where no
-    pop closes it, and pop is the pop that does. replaced is its guard's
-    non-matching side, where it is guarded, and exact whether the guard's
-    matching side is the window and no more."""
+    'call' for a call that is none, and its marks. opening holds the calls
+    that open it: its push, then the njUnitMatrix(NULL) where that loads the
+    unit matrix. closed is False where no pop closes it, and pop is the pop
+    that does. replaced is its guard's non-matching side, where it is
+    guarded, guard counts the guard as matching_side does, exact is whether
+    the guard's matching side is the window and no more, and controlled
+    whether its push follows what takes it alone as its body. accessors
+    holds the file's macros that read as no call in an argument."""
     path: str
     function: str
     line: int
     opener: str
+    opening: list = field(default_factory=list)
     steps: list = field(default_factory=list)
     marks: set = field(default_factory=set)
     closed: bool = True
     pop: Call = None
     replaced: str = ''
+    guard: int = None
     exact: bool = False
+    controlled: bool = False
+    accessors: frozenset = frozenset()
 
     @property
     def shape(self):
@@ -190,7 +220,7 @@ def selects(name, rest):
     return switch, 0 if SWITCHES[switch] == defined else 1
 
 
-def matching_side(text):
+def matching_side(text, port=False):
     """text, C, as SHC reads it, and its guards. Comments and preprocessor
     lines are blanked, with each line a directive continues, and so is each
     side of a conditional that SHC doesn't build. Every newline stays, so a
@@ -198,7 +228,11 @@ def matching_side(text):
     {line: (guard, replaced, matched)} for each line of a guard's matching
     side: guard counts the guards in the order they close, from 0, and
     replaced and matched are the text of the guard's two sides, comments
-    blanked, with each directive nested in them."""
+    blanked, with each directive nested in them. A conditional's first
+    group is one side, and the groups after it are the other, with each
+    #elif that opens one. With port, text reads as the port reads it, which
+    defines both switches: each guard's non-matching side is kept, and the
+    guards are keyed by the lines of that side."""
     # the lines that end in a backslash, which C joins to the next before it
     # reads a comment
     spliced = {number for number, line in enumerate(text.split('\n'), 1) if line.endswith('\\')}
@@ -211,7 +245,8 @@ def matching_side(text):
     for number, line in enumerate(text.split('\n'), 1):
         directive = None if continued else DIRECTIVE.match(line)
         if not continued and not directive:
-            built = all(switch is None or side == at for switch, side, at, _ in groups)
+            built = all(switch is None or (side == at) != (port and switch == 'NONMATCHING')
+                        for switch, side, at, _ in groups)
             kept.append(line if built else '')
             for group in groups:
                 group[3][group[2]].append((number, line))
@@ -219,6 +254,10 @@ def matching_side(text):
         continued = number in spliced
         kept.append('')
         name = directive[1] if directive else None
+        if name in ('elif', 'elifdef', 'elifndef') and groups:
+            # the groups after a conditional's first make its second side,
+            # which an #elif opens and holds, as SHC builds one of them or none
+            groups[-1][2] = 1
         # a directive lies in each side it stands inside: an #else or #endif
         # isn't its own conditional's, and an #elif is
         own = groups[-1] if groups and name in ('else', 'endif') else None
@@ -234,9 +273,18 @@ def matching_side(text):
             if switch == 'NONMATCHING':
                 matching, replacing = sides[side], sides[1 - side]
                 guard = (closed, '\n'.join(line for _, line in replacing), '\n'.join(line for _, line in matching))
-                guards.update(dict.fromkeys((number for number, _ in matching), guard))
+                guards.update(dict.fromkeys((number for number, _ in (replacing if port else matching)), guard))
                 closed += 1
     return '\n'.join(kept), guards
+
+
+def controls(text, at):
+    """Whether what comes before text[at], C as matching_side gives it with
+    its literals blanked, takes a statement there alone as its body: an
+    if's head, a loop's or an else. A brace, a statement's ; or a label's :
+    would end what comes before."""
+    before = text[:at].rstrip()
+    return bool(before) and before[-1] not in '{};:'
 
 
 def close(text, at):
@@ -257,10 +305,17 @@ def blank(text):
     return LITERAL.sub(lambda literal: ' ' * len(literal[0]), text)
 
 
+def spaced(text):
+    """text, C, with each run of spaces between its tokens made one space and
+    none at its ends. A literal keeps the spaces inside it."""
+    return re.sub(LITERAL.pattern + r'|\s+', lambda run: run[0] if run[0][0] in '"\'' else ' ', text).strip()
+
+
 def arguments(text, scanned):
-    """The arguments of a call whose parentheses hold text, each with its
-    spaces collapsed. scanned is text with its literals blanked, where the
-    commas between arguments are found."""
+    """The arguments of a call whose parentheses hold text, each with the
+    spaces between its tokens collapsed, as spaced() does. scanned is text
+    with its literals blanked, where the commas between arguments are
+    found."""
     found, depth, start = [], 0, 0
     for i, char in enumerate(scanned):
         if char in '([{':
@@ -271,21 +326,26 @@ def arguments(text, scanned):
             found.append(text[start:i])
             start = i + 1
     found.append(text[start:])
-    return [' '.join(argument.split()) for argument in found] if text.strip() else []
+    return [spaced(argument) for argument in found] if text.strip() else []
 
 
 def functions(text):
     """Each function of text, C as matching_side gives it, as (name, start,
     end): the span of its body, from its opening brace to past its
-    closing one."""
-    found, depth, opened = [], 0, None
+    closing one. A body follows its declarator's ), or in an old-style
+    definition the ; of its parameters' last declaration."""
+    # the index past the last brace that closes at file scope, from which
+    # an old-style definition's declarator is sought
+    found, depth, opened, after = [], 0, None, 0
     for brace in re.finditer(r'[{}]', text):
         i = brace.start()
         if brace[0] == '}':
             depth -= 1
-            if depth == 0 and opened:
-                found.append((*opened, i + 1))
-                opened = None
+            if depth == 0:
+                after = i + 1
+                if opened:
+                    found.append((*opened, i + 1))
+                    opened = None
             continue
         if depth == 0:
             j = i - 1
@@ -300,6 +360,9 @@ def functions(text):
                     j -= 1
                 name = re.search(r'([A-Za-z_]\w*)\s*$', text[max(0, j - 200):j])
                 opened = (name[1] if name else '?', i)
+            elif j >= 0 and text[j] == ';':
+                declarators = list(OLD_STYLE.finditer(text, after, j))
+                opened = (declarators[-1][1] if declarators else '?', i)
         depth += 1
     return found
 
@@ -325,11 +388,32 @@ def calls(text, start=0, end=None):
     return found
 
 
-def stirs(call):
-    """Whether an argument of call calls a function or changes a variable,
-    which a kernel's call may run in another order than the window's."""
+def accessors(text):
+    """The function-like macros that text, C, defines, each of whose
+    definitions calls nothing and changes nothing, but by another of them.
+    Each reads in an argument as the expression it stands for, as a cast of
+    a task's member does, and runs nothing a kernel's call could reorder."""
+    bodies = defaultdict(list)
+    for define in DEFINE.finditer(NOISE.sub(lambda noise: re.sub(r'[^\n]', ' ', noise[0]), text)):
+        bodies[define[1]].append(blank(define[3].replace('\\\n', ' ')))
+    taken = set(bodies)
+    while True:
+        stirring = {name for name in taken if any(
+            ASSIGNS.search(body) or any(called not in KEYWORDS and called not in taken for called in CALL.findall(body))
+            for body in bodies[name])}
+        if not stirring:
+            return frozenset(taken)
+        taken -= stirring
+
+
+def stirs(call, taken=frozenset()):
+    """Whether an argument of call calls a function, by its name or through
+    an expression, or changes a variable, which a kernel's call may run in
+    another order than the window's. A macro of taken, accessors' for the
+    call's file, calls nothing."""
     inside = blank(', '.join(call.args))
-    return any(name not in KEYWORDS for name in CALL.findall(inside)) or bool(ASSIGNS.search(inside))
+    return (any(name not in KEYWORDS and name not in taken for name in CALL.findall(inside))
+            or bool(INDIRECT.search(inside)) or bool(ASSIGNS.search(inside)))
 
 
 def null(call):
@@ -375,6 +459,7 @@ def windows(path, text):
     """Each window of text, the C of the file at path, and each
     njUnitMatrix(NULL) that opens none and lies in none, as a Window that
     call opens, with no steps, that no pop closes."""
+    taken = accessors(text)
     text, guards = matching_side(text)
     scanned = blank(text)
     found = []
@@ -385,18 +470,19 @@ def windows(path, text):
         for i, call in enumerate(body):
             unit = call.name == 'njUnitMatrix' and null(call)
             if pushes_unit(call):
-                first = i + 1
+                opened, first = i, i + 1
             elif unit and i and pushes(body[i - 1]) and not pushes_unit(body[i - 1]):
-                first, call = i + 1, body[i - 1]
+                opened, first, call = i - 1, i + 1, body[i - 1]
             elif unit and i not in held:
                 found.append(Window(path, function, call.line, str(call), closed=False))
                 continue
             else:
                 continue
-            window = Window(path, function, call.line, str(call))
+            window = Window(path, function, call.line, str(call), body[opened:first], accessors=taken)
             if call.line in guards:
                 window.marks.add('guarded')
-                window.replaced = guards[call.line][1]
+                window.guard, window.replaced = guards[call.line][:2]
+                window.controlled = controls(scanned, call.start)
             depth, last = 1, None
             for place, inner in enumerate(body[first:], first):
                 held.add(place)
@@ -450,13 +536,19 @@ def problems(window):
         return [f'{where}: a guard holds a window whose shape and marks take no kernel: {window.shape or "(none)"}']
     if not window.exact:
         return [f'{where}: the guard\'s matching side must be the window, from its push to its pop, and no more']
+    if window.controlled:
+        return [f'{where}: {window.opener} follows what takes it alone as its body, an if, an else or a loop\'s head: '
+                'braces must hold the guard']
     guessed = [call for call in (*(call for _, call in window.steps), window.pop) if not counted(call)]
     if guessed:
         return [f'{where}: {guessed[0]} pops levels that no number counts, so the window may close elsewhere']
-    stirring = [call for _, call in window.steps if stirs(call)]
+    # the unit matrix replaces the matrix a push takes, but the push's
+    # argument still runs, where the kernel's call runs none of it
+    stirring = [call for call in (*window.opening, *(call for _, call in window.steps))
+                if stirs(call, window.accessors)]
     if stirring:
-        return [f'{where}: {stirring[0]} calls or changes something in its arguments, which its kernel may run '
-                'in another order']
+        return [f'{where}: {stirring[0]} calls or changes something in its arguments, which its kernel\'s call may '
+                'run in another order or not at all']
     name, takes = KERNELS[window.shape]
     made = calls(window.replaced)
     if len(made) != 1 or made[0].name != name or window.replaced[:made[0].start].strip() or not re.fullmatch(
@@ -484,6 +576,30 @@ def problems(window):
     if len(made[0].args) != len(takes):
         found.append(f'{where}: {name} takes {len(takes)} arguments, and the guard gives {len(made[0].args)}')
     return found
+
+
+def strays(path, text, found):
+    """--check's lines for each call of a kernel in text, the C of the file
+    at path, as the port reads it: a call that isn't the non-matching side
+    of a guard whose matching side is a guarded window of found, the file's
+    windows, or that follows what takes it alone as its body."""
+    ported, guards = matching_side(text, port=True)
+    scanned = blank(ported)
+    held = {window.guard for window in found if 'guarded' in window.marks}
+    names = {name for name, _ in KERNELS.values()}
+    lines = []
+    for function, start, end in functions(scanned):
+        for call in calls(ported, start, end):
+            where = f'{path}:{call.line}: {function}'
+            if call.name not in names:
+                continue
+            if call.line not in guards or guards[call.line][0] not in held:
+                lines.append(f'{where}: {call.name} stands in for no window: it must be the non-matching side of a '
+                             'guard whose matching side is the window it replaces')
+            elif controls(scanned, call.start):
+                lines.append(f'{where}: {call.name} follows what takes it alone as its body, an if, an else or a '
+                             'loop\'s head: braces must hold the guard')
+    return lines
 
 
 def listing(window):
@@ -527,11 +643,11 @@ def summary(found):
 
 
 def sources():
-    """Each .c file of src/ and modules/, in path order. A working directory
-    that lacks one of them fails."""
+    """Each .c and .h file of src/ and modules/, in path order. A working
+    directory that lacks one of them fails."""
     tops = ('src/', 'modules/')
     at_root(*tops)
-    return sorted(str(path) for top in tops for path in Path(top).rglob('*.c'))
+    return sorted(str(path) for top in tops for kind in ('*.c', '*.h') for path in Path(top).rglob(kind))
 
 
 def main(argv=None):
@@ -542,12 +658,17 @@ def main(argv=None):
     shown.add_argument('--check', action='store_true', help="check each guarded window's kernel call")
     args = parser.parse_args(argv)
     paths = args.files or sources()
-    found = [window for path in paths for window in windows(path, content(path).decode('latin-1'))]
     if args.check:
-        broken = [line for window in found if 'guarded' in window.marks for line in problems(window)]
+        broken = []
+        for path in paths:
+            text = content(path).decode('latin-1')
+            found = windows(path, text)
+            broken += [line for window in found if 'guarded' in window.marks for line in problems(window)]
+            broken += strays(path, text, found)
         if broken:
             fail(*broken)
         return
+    found = [window for path in paths for window in windows(path, content(path).decode('latin-1'))]
     print('\n'.join([listing(window) for window in found] if args.list else summary(found)))
 
 

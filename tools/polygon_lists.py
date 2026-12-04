@@ -13,9 +13,7 @@ points into, by its row of the source's bindings. The datum that holds it
 is a flat array, a struct of the list's parts, or a bank of poses. OUT gets
 a declaration for each such datum, which gives it 4 bytes' alignment. Each
 names its datum's type by __typeof__, so it follows the datum's definition:
-make dc's GCC compiles OUT after SOURCE: with SOURCE included ahead of it,
-or, for a play source, at the end of the text the float pass has rewritten
-(dc.mk). GCC
+make dc's GCC compiles OUT with SOURCE included ahead of it (dc.mk). GCC
 takes a datum's alignment from its declarations alone, and the greatest of
 them. A static keeps its linkage under the later extern.
 

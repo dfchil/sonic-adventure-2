@@ -22,6 +22,7 @@ from pathlib import Path
 
 import tool_process
 import vendor
+from support import FIRST_RUN, MAKE, first_run
 
 ROOT = Path(__file__).resolve().parents[1]
 # two routes, each finding its sources by directory, with the variables the
@@ -105,20 +106,22 @@ def uname_for(host):
     return directory
 
 
-def make(root, *args, path=None, timeout=120, uname=LINUX):
+def make(root, *args, path=None, timeout=120, uname=LINUX, environ=None):
     """make's status and output, stdout and stderr together, run in root
-    with args, one job at a time, apart from any make running this and from
-    the toolchain and SH4ZAM the environment may name, in the C locale, so
-    that a host tool's messages read as the tests expect. PATH is
+    with args, one job at a time, apart from any make running this, in the
+    C locale, so that a host tool's messages read as the tests expect. It
+    takes none of VARIABLES from the environment, where a person's shell or
+    make accept's gate may set them, but those environ gives. PATH is
     uname_for(uname)'s directory, then path, or the environment's PATH where
     path is None. The Makefile asks uname for its host, so a test holds make
     to the rules of the host it names, x86-64 Linux by default, whichever
     machine runs it."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'SH_ELF', 'SH4ZAM')}
+           if name not in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', *VARIABLES)}
+    env.update(environ or {})
     env['LC_ALL'] = 'C'
     env['PATH'] = os.pathsep.join((uname_for(uname), os.environ['PATH'] if path is None else path))
-    run = tool_process.run(['make', '-j1', *args], cwd=root, env=env, stdout=subprocess.PIPE,
+    run = tool_process.run([MAKE, '-j1', *args], cwd=root, env=env, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, timeout=timeout)
     return run.returncode, run.stdout
 
@@ -341,20 +344,56 @@ class Help(unittest.TestCase):
 class Settings(unittest.TestCase):
     def test_refuses_a_setting_help_doesn_t_list_before_it_writes_anything(self):
         # SH_EFL misspells SH_ELF, and HOSTFLAGS, GCCFLAGS and body_root are the makefiles' own variables, which make
-        # help doesn't list
-        listed = re.search(r'^SETTINGS := ((?:.*\\\n)*.*)', (ROOT / 'Makefile').read_text(), re.M)[1]
+        # help doesn't list. UNLISTED is the check's own: given empty, it would pass whatever else is given
+        listed = re.search(r'^override UNLISTED := \$\(filter-out ([^,]*),', (ROOT / 'Makefile').read_text(), re.M)[1]
         self.assertEqual(set(listed.replace('\\\n', ' ').split()), VARIABLES)
         with checkout(PINNED) as root:
-            for goals, setting in (((), 'SH_EFL'), (('check',), 'HOSTFLAGS'), (('dc',), 'GCCFLAGS'),
-                                   (('test',), 'body_root')):
-                with self.subTest(setting=setting):
-                    status, output = make(root, '-n', *goals, 'SH_ELF=sh-elf', f'{setting}=x')
+            for goals, given in (((), ('SH_EFL=x',)), (('check',), ('HOSTFLAGS=x',)), (('dc',), ('GCCFLAGS=x',)),
+                                 (('test',), ('body_root=x',)), (('help',), ('UNLISTED=',)),
+                                 (('help',), ('UNLISTED=', 'SH_EFL=x'))):
+                with self.subTest(given=given):
+                    status, output = make(root, '-n', *goals, 'SH_ELF=sh-elf', *given)
                     self.assertNotEqual(status, 0, output)
-                    self.assertRegex(output, rf'\AMakefile:\d+: \*\*\* {setting}: make takes no such setting; make '
-                                             r'help lists those it takes\.  Stop\.\n\Z')
+                    named = re.fullmatch(r'Makefile:\d+: \*\*\* (.+): make takes no such setting; make help lists '
+                                         r'those it takes\.  Stop\.\n', output)
+                    self.assertIsNotNone(named, output)
+                    self.assertEqual(set(named[1].split()), {setting.split('=')[0] for setting in given})
             self.assertEqual(written(root), set())
             status, output = make(root, 'help', *(f'{name}=x' for name in VARIABLES))
         self.assertEqual(status, 0, output)
+
+    def test_a_test_s_make_takes_no_setting_from_the_environment_but_those_it_is_given(self):
+        # a person's shell, or make accept's gate, may set any of them: a disc, say, that a test of no disc would read
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / 'Makefile').write_text(f'all:\n\t@echo $(foreach v,{" ".join(sorted(VARIABLES))},'
+                                           '$(if $(filter environment,$(origin $v)),$v))\n')
+            # each a value make and tool_process take alike: GRACE is a duration
+            with mock.patch.dict(os.environ, {name: '1' for name in VARIABLES}):
+                self.assertEqual(make(root), (0, '\n'))
+                self.assertEqual(make(root, environ={'GDI': 'it.gdi'}), (0, 'GDI\n'))
+
+
+class Executable(unittest.TestCase):
+    # a Mac's make is 3.81, and its GNU make 4.3 or later is gmake, which runs make test
+    ACCEPTED = 'test_make.Accept.test_runs_each_gate_in_turn_as_it_runs_alone_and_records_accepted_once_all_pass'
+
+    def test_make_test_hands_the_tests_the_make_that_runs_it(self):
+        with checkout() as root:
+            status, output = make(root, '-n', 'test', 'SH_ELF=cross')
+        self.assertEqual(status, 0, output)
+        self.assertIn(f"MAKE='{MAKE}' PYTHONPATH=tools:tests python3 -m unittest discover", output)
+
+    def test_the_tests_run_the_make_they_are_given_though_path_finds_another_make_first(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            bin = Path(scratch)
+            stand_in(bin, 'make', '#!/bin/sh\necho "make: 3.81, not the make the tests were given" >&2\nexit 2\n')
+            (bin / 'gmake').symlink_to(shutil.which(MAKE))
+            env = {**os.environ, 'PATH': f'{bin}{os.pathsep}{os.environ["PATH"]}', 'MAKE': 'gmake',
+                   'PYTHONPATH': os.pathsep.join(str(ROOT / name) for name in ('tools', 'tests'))}
+            ran = subprocess.run([sys.executable, '-m', 'unittest', '-q', 'test_make.Help', self.ACCEPTED], cwd=ROOT,
+                                 env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+        self.assertEqual(ran.returncode, 0, ran.stdout)
 
 
 # the goals a person types that run SHC's tools, which a Mac refuses, and
@@ -366,7 +405,7 @@ NO_SHC = ("the matching build needs Linux on x86, where wibo runs SHC's tools, a
 PORT_GOALS = ('dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc')
 # the files lint reads besides the C, each empty
 LINT_INPUTS = {path: '' for path in ('.clang-format', '.clang-tidy', 'compile_flags.txt', 'config/intrinsics.h',
-                                     'config/intrinsics_machine.h')}
+                                     'config/intrinsics_machine.h', 'config/asms.txt')}
 # a stand-in for a command a test's make may not run: it leaves the file ran
 # where it runs
 RAN = '#!/bin/sh\ntouch ran\n'
@@ -443,8 +482,9 @@ class Mac(unittest.TestCase):
                     self.assertEqual(status, 2, output)
                     self.assertRegex(output, stopped(f'{stops}: {NO_SHC}'))
                 self.assertFalse((root / 'ran').exists())
-                # make writes CC's stamp as it reads the makefiles, and no stamp of SHC's tools
-                self.assertEqual({path.name for path in root.glob('build/tools/*')} - {'cc.id'}, set())
+                # make writes CC's stamp and the vendored tools' command as it reads the makefiles, and no stamp of
+                # SHC's tools
+                self.assertEqual({path.name for path in root.glob('build/tools/*')} - {'cc.id', 'host.cmd'}, set())
 
     def test_stops_a_make_that_rosetta_2_translates_whatever_its_goal(self):
         # on a Mac, sysctl.proc_translated is 1 in a process Rosetta 2 translates and 0 in any other. A make there
@@ -500,7 +540,7 @@ class Clean(unittest.TestCase):
 
 
 # GATE_MAKE(make=..., bin=...) is the text of bin/make, a stand-in for make
-# that PATH finds first. Given accept, it runs the make that make= names,
+# that make() runs. Given accept, it runs the make that make= names,
 # with MAKE in its environment naming the stand-in, which make takes for
 # $(MAKE), so that accept runs each gate with the stand-in. That
 # environment sets SH_ELF and SH4ZAM too, as a person's shell may. Given a
@@ -522,10 +562,12 @@ GIT_ENV = {**{name: value for name, value in os.environ.items() if not name.star
            'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'a',
            'GIT_AUTHOR_EMAIL': 'a@a', 'GIT_COMMITTER_NAME': 'a', 'GIT_COMMITTER_EMAIL': 'a@a'}
 # the files accept sums, which a candidate holds where its dc-files and
-# dc-disc gates would leave them: the manifest and the disc's files, in
-# sha256sum's order. SUM_LINES is the record's line for each
+# dc-disc gates would leave them: the manifest and the disc's files, its
+# receipt among them, in sha256sum's order. SUM_LINES is the record's line
+# for each
 SUMMED = {'build/dc/manifest.txt': 'a manifest\n', 'build/dc/disc/disc.gdi': 'a gdi\n',
-          'build/dc/disc/disc.txt': 'a receipt\n', 'build/dc/disc/track03.bin': 'a track\n'}
+          'build/dc/disc/disc.txt': '{"format": "sa2-gdi-1", "files": ["disc.gdi", "track03.bin"]}\n',
+          'build/dc/disc/track03.bin': 'a track\n'}
 SUM_LINES = [f'sum      {hashlib.sha256(text.encode()).hexdigest()}  {path}' for path, text in SUMMED.items()]
 
 
@@ -539,20 +581,22 @@ class Accept(unittest.TestCase):
     @contextlib.contextmanager
     def candidate(self):
         """A checkout committed to git, which ignores build/, with SUMMED's
-        files, and os.environ as GIT_ENV. Yields its root, its commit, a PATH
-        that finds GATE_MAKE's stand-in first, and the stand-in's directory.
-        Skips the test on a host without git."""
+        files, os.environ as GIT_ENV, and GATE_MAKE's stand-in for the make
+        that make() runs. Yields its root, its commit, a PATH that finds the
+        stand-in first, and the stand-in's directory. Skips the test on a
+        host without git."""
         if not shutil.which('git'):
             self.skipTest('needs git')
         with checkout({**SUMMED, '.gitignore': '/build/\n'}) as root, tempfile.TemporaryDirectory() as scratch, \
                 mock.patch.dict(os.environ, GIT_ENV, clear=True):
             bin = Path(scratch)
-            stand_in(bin, 'make', GATE_MAKE(make=shutil.which('make'), bin=bin))
+            stand_in(bin, 'make', GATE_MAKE(make=shutil.which(MAKE), bin=bin))
             for command in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'a candidate']):
                 subprocess.run(['git', *command], cwd=root, check=True, stdout=subprocess.DEVNULL)
             commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=root, check=True, stdout=subprocess.PIPE,
                                     text=True).stdout.strip()
-            yield root, commit, f'{bin}{os.pathsep}{os.environ["PATH"]}', bin
+            with mock.patch(f'{__name__}.MAKE', str(bin / 'make')):
+                yield root, commit, f'{bin}{os.pathsep}{os.environ["PATH"]}', bin
 
     def record(self, root):
         """build/accept.txt's lines."""
@@ -587,29 +631,40 @@ class Accept(unittest.TestCase):
                     status, output = make(root, 'accept', *(f'{name}={value}' for name, value in disc.items()),
                                           path=path)
                 else:
-                    with mock.patch.dict(os.environ, disc):
-                        status, output = make(root, 'accept', path=path)
+                    status, output = make(root, 'accept', path=path, environ=disc)
                 self.assertEqual(status, 0, output)
                 self.assertEqual((bin / 'disc.txt').read_text().splitlines(),
                                  [f"{disc['DISC_FILES']}|{disc['GDI']}"] * len(self.GATES))
                 self.assertEqual((bin / 'gates.txt').read_text().splitlines(),
                                  [f'-j1 {gate} SH4ZAM' for gate in self.GATES])
 
-    def test_sums_what_the_gates_built_and_fails_without_accepted_where_one_is_gone(self):
-        # sha256sum -c on the sum lines holds the files to the run that passed. With the disc gone, the gates pass
-        # but the record names no sum and says no accepted
-        with self.candidate() as (root, commit, path, bin):
-            status, output = make(root, 'accept', path=path)
-            self.assertEqual(status, 0, output)
-            sums = ''.join(f'{line.split(None, 1)[1]}\n' for line in self.record(root) if line.startswith('sum '))
-            checked = subprocess.run(['sha256sum', '-c', '--quiet', '-'], cwd=root, input=sums, text=True,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            self.assertEqual(checked.returncode, 0, checked.stdout)
+    def test_sums_what_the_gates_built_and_fails_without_accepted_where_the_disc_is_not_its_receipts(self):
+        # sha256sum -c on the sum lines holds the files to the run that passed. With a track the receipt names gone,
+        # a file it doesn't name added, or the disc gone, the gates pass but the record names no sum and says no
+        # accepted, and the stop names what differs
+        def lose(root):
+            (root / 'build/dc/disc/track03.bin').unlink()
+
+        def add(root):
+            (root / 'build/dc/disc/track04.bin').write_text('a stray track\n')
+
+        def remove(root):
             shutil.rmtree(root / 'build/dc/disc')
-            status, output = make(root, 'accept', path=path)
-            self.assertNotEqual(status, 0, output)
-            record = self.record(root)
-        self.assertEqual(record, [f'commit   {commit}', *self.passed(bin, self.GATES)])
+        for edit, said in ((lose, 'disc: build/dc/disc/track03.bin: named by disc.txt, and missing'),
+                           (add, 'disc: build/dc/disc/track04.bin: not named by disc.txt'),
+                           (remove, 'disc: build/dc/disc: holds no dc-disc output')):
+            with self.subTest(edit.__name__), self.candidate() as (root, commit, path, bin):
+                status, output = make(root, 'accept', path=path)
+                self.assertEqual(status, 0, output)
+                sums = ''.join(f'{line.split(None, 1)[1]}\n' for line in self.record(root) if line.startswith('sum '))
+                checked = subprocess.run(['sha256sum', '-c', '--quiet', '-'], cwd=root, input=sums, text=True,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                self.assertEqual(checked.returncode, 0, checked.stdout)
+                edit(root)
+                status, output = make(root, 'accept', path=path)
+                self.assertNotEqual(status, 0, output)
+                self.assertIn(f'\n{said}\n', output)
+                self.assertEqual(self.record(root), [f'commit   {commit}', *self.passed(bin, self.GATES)])
 
     def test_a_gate_that_fails_stops_the_run_and_its_record_says_so_and_not_accepted(self):
         # a second run fails at dc, after a first that accepted
@@ -627,30 +682,50 @@ class Accept(unittest.TestCase):
                                   f'gate     2  {bin}/make -j1 dc SH_ELF=cross'])
 
     def test_runs_no_gate_on_a_tree_that_differs_from_its_commit(self):
-        # a tracked file changed, and an untracked one, which status.showUntrackedFiles=no hides from git status
-        # though make's scans read it
-        with self.candidate() as (root, commit, path, bin):
-            subprocess.run(['git', 'config', 'status.showUntrackedFiles', 'no'], cwd=root, check=True)
+        # a tracked file changed, and three untracked ones that make's scans read though git status hides them:
+        # a.h by status.showUntrackedFiles=no, global.h by core.excludesFile and local.h by .git/info/exclude. Or
+        # a tracked file changed under an index flag, which hides the change from git status and git diff alike:
+        # the record names the file by git ls-files -v's tag, S for skip-worktree and h for assume-unchanged
+        def untracked(root):
+            for setting, value in (('status.showUntrackedFiles', 'no'), ('core.excludesFile', '.git/personal')):
+                subprocess.run(['git', 'config', setting, value], cwd=root, check=True)
+            (root / '.git/personal').write_text('src/global.h\n')
+            with (root / '.git/info/exclude').open('a') as exclude:
+                exclude.write('src/local.h\n')
             (root / 'config/1st_read/symbols.txt').write_text('0x8c010000 start\n')
-            (root / 'src/a.h').write_text('')
-            status, output = make(root, 'accept', path=path)
-            self.assertNotEqual(status, 0, output)
-            self.assertFalse((bin / 'gates.txt').exists())
-            record = self.record(root)
-        changed = ['changed   M config/1st_read/symbols.txt', 'changed  ?? src/a.h']
-        self.assertEqual(record, [f'commit   {commit}', *changed])
-        self.assertIn('\n'.join([*changed, f'build/accept.txt: the tree differs from {commit}', '']), output)
+            for name in ('a.h', 'global.h', 'local.h'):
+                (root / 'src' / name).write_text('')
+            return [' M config/1st_read/symbols.txt', '?? src/a.h', '?? src/global.h', '?? src/local.h']
 
-    def test_refuses_a_head_or_a_tree_that_changes_as_the_gates_run(self):
-        # check commits, which moves HEAD, or edits a tracked file. Every gate runs and passes, and the record says
-        # what changed, sums nothing and says no accepted
-        for change in ('git commit -q --allow-empty -m moved', 'echo >> src/main.c'):
-            with self.subTest(change=change), self.candidate() as (root, commit, path, bin):
-                stand_in(bin, 'during', f'#!/bin/sh\n[ "$1" != "-j1 check" ] || {change}\n')
+        def flagged(flag, tag):
+            def edit(root):
+                subprocess.run(['git', 'update-index', f'--{flag}', 'src/main.c'], cwd=root, check=True)
+                with (root / 'src/main.c').open('a') as main:
+                    main.write('\n')
+                return [f'{tag} src/main.c']
+            return flag, edit
+        for name, edit in (('untracked', untracked), flagged('skip-worktree', 'S'), flagged('assume-unchanged', 'h')):
+            with self.subTest(name), self.candidate() as (root, commit, path, bin):
+                changed = [f'changed  {line}' for line in edit(root)]
+                status, output = make(root, 'accept', path=path)
+                self.assertNotEqual(status, 0, output)
+                self.assertFalse((bin / 'gates.txt').exists())
+                self.assertEqual(self.record(root), [f'commit   {commit}', *changed])
+                self.assertIn('\n'.join([*changed, f'build/accept.txt: the tree differs from {commit}', '']), output)
+
+    def test_refuses_a_head_or_a_tree_that_changes_as_the_gates_run_or_their_output_is_summed(self):
+        # check commits, which moves HEAD, or edits a tracked file, or sha256sum edits one as it sums. Every gate runs
+        # and passes, and the record says what changed, sums nothing and says no accepted
+        sha256sum = f'#!/bin/sh\necho >> src/main.c\nexec {shutil.which("sha256sum")} "$@"\n'
+        for name, script in [*(('during', f'#!/bin/sh\n[ "$1" != "-j1 check" ] || {change}\n')
+                               for change in ('git commit -q --allow-empty -m moved', 'echo >> src/main.c')),
+                             ('sha256sum', sha256sum)]:
+            with self.subTest(script=script), self.candidate() as (root, commit, path, bin):
+                stand_in(bin, name, script)
                 status, output = make(root, 'accept', path=path)
                 self.assertNotEqual(status, 0, output)
                 self.assertEqual(self.record(root), [f'commit   {commit}', *self.passed(bin, self.GATES),
-                                                     'changed  HEAD or the tree, as the gates ran'])
+                                                     'changed  HEAD or the tree, as accept ran'])
 
     def test_fails_where_git_fails_after_the_gates_though_it_prints_the_commit(self):
         # after the gates, git rev-parse still prints HEAD, and git status fails having printed nothing. Judged by
@@ -885,21 +960,44 @@ class InitializerBodies(unittest.TestCase):
             self.assertNotIn('run make offsets', output)
             self.assertFalse((root / checked).exists())
 
-    def test_regenerates_a_body_when_its_rules_change(self):
+    def test_regenerates_a_body_once_its_command_changes_and_on_no_other_edit_to_its_rules(self):
+        # build/body-inputs/body_data.cmd holds the text of the macros that write the rule's command: body_data,
+        # body_rules, whose recipe runs it, body_source, which gives it a body's arguments, and original. A tree
+        # without the record takes one dated the epoch
         include = 'build/stub/src/main/value.inc'
+        record = 'build/body-inputs/body_data.cmd'
         files = {**PINNED, **placing('D 0x8c010200 0x8c010204\nsrc/main.c D 0x8c010200 0x8c010204\n'),
                  'config/bodies.mk': (ROOT / 'config/bodies.mk').read_text(),
                  'src/main.c': 'int value = {\n#include "main/value.inc"\n};\n',
                  'offsets/src/main.txt': 'datum value D 0x00000000 4\n'}
         command = 'tools/body_data.py 1st_read src/main.c'
-        with checkout(files) as root:
-            status, output = make(root, include)
-            self.assertEqual(status, 0, output)
-            for changes, regenerated in ((('-W', 'config/bodies.mk'), True), ((), False)):
-                with self.subTest(changes=changes):
-                    status, plan = make(root, '-n', *changes, include)
-                    self.assertEqual(status, 0, plan)
-                    self.assertEqual(command in plan, regenerated, plan)
+        recipe = '$$(Q)$(call body_data,$1,$2,$3,$4)'
+
+        def image(root):
+            # the stub's body_rules takes stg13 for the image, whose table is older than the body
+            replace('config/bodies.mk', '$(call body_rules,$1,build/stub,$(body_image.$1))',
+                    '$(call body_rules,$1,build/stub,stg13)')(root)
+            os.utime(root / 'config/stg13/splits.txt', (0, 0))
+        edits = [('nothing', lambda root: None, None), ("the rules' date", touch('config/bodies.mk'), None),
+                 ('a comment', append('config/bodies.mk', '# a comment\n'), None),
+                 ('no record', lambda root: (root / record).unlink(), None),
+                 ('body_data', replace('config/bodies.mk', 'python3 tools/body_data.py',
+                                       'python3 -B tools/body_data.py'), command),
+                 ("body_rules' recipe", replace('config/bodies.mk', recipe, f'{recipe} --stub'), command),
+                 ("body_source's arguments", image, 'tools/body_data.py stg13 src/main.c'),
+                 ('original', replace('Makefile', 'orig/$1 build/verified/$1.ok', 'orig/$(1) build/verified/$(1).ok'),
+                  command)]
+        for name, edit, regenerated in edits:
+            with self.subTest(name), checkout(files) as root:
+                status, output = make(root, include)
+                self.assertEqual(status, 0, output)
+                edit(root)
+                status, plan = make(root, '-n', include)
+                self.assertEqual(status, 0, plan)
+                self.assertEqual('tools/body_data.py' in plan, regenerated is not None, plan)
+                if regenerated:
+                    self.assertIn(regenerated, plan)
+                self.assertTrue((root / record).exists())
 
     def test_disc_free_links_and_full_initializers_use_separate_build_products(self):
         source = ('typedef unsigned char Byte;\n'
@@ -1114,7 +1212,7 @@ class Inline(unittest.TestCase):
 
 
 # a wibo that ignores TERM, and makes the file "survived" if it runs two seconds
-OUTLIVES_TERM = "#!/bin/sh\ntrap '' TERM\nsleep 2\ntouch survived\n"
+OUTLIVES_TERM = "#!/bin/sh\n" + FIRST_RUN + "trap '' TERM\nsleep 2\ntouch survived\n"
 
 
 class Hung(unittest.TestCase):
@@ -1124,8 +1222,10 @@ class Hung(unittest.TestCase):
             root = Path(scratch)
             (root / 'Makefile').write_text('all:\n\t@./hold-open\n')
             stand_in(root, 'hold-open', f'#!{sys.executable}\n'
-                     'import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                     'import os, signal, sys, time\nif os.environ.get("FIRST_RUN"):\n    sys.exit()\n'
+                     'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
                      'with open("live", "w") as pipe:\n    print("helper ready", flush=True)\n    time.sleep(30)\n')
+            first_run(root / 'hold-open')
             os.mkfifo(root / 'live')
             with os.fdopen(os.open(root / 'live', os.O_RDONLY | os.O_NONBLOCK), 'rb') as reader:
                 with mock.patch.dict(os.environ, {'GRACE': '0.2'}), self.assertRaises(SystemExit) as caught:
@@ -1140,18 +1240,21 @@ class Hung(unittest.TestCase):
         target_log = obj + '.log'
         tool = 'tools/retry_wibo.sh'
         with checkout({**PINNED, tool: (ROOT / tool).read_text()}) as root:
-            stand_in(root, 'tools/wibo-i686', '''#!/bin/sh
-echo attempt >> calls
+            # the first attempt sleeps far past HUNG, and the retry ends at once. HUNG times each attempt, so it
+            # leaves the retry room to start and end on a loaded machine, where a retry that outlives it times out
+            # too and fails the test
+            stand_in(root, 'tools/wibo-i686', '#!/bin/sh\n' + FIRST_RUN + '''echo attempt >> calls
 if [ ! -f started ]; then
     touch started
     echo first-attempt-output
-    exec sleep 10
+    exec sleep 60
 fi
 echo final-attempt-output
 ''')
+            first_run(root / 'tools/wibo-i686')
             # CI sets RETRY_WIBO_TIMEOUT in make's environment
             with mock.patch.dict(os.environ, {'RETRY_WIBO_TIMEOUT': '1'}):
-                status, output = make(root, obj, 'HUNG=0.25', 'GRACE=1')
+                status, output = make(root, obj, 'HUNG=5', 'GRACE=1')
             self.assertEqual(status, 0, output)
             self.assertEqual((root / 'calls').read_text().splitlines(), ['attempt', 'attempt'])
             self.assertIn('first-attempt-output', (root / (target_log + '.timeout.asmsh.exe')).read_text())
@@ -1181,6 +1284,7 @@ echo final-attempt-output
         # it would write survived
         with checkout(PINNED) as root:
             stand_in(root, 'tools/wibo-i686', OUTLIVES_TERM)
+            first_run(root / 'tools/wibo-i686')
             status, output = make(root, 'build/obj/modules/stg13/b.obj', 'HUNG=0.5', 'GRACE=0.5')
             time.sleep(2)
             survived = (root / 'survived').exists()
@@ -1626,15 +1730,18 @@ LINT = {'.clang-format': '', '.clang-tidy': '', 'modules/.clang-tidy': 'InheritP
         'modules/shared/a.c': '#include "shared/a.h"\n', 'modules/shared/a.h': '',
         'build/lint/tidy-configs.txt': '.clang-tidy modules/.clang-tidy\n',
         'build/lint/files.txt': 'modules/shared/a.c modules/shared/a.h modules/stg13/b.src src/main.c\n',
+        'build/lint/tables.txt': 'config/1st_read/splits.txt config/1st_read/symbols.txt config/stg13/splits.txt\n',
         'build/lint/modules/shared/a.c.tidy': '', 'build/lint/src/main.c.tidy': '',
         'build/lint/modules/shared/a.c.d': depends('build/lint/modules/shared/a.c.tidy', 'modules/shared/a.c',
                                                     'modules/shared/a.h'),
         'build/lint/src/main.c.d': depends('build/lint/src/main.c.tidy', 'src/main.c'),
-        **{f'build/lint/{check}.ok': '' for check in ('format', 'decls', 'guards', 'tags', 'asm')}, 'build/shckit': '',
+        **{f'build/lint/{check}.ok': '' for check in ('format', 'decls', 'guards', 'asms', 'tags', 'asm')},
+        'config/asms.txt': '', 'build/shckit': '',
         'build/tools/vendored.ok': ''}
 TIDY = 'tools/llvm/bin/clang-tidy --quiet modules/shared/a.c'
 DECLS = 'python3 tools/decls.py'
 GUARDS = 'python3 tools/guards.py'
+ASMS = 'python3 tools/asms.py'
 TAGS = 'python3 tools/tags.py'
 
 
@@ -1703,7 +1810,7 @@ class Lint(unittest.TestCase):
 
     def test_reads_engines_c_and_the_kernels_tests_c_where_they_are(self):
         # engine/ holds C that make dc alone compiles, and tests/kernels/ C the kernels' test compiles for the host.
-        # decls, guards and tags read both, and so does clang-format but for sh4_fpu_approx.h, which keeps its
+        # decls, guards, asms and tags read both, and so does clang-format but for sh4_fpu_approx.h, which keeps its
         # author's form. clang-tidy reads neither, since both include the host's C library
         extra = {'engine/dc/a.c': '#include "a.h"\n', 'engine/dc/a.h': '', 'tests/kernels/b.c': '',
                  'tests/kernels/sh4_fpu_approx.h': ''}
@@ -1714,8 +1821,8 @@ class Lint(unittest.TestCase):
             self.assertEqual(status, 0, output)
             self.assertNotIn('clang-tidy --quiet engine/', output)
             self.assertNotIn('clang-tidy --quiet tests/', output)
-            checks = [line for line in output.splitlines() if line.startswith((DECLS, GUARDS, TAGS))]
-            self.assertEqual(len(checks), 3, output)
+            checks = [line for line in output.splitlines() if line.startswith((DECLS, GUARDS, ASMS, TAGS))]
+            self.assertEqual(len(checks), 4, output)
             read = {'engine/dc/a.c', 'engine/dc/a.h', 'tests/kernels/b.c', 'tests/kernels/sh4_fpu_approx.h'}
             self.assertEqual([check for check in checks if not read <= set(check.split())], [], output)
             os.utime(root / '.clang-format')
@@ -1752,6 +1859,9 @@ class Lint(unittest.TestCase):
         ('tools/guards.py', GUARDS),
         ('tools/csource.py', GUARDS),
         ('tools/layout.py', GUARDS),
+        ('tools/asms.py', ASMS),
+        ('config/asms.txt', ASMS),
+        ('tools/csource.py', ASMS),
         ('config/stg13/splits.txt', TAGS),
         ('config/1st_read/symbols.txt', TAGS),
         ('tools/tags.py', TAGS),
@@ -1764,7 +1874,7 @@ class Lint(unittest.TestCase):
             settle(root)
             status, output = make(root, '-n', 'lint')
             self.assertEqual(status, 0, output)
-            self.assertEqual([check for check in (TIDY, DECLS, GUARDS, TAGS) if check in output], [], output)
+            self.assertEqual([check for check in (TIDY, DECLS, GUARDS, ASMS, TAGS) if check in output], [], output)
             for path, check in self.CHANGED:
                 with self.subTest(path):
                     os.utime(root / path)
@@ -1774,6 +1884,26 @@ class Lint(unittest.TestCase):
                         self.assertIn(check, output)
                     finally:
                         settle(root)
+
+    def test_checks_the_tags_again_once_a_table_they_read_is_removed(self):
+        # a removed table leaves no prerequisite newer than tags.ok, and no other check reads it
+        with checkout(LINT) as root:
+            settle(root)
+            (root / 'config/1st_read/symbols.txt').unlink()
+            status, output = make(root, '-n', 'lint')
+        self.assertEqual(status, 0, output)
+        self.assertEqual([check for check in (TIDY, DECLS, GUARDS, ASMS, TAGS) if check in output], [TAGS], output)
+
+    def test_stops_where_find_can_t_read_a_directory_of_the_tree(self):
+        # this find lists what it reads, then fails as one does on a directory it can't read, whose files the list
+        # lacks: a list that would pass for the whole tree's
+        with checkout(LINT) as root:
+            stand_in(root, 'bin/find', f'#!/bin/sh\n{shutil.which("find")} "$@"\n'
+                                       'echo "find: \'src/hidden\': Permission denied" >&2\nexit 1\n')
+            status, output = make(root, '-n', 'lint', path=f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}')
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("find: 'src/hidden': Permission denied", output)
+        self.assertRegex(output, r"Makefile:\d+: \*\*\* find src sdk modules -name '\*\.src' failed\.  Stop\.\n\Z")
 
     def test_checks_the_whole_tree_again_once_a_file_is_added_with_an_old_date_or_removed(self):
         # a header copied in with its old date is newer than no check's stamp, and a removed file leaves none newer
@@ -1790,7 +1920,7 @@ class Lint(unittest.TestCase):
                     edit()
                     status, output = make(root, '-n', 'lint')
                     self.assertEqual(status, 0, output)
-                    for check in (DECLS, GUARDS, TAGS, 'clang-format --dry-run'):
+                    for check in (DECLS, GUARDS, ASMS, TAGS, 'clang-format --dry-run'):
                         self.assertIn(check, output)
                     formats = [line for line in output.splitlines() if 'clang-format --dry-run' in line]
                     self.assertIn('src/main.c', formats[0].split())
@@ -2280,6 +2410,25 @@ class Stamps(unittest.TestCase):
                     self.assertEqual(status, 0, output)
                     self.assertEqual([step for step in (MAIN_SHC, SHARED_SHC, ASM, prskit) if step in output], runs,
                                      output)
+
+    def test_builds_a_vendored_tool_again_once_its_command_changes_and_on_no_other_edit_to_the_makefile(self):
+        # build/tools/host.cmd holds HOSTFLAGS and the text of host_cc, which builds build/prskit. A tree built
+        # before the record takes one dated the epoch, and builds nothing again
+        prskit = '-o build/prskit tools/prskit/prskit.c tools/prskit/main.c'
+        swapped = '-o build/prskit tools/prskit/main.c tools/prskit/prskit.c'
+
+        def lose(root):
+            (root / 'build/tools/host.cmd').unlink()
+        edits = [('no record', lose, []), ('a comment', append('Makefile', '# a comment\n'), []),
+                 ('the flags', replace('Makefile', 'HOSTFLAGS := -std=c99', 'HOSTFLAGS := -std=c11'), [prskit]),
+                 ("host_cc's text", replace('Makefile', '-o $@ tools/$*/$*.c $<', '-o $@ $< tools/$*/$*.c'), [swapped])]
+        for name, edit, runs in edits:
+            with self.subTest(name), built() as root:
+                edit(root)
+                status, output = make(root, '-n', 'all')
+                self.assertEqual(status, 0, output)
+                self.assertEqual([step for step in (MAIN_SHC, SHARED_SHC, ASM, prskit, swapped) if step in output],
+                                 runs, output)
 
     def test_stops_under_make_4_3_where_it_can_t_batch_its_stamps_or_finish_the_batch(self):
         # Under make 4.3, each stamp make rewrites goes to a batch that mktemp makes under build/: here main.c's and

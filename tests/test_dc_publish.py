@@ -16,6 +16,9 @@ from sh_elf import Section
 from support import ROOT, SH_ELF, TreeTest
 from test_dc_disc import compile_prskit, compress_prs
 
+# areas.h's WORK_AREA, which a program's PRS is read into: 2 MB, as make dc's
+WORK_AREA = '#define WORK_AREA ((Uint8 *)0x8c300000)\n#define WORK_AREA_END ((Uint8 *)0x8c500000)\n'
+
 
 class Manifest(TreeTest):
     def setUp(self):
@@ -66,6 +69,7 @@ class Receipt(TreeTest):
         output = root / 'STAGE.PRS'
         receipt = root / 'receipts/stage.txt'
         self.image('stage', 'file STAGE.PRS\nP 0x8c500000 0x8c500004\n')
+        self.write('src/system/areas.h', WORK_AREA)
         self.write(output, b'previous program')
         self.write(receipt, b'previous receipt')
         with mock.patch.object(dc_publish, 'Elf', return_value=mock.Mock(data=b'linked')), \
@@ -76,6 +80,26 @@ class Receipt(TreeTest):
                 dc_publish.publish('stage', root, Path('build/prskit'))
         self.assertEqual(output.read_bytes(), b'new')
         self.assertFalse(receipt.exists())
+
+
+class Room(TreeTest):
+    def test_a_prs_whose_sectors_pass_work_area_is_refused(self):
+        # WORK_AREA two sectors and a byte long, which the loader reads two
+        # sectors into: a PRS of two sectors fits, and one a byte longer doesn't
+        root = Path('release')
+        self.image('stage', 'file STAGE.PRS\nP 0x8c500000 0x8c500004\n')
+        self.write('src/system/areas.h', WORK_AREA.replace('0x8c500000', '0x8c301001'))
+        self.write('build/prskit', '#!/bin/sh\ncp "$2" "$3"\n')
+        Path('build/prskit').chmod(0o755)
+        for size in (4096, 4097):
+            with self.subTest(size=size), mock.patch.object(dc_publish, 'payload', return_value=bytes(size)), \
+                    mock.patch.object(dc_publish, 'Elf', return_value=mock.Mock(data=b'linked')):
+                if size == 4096:
+                    dc_publish.publish('stage', root, Path('build/prskit'))
+                    self.assertEqual((root / 'STAGE.PRS').read_bytes(), bytes(size))
+                else:
+                    with self.assertRaisesRegex(ValueError, "STAGE.PRS: PRS takes 3 sectors, past WORK_AREA's"):
+                        dc_publish.publish('stage', root, Path('build/prskit'))
 
 
 class Sections(unittest.TestCase):
@@ -104,6 +128,26 @@ class Sections(unittest.TestCase):
         bss = self.section('.bss', 0x8c500006, 6, 2)
         with self.assertRaisesRegex(ValueError, 'invalid BSS at 0x8c500006'):
             self.payload(self.section('.head', 0x8c500000, 0, 6), bss)
+
+    def test_the_resident_stores_no_byte_of_its_bss(self):
+        # zeros in the file pass for an overlay's BSS, but startup clears the
+        # resident's own, so the resident's file ends where its BSS starts
+        data = b'RESIDENT\0\0'
+        for kind, file_size in ((8, 8), (1, 10)):
+            with self.subTest(kind=kind):
+                sections = (self.section('.text', 0x8c010000, 0, 8), self.section('.bss', 0x8c010008, 8, 2, kind))
+                elf = SimpleNamespace(
+                    path='1st_read.elf', entry=0x8c010000, data=data, defined={},
+                    segments=[Load(0x8c010000, 0x8c010000, 0, file_size, 10, 7)],
+                    sections=sections, named={section.name: section for section in sections},
+                    slice=lambda offset, size: data[offset:offset + size],
+                    contents=lambda section: data[section.offset:section.offset + section.size])
+                with mock.patch.object(dc_publish, 'resident_startup'):
+                    if kind == 8:
+                        self.assertEqual(payload('1st_read', elf), b'RESIDENT')
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'invalid BSS at 0x8c010008'):
+                            payload('1st_read', elf)
 
 
 @unittest.skipUnless((SH_ELF / 'bin/sh-elf-as').is_file(), 'requires SH-4 binutils')

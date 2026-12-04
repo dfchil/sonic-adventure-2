@@ -58,31 +58,11 @@ void race_camera_free(Uint16 index)
         camera->view.ang.x += y / STICK_PER_ANGLE;
     } else if ((EDIT_PAD->on & PDD_DGT_TY) || (EDIT_PAD->on & PDD_DGT_TA)) {
         camera->view.pos.y -= EDIT_STEP(y);
-#ifdef NONMATCHING
-        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-        {
-            shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
-
-            camera->view.pos.x += (Float)EDIT_STEP(x) * sincos.cos;
-            camera->view.pos.z -= (Float)EDIT_STEP(x) * sincos.sin;
-        }
-#else
         camera->view.pos.x += (Float)EDIT_STEP(x) * njCos(yaw);
         camera->view.pos.z -= (Float)EDIT_STEP(x) * njSin(yaw);
-#endif
     } else {
-#ifdef NONMATCHING
-        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-        {
-            shz_sincos_t sincos = shz_sincosu16((Uint16)yaw);
-
-            camera->view.pos.x += (Float)EDIT_STEP(y) * sincos.sin;
-            camera->view.pos.z += (Float)EDIT_STEP(y) * sincos.cos;
-        }
-#else
         camera->view.pos.x += (Float)EDIT_STEP(y) * njSin(yaw);
         camera->view.pos.z += (Float)EDIT_STEP(y) * njCos(yaw);
-#endif
         camera->view.ang.y -= x / STICK_PER_ANGLE;
     }
     camera->view.type = CAMERA_POS_ANG_DIST;
@@ -224,18 +204,8 @@ void race_camera_edit_eye(Uint16 index)
         } else {
             SELECT_FOCUS();
             distance = njDistanceP2P(focus, eye);
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-            {
-                shz_sincos_t sincos = shz_sincosu16((Uint16)old_yaw);
-
-                camera->view.pos.x += EDIT_STEP(y) * sincos.sin;
-                camera->view.pos.z += EDIT_STEP(y) * sincos.cos;
-            }
-#else
             camera->view.pos.x += EDIT_STEP(y) * njSin(old_yaw);
             camera->view.pos.z += EDIT_STEP(y) * njCos(old_yaw);
-#endif
             camera->view.ang.y = camera->view.ang.y - (x / STICK_PER_ANGLE);
             if (EDIT_PAD->on & PDD_DGT_TL) {
                 camera->view.pos.y -= SLOW_RISE_STEP;
@@ -349,35 +319,13 @@ void race_camera_edit_target(Uint16 index)
             camera->view.ang.x += y / STICK_PER_ANGLE;
         } else if (EDIT_PAD->on & PDD_DGT_TY) {
             camera->view.target.y -= EDIT_STEP(y);
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-            {
-                shz_sincos_t sincos = shz_sincosu16((Uint16)old_yaw);
-
-                camera->view.target.x += EDIT_STEP(x) * sincos.cos;
-                camera->view.target.z -= EDIT_STEP(x) * sincos.sin;
-            }
-#else
             camera->view.target.x += EDIT_STEP(x) * njCos(old_yaw);
             camera->view.target.z -= EDIT_STEP(x) * njSin(old_yaw);
-#endif
         } else {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-            {
-                shz_sincos_t sincos = shz_sincosu16((Uint16)old_yaw);
-
-                camera->view.target.x += EDIT_STEP(y) * sincos.sin;
-                camera->view.target.z += EDIT_STEP(y) * sincos.cos;
-                camera->view.target.x += EDIT_STEP(x) * sincos.cos;
-                camera->view.target.z -= EDIT_STEP(x) * sincos.sin;
-            }
-#else
             camera->view.target.x += EDIT_STEP(y) * njSin(old_yaw);
             camera->view.target.z += EDIT_STEP(y) * njCos(old_yaw);
             camera->view.target.x += EDIT_STEP(x) * njCos(old_yaw);
             camera->view.target.z -= EDIT_STEP(x) * njSin(old_yaw);
-#endif
         }
         if (EDIT_PAD->on & PDD_DGT_TA) {
             camera->view.dist -= EDIT_STEP(y);
@@ -429,31 +377,11 @@ void race_camera_edit_progress(Uint16 index)
             Float speed = EDIT_STEP(y);
             if (EDIT_PAD->on & PDD_DGT_TY) {
                 camera->view.pos.y -= speed;
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-                {
-                    shz_sincos_t sincos = shz_sincosu16((Uint16)old_yaw);
-
-                    camera->view.pos.x += (speed = EDIT_STEP(x)) * sincos.cos;
-                    camera->view.pos.z -= speed * sincos.sin;
-                }
-#else
                 camera->view.pos.x += (speed = EDIT_STEP(x)) * njCos(old_yaw);
                 camera->view.pos.z -= speed * njSin(old_yaw);
-#endif
             } else {
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-                {
-                    shz_sincos_t sincos = shz_sincosu16((Uint16)old_yaw);
-
-                    camera->view.pos.x += speed * sincos.sin;
-                    camera->view.pos.z += speed * sincos.cos;
-                }
-#else
                 camera->view.pos.x += speed * njSin(old_yaw);
                 camera->view.pos.z += speed * njCos(old_yaw);
-#endif
                 camera->view.ang.y -= x / STICK_PER_ANGLE;
             }
         }

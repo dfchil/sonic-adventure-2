@@ -362,10 +362,9 @@ int value_not_greater(Float a, Float b)
     return !(a > b);
 }
 """
-# a test of two floats' order alone, which GCC still compiles to a call of libgcc's __unordsf2, and C's quiet less,
-# which GCC reads as unordered or greater or equal, negated. Under make dc's flags GCC inverts that to FCMP/GT. Under
-# -ftrapping-math, where FCMP/GT would raise the invalid operation's flag on a quiet NaN, it keeps the unordered
-# compare and calls __unordsf2 for it
+# under -fno-fast-math, a test of two floats' order alone compiles to a call of libgcc's __unordsf2, and C's quiet
+# less compiles to FCMP/GT under -fno-trapping-math and to __unordsf2 under -ftrapping-math (where FCMP/GT would raise
+# invalid on a quiet NaN)
 UNORDERED = """int unordered(Float a, Float b)
 {
     return __builtin_isunordered(a, b);
@@ -384,10 +383,9 @@ NORMAL_DEFINED = re.compile(r'^void polygon_normal\([^;{]*\)\s*\{', re.M)
 # the source that holds make dc's polygon_normal. src/collision/polygon.c holds the matching build's, in the #else
 # of its guard, so a list that named that file would leave make dc's producer fused
 PRODUCER = 'engine/dc/unfused.c'
-# White Jungle's ground in the cosim's white-jungle target: the face whose normal the ground takes at steps 90 and
-# 148, a side of the prism polygon_sweep sweeps, as the sweep hands its corners to the producer, the same words to
-# retail's triangle_normal and make dc's polygon_normal. Its z products, uy * vx and ux * vy, are one value, which no
-# float holds
+# two faces of White Jungle's ground, each a side of the prism polygon_sweep sweeps, as the sweep hands its corners to
+# the producer, the same words to retail's triangle_normal and make dc's polygon_normal. A face's z products,
+# uy * vx and ux * vy, are one value, which no float holds
 WHITE_JUNGLE = {
     90: ((ZERO, ZERO, ZERO), (0x4140770e, 0xc08debc0, 0x42c80000), (0x4140770e, 0xc08debc0, ZERO)),
     148: ((ZERO, ZERO, ZERO), (0x410530a2, 0x414fdde0, 0x42c80000), (0x410530a2, 0x414fdde0, ZERO)),
@@ -2507,13 +2505,9 @@ class Order(unittest.TestCase):
                 self.assertEqual(machine.r[0], result)
 
     def test_collision_check_takes_a_direction_of_0_as_the_shipped_code_does(self):
-        # a capsule whose ends coincide has an axis of 0, and an end on a face's plane a direction of 0 to its foot
-        # there. each scales to NaNs, which the shipped code's compares take as within TOLERANCE: the axis is parallel
-        # to every face, and the end lies behind the face. GCC's compares do the same under -mno-ieee where they stay
-        # the target's, but GCC's optimizers take a <= as false on a NaN, as C does, and may fold one by that rule, so
-        # these hold them to it. with both ends at a corner, the hit becomes a miss where the corner's three faces count
-        # as near planes in front of it, as it does under -mieee. a capsule just off the corner misses, and one whose
-        # ends meet above a face, but within r of it, hits
+        # a capsule whose ends coincide has an axis of 0; on the NONMATCHING side the zero-axis guard clears axis to 0
+        # instead of dividing by 0 in NORMALIZE, so the face test skips cleanly and hits depend on vertex/edge checks.
+        # with both ends at a corner, or within r above a face, it hits; just off the corner it misses
         source = 'sdk/ninja/njCollisionCheckBC.c'
         box = [[bits(x), bits(y), bits(z)] for x, y, z in (
             (-2.0, 2.0, 2.0), (-2.0, 2.0, -2.0), (2.0, 2.0, -2.0), (2.0, 2.0, 2.0),
@@ -3630,14 +3624,6 @@ class InvertMatrix(unittest.TestCase):
         library = Path(scratch.name) / 'console.so'
         compile_console(library)
         cls.console = Console(library)
-        shz_flags = gcc_flags(SH_ELF, 'GCC_SH4ZAM_FLAGS')
-        shz_obj = Path(scratch.name) / 'shz_matrix_sh4.o'
-        built = subprocess.run(
-            [str(SH_ELF / 'bin/sh-elf-gcc'), *shz_flags, '-DNDEBUG', '-isystem', str(SH4ZAM / 'include'),
-             '-c', '-o', str(shz_obj), str(SH4ZAM / 'source/sh4/shz_matrix_sh4.c')],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if built.returncode:
-            raise AssertionError(f'shz_matrix_sh4.c:\n{built.stdout}')
         split_c = Path(scratch.name) / 'njInvertMatrix.c'
         c, _ = split.split('sdk/ninja/njInvertMatrix.c',
                            (ROOT / 'sdk/ninja/njInvertMatrix.c').read_text('latin-1'),
@@ -3649,9 +3635,7 @@ class InvertMatrix(unittest.TestCase):
             failed = compile_sh4(inv_obj, str(split_c), level)
             if failed:
                 raise AssertionError(f'njInvertMatrix.c at {level}:\n{failed}')
-            combined = Path(scratch.name) / f'njInvertMatrix-linked{level}.o'
-            subprocess.run([SH_ELF / 'bin/sh-elf-ld', '-EL', '-r', '-o', combined, inv_obj, shz_obj], check=True)
-            cls.linked[level] = linked(combined, {})
+            cls.linked[level] = linked(inv_obj, {})
 
     def call(self, code, memory, entry, xmtrx, fr, arg, words=()):
         machine = Specials(self.console)

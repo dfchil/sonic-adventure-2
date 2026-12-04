@@ -65,9 +65,10 @@ int present_first;
  * and the matrix loaded in XMTRX. a push and a pop move the top and the
  * depth together, so both go back. a matrix between the base and the top
  * stays as the picture's draws leave it, since a step pops only what it
- * pushed: no step pops one a step leaves, as thunder_step leaves a bolt's
- * once the bolt passes its length. each matrix stands alone, since make
- * dc's NJS_MATRIX aligns to 8 and a structure's members to 4 */
+ * pushed: no step pops a matrix left by an earlier step (shipped thunder_step
+ * leaked a bolt's matrix when the bolt passed its length, which the port pops
+ * on return). each matrix stands alone, since make dc's NJS_MATRIX aligns to
+ * 8 and a structure's members to 4 */
 static struct {
     NJS_SCREEN screen;
     NJS_POINT2 clip[2];

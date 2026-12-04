@@ -8,6 +8,25 @@ import unittest
 from support import CC, ROOT, SH4ZAM, SH_ELF, gcc_flags
 from test_zam import LEVELS, Machine, STACK, TEXT, read_linked, signed, toolchain
 
+# the 128 bytes below the stack, where a call may keep what it saves
+FRAME = range(STACK - 128, STACK)
+
+
+class WatchedMachine(Machine):
+    """test_zam's machine, which records in read each address a load reads, as written records each address a store
+    writes."""
+    def __init__(self, fpu):
+        super().__init__(fpu)
+        self.read = set()
+
+    def load(self, address):
+        self.read.update(range(address, address + 4))
+        return super().load(address)
+
+    def load_sized(self, address, size):
+        self.read.update(range(address, address + size))
+        return super().load_sized(address, size)
+
 
 class TransferMachine(Machine):
     """Record the scalar stores and the block counts passed to Ninja's assembly copy routines."""
@@ -34,11 +53,10 @@ class CopyCompare(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         cls.addClassCleanup(work.cleanup)
         work = Path(work.name)
-        shckit = ROOT / 'build/shckit'
-        if not shckit.is_file():
-            shckit = work / 'shckit'
-            subprocess.run([*CC, '-std=c11', ROOT / 'tools/shckit/main.c', ROOT / 'tools/shckit/shckit.c',
-                            '-o', shckit], check=True)
+        # this checkout's translator, never a build/shckit an older checkout may have left
+        shckit = work / 'shckit'
+        subprocess.run([*CC, '-std=c11', ROOT / 'tools/shckit/main.c', ROOT / 'tools/shckit/shckit.c', '-o', shckit],
+                       check=True)
         mem = work / 'mem.s'
         subprocess.run([shckit, 'translate', '-o', mem, ROOT / 'sdk/ninja/njMem.src'], check=True)
         script = work / 'link.ld'
@@ -58,29 +76,37 @@ class CopyCompare(unittest.TestCase):
 
     def machine(self, level, trace=False):
         code, image, names = self.images[level]
-        machine = TransferMachine(names) if trace else Machine(None)
+        machine = TransferMachine(names) if trace else WatchedMachine(None)
         machine.code = code
         machine.memory.update(image)
         machine.r[15] = STACK
         return machine, names
 
     def test_signed_comparison_through_runtime_entry(self):
+        # each terminator lies at each place in its long word, and no entry reads a string's bytes past it
         for level in LEVELS:
             for ax, bx in ((0, 0), (0, 1), (1, 0), (1, 1)):
-                for prefix in (0, 3, 4, 8):
+                for prefix in (0, 1, 2, 3, 4, 8):
                     for left in (0, 127, 128, 255):
                         for right in (0, 127, 128, 255):
                             a, b = 0x1000 + ax, 0x2000 + bx
                             machine, names = self.machine(level)
+                            strings = set()
                             for address, byte in ((a, left), (b, right)):
-                                machine.memory.update(enumerate(b'x' * prefix + bytes((byte, 0)), address))
+                                string = (b'x' * prefix + bytes((byte, 0))).partition(b'\0')[0] + b'\0'
+                                machine.memory.update(enumerate(string, address))
+                                strings.update(range(address, address + len(string)))
                             entries = ['strcmp', '_slow_strcmp1']
                             if ax == bx == 0:
                                 entries.append('_quick_strcmp1')
                             for name in entries:
                                 with self.subTest(level=level, name=name, prefix=prefix, left=left, right=right):
                                     want = (left if left < 128 else left - 256) - (right if right < 128 else right - 256)
+                                    machine.read.clear()
                                     self.assertEqual(signed(machine.run(names[name], (a, b))), want)
+                                    # the strings lie below the frame, and the code above the stack
+                                    data = {address for address in machine.read if address < FRAME.start}
+                                    self.assertFalse(data - strings, 'a read past a terminator')
 
     def test_texture_read_uses_surface_offset_and_exact_copy_extent(self):
         record, surface, destination = 0x1000, 0xa4003000, 0x5000
@@ -100,7 +126,7 @@ class CopyCompare(unittest.TestCase):
                         observed = bytes(machine.memory[destination + i] for i in range(160))
                         self.assertEqual(observed, b'\xa5' * start + pixels[offset:offset + count]
                                          + b'\xa5' * (160 - start - count))
-                        self.assertEqual({a for a in machine.written if a < STACK - 128},
+                        self.assertEqual({a for a in machine.written if a not in FRAME},
                                          set(range(destination + start, destination + start + count)))
                         if count and width >= 8:
                             self.assertEqual(machine.blocks, [(width, count // width)])
@@ -125,4 +151,4 @@ class CopyCompare(unittest.TestCase):
                                      (level, width, offset))
                 machine, names = self.machine(level)
                 machine.run(names[f'njTexMemCopy{width}'], (base, base + 64, width - 1))
-                self.assertFalse({a for a in machine.written if a < STACK - 128})
+                self.assertFalse({a for a in machine.written if a not in FRAME})

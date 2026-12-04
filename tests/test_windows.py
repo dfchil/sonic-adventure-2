@@ -1,6 +1,6 @@
 """The turn windows of the game's C: where each opens and closes, its shape
 and marks, the summary of them, and the check of a guarded window's kernel
-call."""
+call and of each kernel call's window."""
 
 import subprocess
 import sys
@@ -123,6 +123,23 @@ void turn(Angle a, NJS_VECTOR *v, NJS_VECTOR *w)
 #endif
 }
 """
+# a window that moves to a point an accessor macro reads, and its kernel's call
+ACCESSOR = '#define OWN(task) ((struct own *)(task)->motion.p)\n'
+PLACED = """\
+void place(struct task *task, struct task_work *work, NJS_POINT3 *p)
+{
+#ifdef NONMATCHING
+    zam_vec3_place_y(&{track}(task)->pivot.x, work->ang.y, &p->x, &work->pos.x);
+#else
+    njPushMatrixEx();
+    njUnitMatrix(NULL);
+    njTranslateEx(&{track}(task)->pivot);
+    njRotateY(NULL, work->ang.y);
+    njCalcPoint(NULL, p, &work->pos);
+    njPopMatrixEx();
+#endif
+}
+"""
 # TURN's guard written the other way round: the matching side first
 INVERSE = TURN.replace('#ifdef NONMATCHING\n    zam_vec3_turn_x(a, &v->x, &w->x);\n#else\n', '#ifndef NONMATCHING\n').replace(
     '#endif', '#else\n    zam_vec3_turn_x(a, &v->x, &w->x);\n#endif')
@@ -132,6 +149,13 @@ def problems(text):
     """--check's lines for text's guarded windows."""
     return [line for window in windows.windows('a.c', text) if 'guarded' in window.marks
             for line in windows.problems(window)]
+
+
+def checked(text):
+    """--check's lines for text: its guarded windows', then its kernel calls'."""
+    found = windows.windows('a.c', text)
+    return [line for window in found if 'guarded' in window.marks
+            for line in windows.problems(window)] + windows.strays('a.c', text, found)
 
 
 class Windows(TreeTest):
@@ -193,6 +217,8 @@ class Windows(TreeTest):
         # a cast binds tighter than +, and - is no member
         self.assertEqual(windows.first_floats('(V *)p + 1'), {'&((V *)p + 1)->x'})
         self.assertEqual(windows.first_floats('p-1'), {'&(p-1)->x'})
+        # a macro's call binds as tightly as a name
+        self.assertEqual(windows.first_floats('&TRACK(task)->pivot'), {'&TRACK(task)->pivot.x'})
 
     def test_reads_an_integer_literal_as_its_count_of_levels(self):
         for count, levels in (('2', 2), ('2U', 2), ('0x2', 2), ('010', 8), ('PUSHES', 1)):
@@ -213,10 +239,10 @@ class Windows(TreeTest):
 
     def test_reads_each_spelling_of_a_guard_alike(self):
         self.assertEqual(self.found(INVERSE)['turn'].marks, {'guarded'})
-        self.assertEqual(problems(INVERSE), [])
+        self.assertEqual(checked(INVERSE), [])
         for spelled in ('#if defined(NONMATCHING)', '#if defined NONMATCHING'):
-            self.assertEqual(problems(TURN.replace('#ifdef NONMATCHING', spelled)), [])
-        self.assertEqual(problems(INVERSE.replace('#ifndef NONMATCHING', '#if !defined(NONMATCHING)')), [])
+            self.assertEqual(checked(TURN.replace('#ifdef NONMATCHING', spelled)), [])
+        self.assertEqual(checked(INVERSE.replace('#ifndef NONMATCHING', '#if !defined(NONMATCHING)')), [])
 
 
 class Check(TreeTest):
@@ -256,12 +282,31 @@ class Check(TreeTest):
         unlike = "a.c:{}: turn: the guard's other side must be one call of zam_vec3_turn_x, and no more"
         for line, other in ((6, '    if (0) zam_vec3_turn_x(a, &v->x, &w->x);\n'),
                             (7, '    zam_vec3_turn_x(a, &v->x, &w->x);\n    ++ticks;\n'),
-                            (8, '#if 0\n    zam_vec3_turn_x(a, &v->x, &w->x);\n#endif\n'),
-                            (8, '    zam_vec3_turn_x(a, &v->x, &w->x);\n#elif OTHER\n    wrong();\n')):
+                            (8, '#if 0\n    zam_vec3_turn_x(a, &v->x, &w->x);\n#endif\n')):
             self.assertEqual(problems(TURN.replace('    zam_vec3_turn_x(a, &v->x, &w->x);\n', other)),
                              [unlike.format(line)])
         self.assertEqual(problems(INVERSE.replace('zam_vec3_turn_x(a, &v->x, &w->x)', 'wrong()')),
                          [unlike.format(4)])
+
+    def test_reads_each_group_after_a_guards_first_as_its_other_side(self):
+        # SHC skips #ifdef NONMATCHING's group and takes the #elif's, which holds the window. The #elif lies in the
+        # guard, so no call passes beside it
+        unexact = "a.c:{}: turn: the guard's matching side must be the window, from its push to its pop, and no more"
+        chained = TURN.replace('#else', '#elif defined(DREAMCAST)')
+        for call in ('zam_vec3_turn_x(a, &v->x, &w->x)', 'wrong()'):
+            with self.subTest(call=call):
+                self.assertEqual(problems(chained.replace('zam_vec3_turn_x(a, &v->x, &w->x)', call)),
+                                 [unexact.format(6)])
+        self.assertEqual(problems(TURN.replace('#else', '#elif OTHER\n    wrong();\n#else')), [unexact.format(8)])
+
+    def test_checks_a_guarded_window_in_an_old_style_definition(self):
+        # its body follows the declarations of its parameters, not its declarator's )
+        old = TURN.replace('void turn(Angle a, NJS_VECTOR *v, NJS_VECTOR *w)\n',
+                           'void turn(a, v, w)\nAngle a;\nNJS_VECTOR *v, *w;\n')
+        self.assertEqual([window.function for window in windows.windows('a.c', old)], ['turn'])
+        self.assertEqual(problems(old), [])
+        self.assertEqual(problems(old.replace('zam_vec3_turn_x(a, &v->x, &w->x)', 'wrong()')), [
+            "a.c:8: turn: the guard's other side must be one call of zam_vec3_turn_x, and no more"])
 
     def test_checks_a_guarded_window_inside_another(self):
         outer = TURN.replace('#ifdef', '    matrix_push_unit();\n#ifdef').replace('#endif', '#endif\n    njPopMatrixEx();')
@@ -280,12 +325,79 @@ class Check(TreeTest):
         self.assertEqual(problems(TURN.replace('(NULL, a)', "(NULL, angles[')'])").replace('(a,', "(angles[')'],")), [])
         self.assertEqual(problems(TURN.replace('(NULL, a)', "(NULL, angles['A'])").replace('(a,', "(angles['B'],")), [
             "a.c:6: turn: zam_vec3_turn_x's argument 1 is angles['B'], where the window gives angles['A']"])
+        # the spaces between tokens are one space, and those inside a literal are its own
+        self.assertEqual(problems(TURN.replace('(NULL, a)', '(NULL, angles[sizeof(\n        "a b")])').replace(
+            '(a,', '(angles[sizeof( "a b")],')), [])
+        self.assertEqual(problems(TURN.replace('(NULL, a)', '(NULL, angles[sizeof("a  b")])').replace(
+            '(a,', '(angles[sizeof("a b")],')), [
+            'a.c:6: turn: zam_vec3_turn_x\'s argument 1 is angles[sizeof("a b")], where the window gives '
+            'angles[sizeof("a  b")]'])
+
+    def test_fails_a_kernel_call_that_stands_in_for_no_window(self):
+        stray = ("a.c:{}: turn: zam_vec3_turn_x stands in for no window: it must be the non-matching side of a guard "
+                 "whose matching side is the window it replaces")
+        # the push moved out before the guard, which leaves the port's stack a level deeper, and a guard whose
+        # matching side holds no push
+        moved = TURN.replace('#ifdef', '    matrix_push_unit();\n#ifdef').replace('#else\n    matrix_push_unit();\n',
+                                                                                 '#else\n')
+        self.assertEqual(checked(moved), [stray.format(5)])
+        self.assertEqual(checked(TURN.replace('    matrix_push_unit();\n', '')), [stray.format(4)])
+        # a guard that holds the call alone, and another whose matching side is the window
+        split = TURN.replace('#else\n', '#endif\n#ifdef NONMATCHING\n#else\n')
+        self.assertEqual(checked(split), [
+            "a.c:8: turn: the guard's other side must be one call of zam_vec3_turn_x, and no more", stray.format(4)])
+        # a guard that holds no window and calls no kernel is the port's own
+        self.assertEqual(checked(TURN + '#ifdef NONMATCHING\nint port(void)\n{\n    return 1;\n}\n#endif\n'), [])
+
+    def test_fails_a_guard_that_an_if_an_else_or_a_loop_takes_alone_as_its_body(self):
+        alone = ("a.c:{}: turn: {} follows what takes it alone as its body, an if, an else or a loop's head: braces "
+                 "must hold the guard")
+        for head in ('if (enabled)', 'if (enabled) {\n    } else', 'while (count--)', 'for (;;)'):
+            with self.subTest(head=head):
+                lines = head.count('\n') + 1
+                self.assertEqual(checked(TURN.replace('#ifdef', f'    {head}\n#ifdef')), [
+                    alone.format(6 + lines, 'matrix_push_unit()'), alone.format(4 + lines, 'zam_vec3_turn_x')])
+        # an if of the matching side alone, before the guard
+        matching = TURN.replace('#ifdef', '#ifdef NONMATCHING\n#else\n    if (enabled)\n#endif\n#ifdef')
+        self.assertEqual(checked(matching), [alone.format(10, 'matrix_push_unit()')])
+        for braced in ('if (enabled) {\n', 'done:\n', 'f();\n'):
+            with self.subTest(braced=braced):
+                self.assertEqual(checked(TURN.replace('#ifdef', f'    {braced}#ifdef').replace(
+                    '#endif', '#endif\n    }' if braced.endswith('{\n') else '#endif')), [])
 
     def test_fails_a_step_whose_arguments_call_or_change_something(self):
-        for angle in ('advance()', 'a[i++]'):
+        for angle in ('advance()', 'a[i++]', '(*get_angle)()', 'turns[i](a)', 'a <<= 1', 'a >>= 1'):
             self.assertEqual(problems(TURN.replace('(NULL, a)', f'(NULL, {angle})').replace('(a,', f'({angle},')), [
                 f'a.c:6: turn: njRotateX(NULL, {angle}) calls or changes something in its arguments, which its '
-                'kernel may run in another order'])
+                "kernel's call may run in another order or not at all"])
+
+    def test_passes_a_step_whose_arguments_compare_or_group(self):
+        for angle in ('a <= b', 'a >= b', 'a == b', '(a + b) * (c - d)', '-(a)', 'turns[i] >> 1'):
+            with self.subTest(angle=angle):
+                self.assertEqual(problems(TURN.replace('(NULL, a)', f'(NULL, {angle})').replace('(a,', f'({angle},')),
+                                 [])
+
+    def test_reads_an_accessor_macro_of_the_file_in_an_argument_as_no_call(self):
+        # a function-like macro whose definitions call and change nothing, but by another such macro, stands for an
+        # expression. one whose body calls or changes something, or that the file doesn't define, reads as a call
+        placed = PLACED.replace('{track}', 'TRACK')
+        for track, said in (('(&OWN(task)->path)', []), ('((struct own *)(task)->motion.p)', []),
+                            ('(next(task))', ['TRACK']), ('((task)->hits++)', ['TRACK']), (None, ['TRACK'])):
+            with self.subTest(track=track):
+                defined = f'#define TRACK(task) {track}\n' if track else ''
+                self.assertEqual(problems(ACCESSOR + defined + placed), [
+                    f'a.c:{8 if track else 7}: place: njTranslateEx(&{name}(task)->pivot) calls or changes something '
+                    "in its arguments, which its kernel's call may run in another order or not at all"
+                    for name in said])
+
+    def test_fails_a_push_whose_argument_calls_or_changes_something(self):
+        # the unit matrix replaces the matrix the push takes, and the kernel's call drops what its argument runs
+        for matrix, said in (('NULL', []), ('&base', []), ('next_matrix()', [
+                "a.c:6: turn: njPushMatrix(next_matrix()) calls or changes something in its arguments, which its "
+                "kernel's call may run in another order or not at all"])):
+            with self.subTest(matrix=matrix):
+                pushed = TURN.replace('matrix_push_unit();', f'njPushMatrix({matrix});\n    njUnitMatrix(NULL);')
+                self.assertEqual(problems(pushed), said)
 
     def test_fails_a_step_short_of_the_arguments_it_compares(self):
         self.assertEqual(problems(TURN.replace('njRotateX(NULL, a)', 'njRotateX(NULL)')), [
@@ -298,6 +410,21 @@ class Check(TreeTest):
             self.assertEqual(problems(TURN.replace('njPopMatrixEx();', spelled)), [])
         self.assertEqual(problems(TURN.replace('njPopMatrixEx();', 'njPopMatrixEx(); ++ticks;')), [
             "a.c:6: turn: the guard's matching side must be the window, from its push to its pop, and no more"])
+
+
+class Main(TreeTest):
+    def test_checks_the_guarded_windows_and_kernel_calls_of_a_header(self):
+        self.write('src/a.c', TURN)
+        self.write('modules/b.h', TURN.replace('&v->x, &w->x', '&w->x, &v->x'))
+        status, said = run(windows.main, '--check')
+        self.assertEqual((status, [line.split(': ', 1)[1] for line in said.splitlines()]), (1, [
+            "modules/b.h:6: turn: zam_vec3_turn_x's argument 2 is &w->x, where the window gives &v->x",
+            "modules/b.h:6: turn: zam_vec3_turn_x's argument 3 is &v->x, where the window gives &w->x"]))
+        self.write('modules/b.h', TURN.replace('    matrix_push_unit();\n', ''))
+        status, said = run(windows.main, '--check')
+        self.assertEqual((status, said.split(': ', 1)[1]), (1, (
+            'modules/b.h:4: turn: zam_vec3_turn_x stands in for no window: it must be the non-matching side of a guard '
+            'whose matching side is the window it replaces')))
 
 
 class Summary(TreeTest):

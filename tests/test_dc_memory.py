@@ -194,9 +194,11 @@ class Build(Sources):
     """The command line, as make dc-images and make dc-files run it over the linked images."""
 
     def link(self, name, *sections, end=False):
-        """Link build/dc/images/NAME.elf, entered at its first section. Each
-        section is (its name, its address, its bytes, and its flags as
-        .section takes them). With end, the image defines _end past the last."""
+        """Link build/dc/images/NAME.elf, entered at its first section, and
+        make NAME an image of config/. Each section is (its name, its address,
+        its bytes, and its flags as .section takes them). With end, the image
+        defines _end past the last."""
+        Path('config', name).mkdir(parents=True, exist_ok=True)
         source = ''.join(f'.section {section},{flags}\n.space {size}\n' for section, _, size, flags in sections)
         script = ('PHDRS {' + ''.join(f' p{at} PT_LOAD;' for at in range(len(sections))) + ' }\nSECTIONS {'
                   + ''.join(f' {section} {address:#x} : {{ *({section}) }} :p{at}'
@@ -257,6 +259,17 @@ class Build(Sources):
         status, out = self.run_tool('chaostgrace')
         self.assertEqual(status, 1)
         self.assertIn('overlaps CHAO_RACE_LAND_AREA', out)
+
+    def test_an_image_config_lacks_fails_before_it_reads_or_writes(self):
+        # a path to a stage that passes, given as the image, would put its
+        # report beside the ELF, outside build/dc/memory
+        self.link('1st_read', ('.text', 0x8c010000, 0x1000, '"ax"'))
+        self.link('stg13', ('.head', 0x8c500000, 0x1000, '"aw"'), end=True)
+        stage = Path('build/dc/images/stg13').resolve()
+        for image in (str(stage), '../images/stg13', 'stg99'):
+            with self.subTest(image=image):
+                self.assertEqual(self.run_tool(image), (1, f'dc_memory: {image}: not an image of config/\n'))
+        self.assertEqual(sorted(path.name for path in Path('build/dc').rglob('*.txt')), [])
 
     def test_a_resident_load_in_the_stage_slot_fails(self):
         self.link('1st_read', ('.text', 0x8c010000, 0x1000, '"ax"'), ('.overlap', 0x0c500000, 4, '"aw"'))

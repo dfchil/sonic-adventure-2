@@ -84,18 +84,5 @@ class PolygonLists(TreeTest):
         self.assertEqual(placed('-include', SOURCE, 'provider.lists.c'), [0, 4, 16, 28, 50, 54])
 
 
-class PlayRecipe(unittest.TestCase):
-    def test_a_play_source_reaches_the_float_pass_as_itself(self):
-        # the float pass leaves the lines of a file that -include names as they are, so play preprocesses the
-        # source itself, and its declarations follow the text the pass has rewritten
-        text = (ROOT / 'dc.mk').read_text()
-        start = text.index('\nplay = ')
-        play = text[start:text.index('\n\n', start)]
-        self.assertNotIn('unit', play)
-        self.assertLess(play.index('tools/floats.py'), play.index('$(lists_follow)'))
-        self.assertLess(play.index('$(lists_follow)'), play.index(' -c -o $@'))
-        self.assertIn('lists_follow = $(if $(dc_lists),&& cat $(dc_lists) >> $(@:.o=.i))', text)
-
-
 if __name__ == '__main__':
     unittest.main()

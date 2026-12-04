@@ -32,7 +32,7 @@ class Shares(TreeTest):
     def test_the_table_ends_with_a_row_for_all(self):
         lines = progress.table({'Main executable': [1, 750, 50, 200, 0], 'Stages': [2, 0, 0, 1000, 0]})
         self.assertEqual(lines[0], "**40.0% of the game's code builds from source, byte for byte.**")
-        self.assertEqual(lines[-5:-2], ['| Main executable | 1 | 1,000 | 75.0% | 5.0% | 20.0% |',
+        self.assertEqual(lines[-7:-4], ['| Main executable | 1 | 1,000 | 75.0% | 5.0% | 20.0% |',
                                       '| Stages | 2 | 1,000 | 0% | 0% | 100.0% |',
                                       '| **All** | **3** | **2,000** | **37.5%** | **2.5%** | **60.0%** |'])
 
@@ -40,24 +40,25 @@ class Shares(TreeTest):
         # C's share and assembly's round down to a tenth each, so the source's share is their sum, not its own
         lines = progress.table({'Main executable': [1, 15, 15, 9970, 0]})
         self.assertEqual(lines[0], "**0.2% of the game's code builds from source, byte for byte.**")
-        self.assertEqual(lines[-3], '| **All** | **1** | **10,000** | **0.1%** | **0.1%** | **99.8%** |')
+        self.assertEqual(lines[-5], '| **All** | **1** | **10,000** | **0.1%** | **0.1%** | **99.8%** |')
 
     def test_the_discs_column_goes_once_no_code_is_the_discs(self):
         lines = progress.table({'Main executable': [1, 977, 23, 0, 23]})
-        self.assertEqual(lines[:-2], ["**100% of the game's code builds from source, byte for byte.**", '',
+        self.assertEqual(lines[:-4], ["**100% of the game's code builds from source, byte for byte.**", '',
                                  '| | Binaries | Code bytes | C | Assembly |', '|---|---:|---:|---:|---:|',
                                  '| Main executable | 1 | 1,000 | 97.7% | 2.3% |',
                                  '| **All** | **1** | **1,000** | **97.7%** | **2.3%** |'])
 
-    def test_ends_with_the_assemblys_share_that_a_basis_covers(self):
-        # rounded down, as C's share is, so the line never overstates the evidence
-        for covered, share in ((0, '0%'), (1, '<0.1%'), (1999, '99.9%'), (2000, '100.0%')):
+    def test_ends_with_a_link_to_the_accounting_and_a_line_on_the_assemblys_origins(self):
+        # the line gives no share, so it reads the same whatever a basis covers
+        for covered in (0, 1999, 2000):
             with self.subTest(covered=covered):
                 lines = progress.table({'Main executable': [1, 8000, 2000, 0, covered]})
-                self.assertEqual(lines[-2:], ['', '[@asm tags](TAGS.md#assembly) record evidence of handwritten '
-                                                  f'origins for {share} of the assembly.'])
-        # with no assembly, none of it is covered
-        self.assertIn(' for 0% of ', progress.table({'Main executable': [1, 1000, 0, 0, 0]})[-1])
+                self.assertEqual(lines[-4:], [
+                    '', '*[Accounting](TOOLCHAIN.md#accounting) explains the percentages.*', '',
+                    'Most of the remaining assembly is handwritten, not compiled from C. Compiler analysis and '
+                    'original symbol names provide [evidence](TAGS.md#assembly) of handwritten origins for much of '
+                    'its instructions and data.'])
 
 
 class Data(TreeTest):

@@ -8,12 +8,10 @@
  * a TLB miss or protection violation, an FPU exception, an FPU instruction with
  * the FPU disabled, TRAPA, an illegal instruction or a user break. the game
  * handles none of them. Shinobi's own handler for each puts back the stopped
- * code's registers and jumps to H'AC000010. what a retail console does there is
- * not established, and it may resume the game. so the screen may stop a game
- * that a retail console runs on. the game raises one of them itself, by
- * ocean_model_tint's trapa(0). it traps where the word after a model's first
- * chunk isn't NJD_CE. port_stop draws the screen for a failure the game names,
- * and stops there too.
+ * code's registers and jumps to H'AC000010. the game raises one of them
+ * itself, by ocean_model_tint's trapa(0). it traps where the word after a
+ * model's first chunk isn't NJD_CE. port_stop draws the screen for a failure
+ * the game names, and stops there too.
  *
  * the screen takes an exception at its vector, where Shinobi's stub would
  * first push onto the stopped code's stack. the CPU enters a vector with SR.BL

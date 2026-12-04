@@ -200,13 +200,9 @@ static void float_step(struct task *chao)
         mover->acc.y = -mover->gravity - (mover->spd.y * 0.05F);
         /* @hack redundant: the sine and cosine of ang.y, times a speed of 0 */
 #ifdef NONMATCHING
-        /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-        {
-            shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
-
-            mover->acc.x = (sincos.sin * 0.0F) - (mover->spd.x * 0.05F);
-            mover->acc.z = (sincos.cos * 0.0F) - (mover->spd.z * 0.05F);
-        }
+        /* drop the dead times-zero trig terms */
+        mover->acc.x = -(mover->spd.x * 0.05F);
+        mover->acc.z = -(mover->spd.z * 0.05F);
 #else
         mover->acc.x = (njSin(work->ang.y) * 0.0F) - (mover->spd.x * 0.05F);
         mover->acc.z = (njCos(work->ang.y) * 0.0F) - (mover->spd.z * 0.05F);

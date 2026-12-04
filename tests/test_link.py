@@ -11,7 +11,7 @@ import config
 import link
 import sysrof
 from config import content
-from support import TreeTest, run
+from support import FIRST_RUN, TreeTest, first_run, run
 
 
 def srecord(kind, address, data=b''):
@@ -211,10 +211,11 @@ class ToolRetry(TreeTest):
             with self.subTest(final_status=final_status):
                 Path('calls').unlink(missing_ok=True)
                 program = Path('wibo').resolve()
-                self.write(program, '#!/bin/sh\ncat >> calls\n'
+                self.write(program, '#!/bin/sh\n' + FIRST_RUN + 'cat >> calls\n'
                            'if [ "$(wc -l < calls)" -eq 1 ]; then echo first-output; exec sleep 10; fi\n'
                            f'echo second-output; exit {final_status}\n')
                 program.chmod(0o755)
+                first_run(program)
                 messages = io.StringIO()
                 with mock.patch.object(link, 'WIBO', str(program)), mock.patch.object(link, 'HUNG', 0.25), \
                         mock.patch.dict(os.environ, {'RETRY_WIBO_TIMEOUT': '1'}), contextlib.redirect_stderr(messages):
@@ -233,8 +234,10 @@ class ToolRetry(TreeTest):
             with self.subTest(ending=ending):
                 Path('calls').unlink(missing_ok=True)
                 program = Path('wibo').resolve()
-                self.write(program, '#!/bin/sh\necho attempt >> calls\necho "** fake warning"\n' + ending + '\n')
+                self.write(program, '#!/bin/sh\n' + FIRST_RUN + 'echo attempt >> calls\necho "** fake warning"\n'
+                           + ending + '\n')
                 program.chmod(0o755)
+                first_run(program)
                 with mock.patch.object(link, 'WIBO', str(program)), mock.patch.object(link, 'HUNG', 0.25), \
                         mock.patch.dict(os.environ, {'RETRY_WIBO_TIMEOUT': '1'}):
                     self.assertIn('fake warning', self.fails(link.run, 'asmsh.exe'))

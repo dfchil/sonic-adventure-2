@@ -8,20 +8,23 @@ from unittest import mock
 import dc_publish
 import disc
 from dc_manifest import collect
-from support import TreeTest
+from support import FIRST_RUN, TreeTest, first_run
+from test_dc_publish import WORK_AREA
 
 
 @mock.patch.dict(os.environ, {'HUNG': '0.3s'})
 class PublicationTimeouts(TreeTest):
     def executable(self, path, script):
-        self.write(path, '#!/bin/sh\n' + script)
+        self.write(path, '#!/bin/sh\n' + FIRST_RUN + script)
         Path(path).chmod(0o755)
+        first_run(path)
 
     def test_pack_and_readback_timeout_preserve_program_and_receipt(self):
         root = Path('release')
         output = root / 'STAGE.PRS'
         receipt = root / 'receipts/stage.txt'
         self.image('stage', 'file STAGE.PRS\nP 0x8c500000 0x8c500004\n')
+        self.write('src/system/areas.h', WORK_AREA)
         self.write(output, b'previous program')
         self.write(receipt, b'previous receipt')
         self.executable('build/prskit', 'cp "$2" "$3"\nif [ "$1" = "$STALL" ]; then exec sleep 5; fi\n')

@@ -332,7 +332,7 @@ class Included(TreeTest):
         self.assertEqual(self.included('src/player/player.c'), [Path('src/player/player.c'), Path('engine/dc/turn.h')])
 
 
-class Preprocessed(unittest.TestCase):
+class GnuC(unittest.TestCase):
     def test_reads_a_name_with_a_dollar_sign_and_a_raw_string_to_its_delimiter(self):
         c = csource.parse('int a$b = R"x(")" )x";\nchar *c = uR"(\n)", *d = xR"(e)";\n')
         self.assertEqual([(token.text, token.kind) for token in c.parsed if token.kind != 'punctuator'],
@@ -346,12 +346,6 @@ class Preprocessed(unittest.TestCase):
         c = csource.parse(text)
         self.assertEqual(([(token.kind, text[token.start:token.end]) for token in c.lexemes], c.blocks),
                          ([('string', 'R"(a)\\\n" { still literal text })"')], []))
-
-    def test_gives_each_line_marker_and_leaves_its_tokens_out(self):
-        # with each marker's flags, as 1 for a file GCC enters and 3 for a system header
-        c = csource.parse('# 1 "a.c"\nint a;\n# 7 "b.h" 1 3\n#pragma pack\nint b;\n')
-        self.assertEqual(c.markers, [(1, 'a.c', 1, ()), (3, 'b.h', 7, (1, 3))])
-        self.assertEqual([token.text for token in c.parsed], ['int', 'a', ';', 'int', 'b', ';'])
 
 
 class Brackets(unittest.TestCase):
@@ -372,57 +366,6 @@ class Brackets(unittest.TestCase):
         tokens = csource.parse('int a[2 = {1;').parsed
         with self.assertRaisesRegex(ValueError, r'^line 1: \[ with no bracket closing it$'):
             tokens.closing(2)
-
-
-class Reader(csource.Expressions):
-    def typedef_at(self, name, at):
-        return name == 'T'
-
-    def typename(self, text, at):
-        return text == 'T'
-
-    def term(self, words):
-        return ' '.join(words)
-
-
-def shape(node):
-    """node as nested tuples of its kind, its what and its operands', and a
-    leaf as its what alone."""
-    return (node.kind, node.what, *(shape(operand) for operand in node.operands)) if node.operands else node.what
-
-
-class Expressions(unittest.TestCase):
-    def read(self, text):
-        return Reader(csource.parse(text).parsed).full()
-
-    def test_reads_operators_by_precedence_and_casts_by_the_words_inside_and_after(self):
-        self.assertEqual(shape(self.read('a = b + c * -d ? (T) e : (f) - g, h')),
-                         ('comma', ',', ('assign', '=', 'a', ('conditional', '?', ('binary', '+', 'b', (
-                             'binary', '*', 'c', ('unary', '-', 'd'))), ('cast', 'T', 'e'), ('binary', '-', (
-                                 'parentheses', '(', 'f'), 'g'))), 'h'))
-        self.assertEqual(self.read('(unsigned char *) p').term, 'unsigned char *')
-
-    def test_takes_a_call_a_subscript_and_a_compound_literal_whole(self):
-        self.assertEqual(shape(self.read('f(a, b + 1)[2] + (T) { 3, T }')),
-                         ('binary', '+', ('opaque', 'a subscript', ('opaque', 'a call', 'f', 'a', (
-                             'binary', '+', 'b', '1')), '2'), ('opaque', 'a compound literal', '3', 'T')))
-
-    def test_reads_a_conditional_s_middle_operand_as_a_whole_expression(self):
-        self.assertEqual(shape(self.read('a ? b, c : d')), ('conditional', '?', 'a', ('comma', ',', 'b', 'c'), 'd'))
-
-    def test_reads_a_size_operand_whole_and_a_compound_literal_s_postfix(self):
-        # (p)[i++] is the sizeof's operand, which no node of the expression holds; (T) is its type name
-        node = self.read('sizeof (p)[i++] + 1')
-        self.assertEqual((shape(node), node.operands[0].end), (('binary', '+', 'sizeof', '1'), 8))
-        self.assertEqual([shape(self.read(text)) for text in ('sizeof (T) * 2', '(T){0}.x')],
-                         [('binary', '*', 'sizeof', '2'),
-                          ('opaque', "., an operator the reader doesn't take", ('opaque', 'a compound literal', '0'))])
-
-    def test_reads_a_run_of_strings_as_one(self):
-        # as modules/shared/hint_box.c keeps a text of three strings for its constants
-        node = self.read('(void)"\\x82\\xde"\n      "\\x46" "!", f')
-        self.assertEqual(shape(node), ('comma', ',', ('cast', 'void', '"\\x82\\xde" "\\x46" "!"'), 'f'))
-        self.assertEqual((node.operands[0].operands[0].start, node.operands[0].operands[0].end), (3, 6))
 
 
 class Walk(csource.Walk):
@@ -482,8 +425,7 @@ class Walks(unittest.TestCase):
     def test_ends_an_initializer_past_a_comma_in_a_conditional_s_middle_operand(self):
         tokens = csource.parse('int f(int a) { int x = a ? b, c : d; }').parsed
         start, end = Walk(tokens).expressions[0]
-        self.assertEqual(shape(Reader(tokens, start, end).full()),
-                         ('conditional', '?', 'a', ('comma', ',', 'b', 'c'), 'd'))
+        self.assertEqual(' '.join(token.text for token in tokens[start:end]), 'a ? b , c : d')
 
     def test_passes_over_an_attribute_between_the_specifiers_and_the_declarator(self):
         # as the non-matching side of sdk/ninja/njRotateX.c keeps its turn of a matrix in memory out of line
@@ -508,6 +450,8 @@ C_FILES = sorted([*(path for root in LINTED for path in (ROOT / root).rglob('*.[
 HEADER_DIRECTORIES = ('config', 'engine', 'modules', 'sdk', 'src', 'tests')
 # an #include in the C a Python script writes
 SCRIPT_INCLUDE = re.compile(r'#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]')
+# a script's -include of a header, from the root, which the compiler reads ahead of each source
+SCRIPT_FORCED = re.compile(r"'-include', '([^']+)'")
 # a test's -I of a directory of tests/, whose header the test reads in place of the tree's of the same name
 TEST_ROOT = re.compile(r"'-I(tests/[^']+)'")
 # each bracket that opens, and the one that closes it
@@ -599,9 +543,9 @@ class TheTree(unittest.TestCase):
     def test_includes_every_header(self):
         # each header and .inc file of HEADER_DIRECTORIES has an includer, which names it as a compiler finds it:
         # from the includer's own directory, from a route's include directory or from a test's. The includer is a
-        # C file of HEADER_DIRECTORIES, a script of tests/ or tools/, which writes C, or compile_flags.txt, which
-        # has clang read its headers ahead of each source. An #include of a macro names the string each #define
-        # gives the macro
+        # C file of HEADER_DIRECTORIES, a script of tests/ or tools/, which writes C or has a compile read a header
+        # ahead of each source, or compile_flags.txt, which has clang read its headers ahead of each source. An
+        # #include of a macro names the string each #define gives the macro
         scripts = [path for directory in ('tests', 'tools') for path in (ROOT / directory).glob('*.py')]
         roots = [ROOT / root for root in csource.INCLUDE_ROOTS]
         roots += sorted({ROOT / root for path in scripts for root in TEST_ROOT.findall(path.read_text())})
@@ -629,6 +573,7 @@ class TheTree(unittest.TestCase):
         for path in scripts:
             for name in SCRIPT_INCLUDE.findall(path.read_text()):
                 found |= tried(path, False, name)
+            found.update(os.path.normpath(ROOT / name) for name in SCRIPT_FORCED.findall(path.read_text()))
         flags = (ROOT / 'compile_flags.txt').read_text().split()
         found.update(os.path.normpath(ROOT / name) for option, name in zip(flags, flags[1:]) if option == '-include')
         unincluded = [str(path.relative_to(ROOT)) for path in files if path.suffix != '.c' and str(path) not in found]

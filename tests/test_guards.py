@@ -82,10 +82,19 @@ class Problems(TreeTest):
 
     def test_a_guard_names_no_compiler_and_no_other_purpose(self):
         rule = 'a build is told apart by NONMATCHING or DREAMCAST'
-        text = '#ifdef __clang__\n#endif\n#if defined(GCC) || PORT\n#endif\n#ifndef MATCHING\n#endif\n#ifdef PORT_H\n#endif\n'
+        text = ('#ifdef __clang__\n#endif\n#if defined(GCC) || PORT\n#endif\n#ifndef MATCHING\n#endif\n'
+                '#ifdef PORT_H\n#endif\n#ifdef __GNUC__\nint f(void);\n#else\nint f();\n#endif\n')
         self.assertEqual(guards.problems('a.c', text), [
             f'a.c:1: #ifdef of __clang__: {rule}', f'a.c:3: #if of GCC, PORT: {rule}',
-            f'a.c:5: #ifndef of MATCHING: {rule}'])
+            f'a.c:5: #ifndef of MATCHING: {rule}', f'a.c:9: #ifdef of __GNUC__: {rule}'])
+
+    def test_no_macro_stands_in_for_a_switch(self):
+        rule = 'a switch is tested by #ifdef alone'
+        text = ('#define PORT_VALUE NONMATCHING\n#if PORT_VALUE\nint f(void);\n#endif\n'
+                '#define ON(x) (defined(DREAMCAST) && \\\n    (x))\n#define DREAMCAST_H\n'
+                '#define sqrtf __builtin_sqrtf\n')
+        self.assertEqual(guards.problems('a.c', text), [
+            f'a.c:1: #define of PORT_VALUE to NONMATCHING: {rule}', f'a.c:5: #define of ON to DREAMCAST: {rule}'])
 
     def test_only_a_builds_flags_define_a_switch(self):
         text = '#define DREAMCAST 1\n#undef NONMATCHING\n#define DREAMCAST_H\n'
@@ -157,26 +166,37 @@ class Unexplained(TreeTest):
                 self.assertEqual(guards.problems(f'{directory}a.c', BARE), [f'{directory}a.c:1: {PROBLEM}'])
         self.assertEqual(guards.problems('tests/a.c', BARE), [])
 
-    def test_skips_a_file_unexplained_names(self):
+    def test_holds_a_file_unexplained_names_to_its_count(self):
         path = f'{guards.EXPLAINED[0]}a.c'
-        with mock.patch.object(guards, 'UNEXPLAINED', frozenset([path])):
+        with mock.patch.object(guards, 'UNEXPLAINED', {path: 1}):
             self.assertEqual(guards.problems(path, BARE), [])
+            self.assertEqual(guards.problems(path, BARE + BARE.replace('int f(void);', '/* why */\nint g(void);')), [])
+            self.assertEqual(guards.problems(path, BARE + BARE.replace('int f', 'int g')), [
+                f'{path}:{line}: {PROBLEM}, and the file holds 2, past the 1 UNEXPLAINED gives it' for line in (1, 6)])
+            self.assertEqual(guards.problems(path, BARE.replace('int f(void);', '/* why */\nint f(void);')), [
+                f'{path}: each #ifdef NONMATCHING side that holds code gives its reason: take the file out of '
+                'UNEXPLAINED'])
+        with mock.patch.object(guards, 'UNEXPLAINED', {path: 3}):
+            self.assertEqual(guards.problems(path, BARE + BARE.replace('int f', 'int g')), [
+                f'{path}: 2 #ifdef NONMATCHING sides hold code and no reason, where UNEXPLAINED gives 3: lower its '
+                'count to 2'])
 
     def test_reads_each_spelling_of_a_path_as_its_file(self):
         directory = guards.EXPLAINED[0]
         for spelling in (f'./{directory}a.c', f'{directory}./a.c', os.path.abspath(f'{directory}a.c')):
             with self.subTest(spelling=spelling):
                 self.assertEqual(guards.problems(spelling, BARE), [f'{spelling}:1: {PROBLEM}'])
-                with mock.patch.object(guards, 'UNEXPLAINED', frozenset([f'{directory}a.c'])):
+                with mock.patch.object(guards, 'UNEXPLAINED', {f'{directory}a.c': 1}):
                     self.assertEqual(guards.problems(spelling, BARE), [])
 
 
 class TheTree(unittest.TestCase):
-    def test_each_unexplained_file_lies_under_explained_and_still_fails_the_rule(self):
-        for path in sorted(guards.UNEXPLAINED):
+    def test_each_unexplained_file_lies_under_explained_and_holds_its_count_of_sides_without_a_reason(self):
+        for path, count in sorted(guards.UNEXPLAINED.items()):
             with self.subTest(path=path):
                 self.assertTrue(path.startswith(guards.EXPLAINED))
-                self.assertTrue(guards.unexplained((ROOT / path).read_text(encoding='latin-1')))
+                self.assertGreater(count, 0)
+                self.assertEqual(len(guards.unexplained((ROOT / path).read_text(encoding='latin-1'))), count)
 
 
 class Main(TreeTest):

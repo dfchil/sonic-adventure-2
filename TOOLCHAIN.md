@@ -1,73 +1,67 @@
 # Toolchain
 
-The build reconstructs each of the game's binaries from source and disc-derived data, verifies it against the original, and accounts for every byte. Much of the complexity comes from SHC: moving an include can move a variable, and combining two sources can move a literal pool.
+The matching build reconstructs every binary of the Japanese Dreamcast release from C, assembly, and disc-derived data, verifies it byte for byte against the original disc, and accounts for every byte. Two paths bring disc bytes into an image: linked objects whose initializers were extracted from the disc, and direct `disc` rows copied straight from the original—including ranges of code where needed. Every verification step below tracks that distinction.
 
-[README.md](README.md#build) gives the build commands and requirements. [CONTRIBUTING.md](CONTRIBUTING.md) covers changes to the matching sources. [PORTS.md](PORTS.md) describes the GCC build.
+[README.md](README.md#build) gives commands and host requirements; [CONTRIBUTING.md](CONTRIBUTING.md) covers editing matching sources; [PORTS.md](PORTS.md) describes the separate GCC Dreamcast build.
 
 ## Build and verification
 
-From the `.gdi` in `orig/`, or the one `GDI` names, make extracts the files `orig/` lacks. It installs the extracted files in `orig/` only after they all match their hashes in `SHA256SUMS`. `make unpack` does just the extraction and check.
-
 ### Build model
 
-An **image** is a binary as it links, decompressed if the disc stores it as PRS. The originals are in `orig/`. Each image has a directory under `config/` for its [tables](#image-tables).
+An **image** is a binary as it links—decompressed if the disc stores it as `.PRS`—and **image bytes** are the bytes of that linked binary (distinct from the compressed `.PRS` stream hashed at the end). Each image has a directory under `config/` for its [tables](#image-tables), and originals live in `orig/` (make verifies files extracted from a `.gdi` against `SHA256SUMS` before installing them in `orig/`).
 
-1. Each source builds to one object, `build/obj/PATH.obj`. A C source's **route** in [`config/compilers.mk`](config/compilers.mk) selects the compiler, flags and headers. C normally compiles straight to an object. Sources with [assembly](#assembly) or a [patch](#patched-sources) go through the assembler.
-2. [`tools/link.py`](tools/link.py) links the object once for each image that places it. `src/system/task.c` links to `build/link/1st_read/src/system/task.bin`. The same `modules/shared/motions.c` object links at the addresses of 35 overlays: `build/link/stg03/modules/shared/motions.bin` in STG03 and a separate link in each of the other 34.
-3. For a `.PRS` file, prskit decompresses the original.
-4. [`tools/splice.py`](tools/splice.py) builds the image from zeros. It places the linked sources, takes the ranges marked `disc` from the original, and checks each range against the original.
-5. For a `.PRS` file, prskit compresses the new image. `make` checks each rebuilt file against its original's hash in `SHA256SUMS`.
+1. Each source builds to `build/obj/PATH.obj` (or under `build/stub/` for a stub build). A C source's **route** in [`config/compilers.mk`](config/compilers.mk) selects its compiler, flags and headers; ordinary C compiles directly to an object, while sources with [assembly](#assembly) or a [patch](#patched-sources) go through `asmsh`.
+2. [`tools/link.py`](tools/link.py) links each object once per placing image: `src/system/task.c` links to `build/link/1st_read/src/system/task.bin`, while `modules/shared/motions.c` compiles once and links at 35 different overlay addresses (`build/link/stg03/modules/shared/motions.bin`, etc.).
+3. For `.PRS` files, `build/prskit` decompresses the original.
+4. [`tools/splice.py`](tools/splice.py) builds the image from zeros, places linked sources, copies `disc` ranges from the original, and verifies every range against the original.
+5. For `.PRS` files, `build/prskit` compresses the rebuilt image. Finally, `make` checks every rebuilt file against its original's hash in `SHA256SUMS`.
 
-A source with disc-derived initializers builds twice. Its stub link fixes their layout without the disc; its full link supplies their values ([Stub and full links](#stub-and-full-links)).
+Sources with disc-derived initializers build twice: a disc-free stub link fixes their layout, and the full link supplies values from the disc ([Stub and full links](#stub-and-full-links)).
 
 ### What writes each byte
 
-Each stored byte has one writer:
+Every stored byte of an image has exactly one writer:
 
 | Writer | Bytes |
 |---|---|
-| Source | The linked object's code and data, except where a `disc` row takes precedence. |
-| Disc | The original bytes in a `disc` row, whether code or data. |
-| Storage | Bss inside the file, stored as zeros. |
-| Fill | Zeros in a gap the [fill rules](#fill) account for. |
+| Source | The linked object's code and data (including objects with disc-derived initializers), except where a `disc` row overrides it. |
+| Disc | Original bytes copied directly from a `disc` row, whether code or data. |
+| Storage | Bss stored inside the file as zeros. |
+| Fill | Zeros in a gap justified by the [fill rules](#fill). |
 
-A `disc` row can cover part of a source. The object still links whole, but only the disc writes those bytes in the image. If the linked bytes match throughout the range, the splice rejects the row.
+A `disc` row can mask part of a source: the object still links whole, but the disc writes those bytes in the final image. If the linked object already matches throughout a `disc` row, the splice rejects the row as unnecessary.
 
-A missing writer or a second writer fails the splice. Without the disc, `make check` runs `tools/splice.py --check` to check coverage outside bss and each linked source's size against its placements.
+Any missing writer or overlapping writer fails the splice. Without the disc, `make check` runs `tools/splice.py --check` to verify coverage outside bss and check each linked source's size against its placements.
 
 ### Whole link
 
-`make relink` links each image's objects together with R32's lnk. In a source's own link, outside references take their addresses from the tables. In the whole link, lnk resolves references between objects using their exports and lays out their sections by size and alignment. [`tools/relink.py`](tools/relink.py) applies the same `disc` rows and compares the result with the splice, byte for byte. A difference can locate a misplaced object, a gap counted as fill, or a wrong section bound.
+`make relink` links each image's objects together with R32's `lnk`. Unlike per-source links (which take external addresses from `symbols.txt`), the whole link resolves cross-object references from exports and lays out sections by size and alignment. [`tools/relink.py`](tools/relink.py) applies the same `disc` rows and compares the result byte for byte with the splice, catching misplaced objects, bad fill assumptions, or wrong section bounds (agreement on masked `disc` bytes is not independent reproduction).
 
-lnk places inputs of one section name in input order. In STG03, `modules/shared/messenger.c` precedes `modules/shared/messenger_art.c` in constants but follows it in data. There is also a `CUPGRADE` section from `modules/shared/upgrade.c` between two runs of `C`. The whole link gives later runs distinct section names and splits a run where the input order reverses. `make relink V=1` lists these substitutions.
+Because `lnk` places inputs of one section name in input order, `relink.py` must split reversed section runs: in `STG03`, `modules/shared/messenger.c` precedes `modules/shared/messenger_art.c` in `C` but follows it in `D`, and `modules/shared/upgrade.c`'s `CUPGRADE` sits between two runs of `C`. `relink.py` gives later runs distinct section names; `make relink V=1` lists these substitutions.
 
 ### Shift test
 
-`make shift` takes each whole link that matches and links it twice more, shifted by different multiples of 32 bytes. References into the main executable stay fixed, including `stage_slot` in a stage's own table. Each aligned 32-bit word must move by both shifts or keep its value under both. Words touched by a `disc` row are skipped.
+`make shift` links every matching whole link twice more at two different 32-byte-aligned base shifts. In overlays, references to main-executable symbols stay fixed (including `stage_slot` in a stage's table). Every aligned 32-bit word not touched by a `disc` row must either shift by both offsets or remain invariant under both.
 
-A fixed word is a candidate address if its value lies between the image's base and the first 32-byte boundary at or past its end, inclusive. This includes the workspace at the end of a stage and the land buffers of four Chao areas. The test recognizes all three views of RAM: `0x0c…`, `0x8c…` and `0xac…`.
+A fixed word is a candidate address if it falls between the image base and the first 32-byte boundary at or past the end of its last section, inclusive of both endpoints and including bss (a stage's workspace and four Chao areas' land buffers start right on that boundary), in any of RAM's three views (`0x0c…`, `0x8c…`, `0xac…`).
 
-An address that should move takes a name in `symbols.txt` and an `extern` declaration in the source. [`config/kept.txt`](config/kept.txt) gives the reason for keeping any other candidate, including data that only looks like an address. The test rejects both an unexplained candidate and a reason with no candidate. `build/relink/fixed.txt` lists the words, their writers and their reasons.
+Addresses that should move take a `symbols.txt` entry and `extern` (or `.IMPORT` in `.src`). Any other candidate (including integers that happen to look like addresses) needs an entry in [`config/kept.txt`](config/kept.txt); unexplained candidates and stale reasons both fail. `build/relink/fixed.txt` lists all checked fixed words.
 
 ### Accounting
 
-Counts are of stored bytes per image. An object in 35 overlays counts 35 times. Bss past the end of a file counts nowhere. `make V=1` prints each image's code and data by writer; the totals must add up to the image's size.
+All counts are of stored bytes per image (an object placed in 35 overlays counts 35 times; bss past file end counts nowhere). `make V=1 -W tools/splice.py` prints each image's code and data by writer, summing to the image's size. `make progress` updates the table in `README.md` (grouped by `AREAS` in [`tools/progress.py`](tools/progress.py)); `make check` verifies it is current.
 
-`make progress` writes the code table in README.md; `make check` checks that it is current. `AREAS` in [`tools/progress.py`](tools/progress.py) groups the images into the table's rows.
+**Code bytes** are stored bytes in sections starting with `P`, minus linker fill (the main executable's 48-byte entry sits in `DSGLH` and counts as data):
 
-**Code bytes** are the stored bytes of sections starting with `P`, less linker fill. The main executable's 48-byte entry is in `DSGLH` and counts as data.
+- **Assembly:** `.src` files, SHC-emitted functions and expansions for inline bodies, and `#pragma asm` instructions plus the pool data they load (located via `asmsh` listings).
+- **C:** All remaining C-compiled code, including patched sources.
+- **From the disc:** Code covered by `disc` rows (taking precedence over any masked source).
 
-- **Assembly:** code from `.src` files, the functions SHC writes for inline bodies, their expanded copies, and the instructions and data of `#pragma asm` blocks. The asmsh listing shows where each copy appears.
-- **C:** the rest of the code compiled from C, including patched sources.
-- **From the disc:** code under `disc` rows.
+Shares in each row round down to a tenth of a percent, with the last nonzero share in table order (C, assembly, disc) taking the remainder; any other nonzero share below 0.1% prints `<0.1%`. The headline is the **All** row's C and assembly combined.
 
-The shares in each row round down to a tenth of a percent, with one exception. The last nonzero share in table order (C, assembly, disc) takes the rest. A nonzero share below a tenth reads `<0.1%`. The headline is the **All** row's C and assembly together.
+**Assembly-basis share** (the line below the table) is the share of the **All** row's assembly bytes covered by a non-`open` [`@asm` tag](TAGS.md#assembly), counted per placement and rounded down to a tenth of a percent. A `.src` function runs from its label to the next function label or section end (including its pool and padding); a C pool word counts when every instruction loading it belongs to non-`open` assembly.
 
-The line under the table gives the share of the **All** row's assembly bytes covered by a non-`open` [`@asm` tag](TAGS.md#assembly) on a `.src` function, an inline body or a `#pragma asm` block. It counts each placement, as the table does, and rounds down to a tenth of a percent. A `.src` function runs from its label to the next function's, so its pool and padding count with it. A pool word in a C source counts where every instruction that loads it is tagged assembly.
-
-**Initialized data** excludes stored bss. The sources' own C and assembly supply 1,078,563 bytes, disc-derived initializers 64,392,617, direct disc copies 20,498 and linker fill 11,192. The initializer count covers the data and texts in each source's `offsets/` table, excluding bss and any bytes a `disc` row supplies. `make progress` prints these counts.
-
-Of the direct copies, 20,441 bytes are in runs of data in five stages. The other 57 are at section edges where alignment doesn't account for the gap.
+**Initialized data** excludes stored bss. `make progress` breaks it down across source-owned C/assembly, disc-derived initializers (`offsets/` entries excluding bss and `disc` rows), direct disc copies (runs of data and unaligned section-edge bytes), and linker fill.
 
 ## Images and placement
 
@@ -80,25 +74,17 @@ Of the direct copies, 20,441 bytes are in runs of data in five stages. The other
 | `0x8c500000` | `0x0c500000` | `CHAO.PRS`, in the stage slot |
 | `0x8c9c0000` | `0x0c9c0000` | A Chao area, beside `CHAO.PRS` |
 
-All overlays are stored as PRS. `0x0c000000` and `0x8c000000` are two views of the same RAM. The `config/` tables use linked addresses.
+All overlays are stored as `.PRS`. `0x0c000000` and `0x8c000000` alias the same RAM; `config/` tables use linked addresses. Overlays also carry SDK members that `1ST_READ.BIN` lacks (such as `sdk/runtime/logf.c`).
 
-An overlay carries the library members it calls that the main executable lacks. For example, 52 overlays link `sdk/runtime/logf.c`.
-
-`sdk/shinobi/strt1.src` writes two tables of section bounds in the main executable: one at the start of `C` (`0x8c0cd860`), the other at the start of `CSG` (`0x8c179e8c`). They give the layout of the game's sections, the SDK sections and the three `PSGSFD` sections after `DSG32`.
-
-Each stage-slot overlay opens with its name and pointers to its init, exit and step functions. A stage's object list follows, with a second list in `STG05` for two players. A Chao area opens with its name and a pointer to its step function, then its object list if it has one. [`loader.h`](src/system/loader.h) declares both heads; the main executable reads the first kind and the Chao program reads the second.
-
-Each overlay's `head.c` places its head in `DHEAD` with `#pragma section HEAD`. Code starts on a 32-byte boundary after this section, 32 bytes into the image or 64 in `STG05`. The overlay's `fill.txt` accounts for the zeros from the end of `DHEAD` to the start of code.
-
-Constants (`C`) and initialized data (`D`) normally follow the code in that order. `OTHERPRINT` has data before constants. `CHAOSTGRACE` has `B` between code and constants. `C` and `D` start at their first placement and may include linker fill after their last.
-
-`CHAOSTGKINDER`, `STG13`, `STG25`, `STG26` and `STG28` also have a section between `C` and `D`. The tables call it `DATA`; the file doesn't store section names. `#pragma section ATA` puts data there and `-section=c=DATA` puts constants there.
-
-In `CHAOSTGKINDER` the modem library's code is in `PSG`. The image records the bounds of `DSG_INIT_` and `DSG_END_` at `0x0c9fb670`. Its startup clears two bss ranges from the table at `0x0c9fb690`; the second, `BSG`, is past the end of the file.
+- **Main executable:** `sdk/shinobi/strt1.src` writes two section-bound tables—one at the start of `C` (`0x8c0cd860`) and one at the start of `CSG` (`0x8c179e8c`)—giving the layout of game sections, SDK sections, and the three nonempty `PSGSFD` sections after `DSG32`.
+- **Usual overlay layout:** Each overlay's `head.c` places its header ([`loader.h`](src/system/loader.h)) in `DHEAD` via `#pragma section HEAD`; code starts on a 32-byte boundary after it (32 bytes in, or 64 in `STG05`), with any zeros between them accounted for in `fill.txt`. Constants (`C`) and initialized data (`D`) normally follow code in that order and may end with trailing linker fill.
+- **Named exceptions:** `OTHERPRINT` puts `D` before `C`; `CHAOSTGRACE` puts `B` between code and `C`. `CHAOSTGKINDER`, `STG13`, `STG25`, `STG26` and `STG28` have an extra section between `C` and `D` that tables name `DATA` (the binary stores no section names; `#pragma section ATA` places data there and `-section=c=DATA` places constants there). `CHAOSTGKINDER` also carries Katana R10 `ppp.lib` and R11b `modem.lib` (`PSG`), records `DSG_INIT_`/`DSG_END_` bounds at `0x0c9fb670`, and clears two bss ranges (`B` then `BSG` after file end) from `0x0c9fb690`.
 
 ### Image tables
 
-`tools/config.py` reads the tables in each image's `config/` directory. Ranges include `START` and exclude `END`. Write a linked address as `0x` and eight lowercase hex digits. `#` starts a comment.
+`tools/config.py` reads `splits.txt`, `symbols.txt` and optional `bounds.txt` in each image's `config/` directory. Ranges are half-open `[START, END)`, addresses are `0x` plus eight lowercase hex digits, and `#` starts a comment.
+
+`fill.txt` accounts for inter-section gaps. [`data.txt`](PORTS.md#data-tables) declares direct-disc data (consumed by [`tools/names.py`](tools/names.py), by the splicer for filename-pool [fill](#fill), and in full by the GCC build); `data_sources.txt` lists data sources for the [GCC link](PORTS.md#link-time-optimization).
 
 #### `splits.txt`
 
@@ -109,186 +95,104 @@ SOURCE SECTION START END
 disc SECTION START END
 ```
 
-For example:
-
-```text
-file                    1ST_READ.BIN
-P                       0x8c010080  0x8c0cd860
-src/collision/polygon.c P           0x8c0129c0  0x8c017c74
-```
-
-One `file` row gives the uppercase disc path. Section rows don't overlap. A name starting with `P` marks code and one starting with `B` marks bss.
-
-Source and `disc` placements run in address order inside their output sections. Use `INPUT:OUTPUT` where an object's section name differs from the output name. Each input section goes to one output section. The source's first and last rows for that input give its extent. Every section holding object bytes needs a placement. No object may write outside its rows.
-
-Source rows don't overlap. A `disc` row lies wholly inside one source row or outside them all. Bss doesn't take `disc` rows.
+One `file` row gives the uppercase disc path. Section rows don't overlap; names starting with `P` mark code and names starting with `B` mark bss. Source and `disc` placements run in address order inside their output sections (use `INPUT:OUTPUT` when input and output section names differ; each input section maps to one output section, and every nonempty object section needs a placement). Source rows don't overlap; a `disc` row lies wholly inside one source row or outside all of them, and never in bss.
 
 #### `symbols.txt`
 
-`ADDRESS NAME` gives a symbol its C name, without the object format's leading underscore. Rows run in address order. Names are unique; several may share an address. An image with no names doesn't need a `symbols.txt`.
-
-Overlays inherit the main executable's names unless their own tables override them. A symbol need not lie inside the image: `config/chao/symbols.txt` places `stage_slot` at `0x8c500000` for `modules/shared/field.c`. Each row names a symbol an object defines or uses, a name the image's `data.txt` declares, or a function that `tools/words.py` measures.
+`ADDRESS NAME` binds a C name (without the leading underscore the linker adds) in address order. Names are unique; multiple names may share an address (put a primary name before any second name, since `tools/words.py` uses the first row). Overlays inherit `1ST_READ.BIN`'s names unless overridden, and a symbol may lie outside the image (e.g. `stage_slot` at `0x8c500000` in `config/chao/symbols.txt`). Every row names an object import/export, a `data.txt` name, or a function measured by `tools/words.py`.
 
 #### `bounds.txt`
 
-`SECTION START END` gives the bounds the image records for a section. Rows run in address order, with ties in link order. An empty section such as `D32` has equal bounds. A nonempty section starts with its `splits.txt` row and can end before trailing fill or a final `disc` range. For example, `PSGSFD00` ends with `sdk/sofdec/mpvabdec.src`, two bytes short of the row's end.
-
-`tools/link.py` uses these bounds for objects with `STARTOF` or `SIZEOF` relocations. It puts an empty section with no placement at its recorded start. If an object's section begins at the output section's recorded start, `tools/link.py` reserves space up to the recorded end.
-
-#### Other tables
-
-`fill.txt` accounts for gaps between sections. [`data.txt`](#disc-data-tables) describes data placed directly from the disc. `data_sources.txt` lists data sources for the [GCC link](PORTS.md#link-time-optimization).
+`SECTION START END` gives the bounds the binary itself records for a section, in address order (ties in link order). Empty sections such as `D32` have equal bounds. A nonempty section begins at its `splits.txt` start and may end before trailing fill or a final `disc` range—for example, `PSGSFD00` ends with `sdk/sofdec/mpvabdec.src`, two bytes before its `splits.txt` row ends. `tools/link.py` uses `bounds.txt` to satisfy `STARTOF`/`SIZEOF` queries and reserve space up to the recorded end.
 
 ### Fill
 
-The linker rounds the end of one object's section up to the alignment of the next object's section. The end includes space the object reserves. Between two sources in the same section, the splice counts the gap as fill only if that rounding gives the second source's start and the bytes are zero.
+The linker rounds one object's section end (including reserved space) up to the next object's section alignment. Between two sources in the same section—or at a section boundary where the first ends its section and the second starts the next (stored data sections start on at least 4-byte alignment)—zeros matching that rounding count as fill. Gaps at bss edges never count as fill.
 
-At a section boundary, the same rule applies when the preceding source ends the first section and the next source starts the second. Stored data sections start on at least four-byte alignment. Gaps at bss edges do not count as fill.
+A `disc` row normally exposes no alignment, except for complete `texture_filename` pools in `C` declared by `data.txt` (SHC 4-byte-aligns each string); the splicer checks fill on both sides and rejects any `disc` row covering only justified zero fill (non-zero bytes at the same alignment remain disc bytes).
 
-A `disc` row usually doesn't give an object's size or alignment. One exception is a complete pool of `texture_filename` strings in `C`: `data.txt` places the pool and SHC starts each string on a four-byte boundary. The splicer checks the fill on either side. A `disc` row covering only justified zero fill is rejected. Other bytes at the same alignment still belong to the disc.
-
-A row in `fill.txt` establishes both edges of a gap between sections:
+Each `fill.txt` row establishes both edges of an inter-section gap (rows using `inputs` carry a `SHA256` pinning the ordered input list; the splice verifies gap bytes against the disc):
 
 | Row | What sets the edges |
 |---|---|
-| `SECTION NEXT END_WORD START_WORD` | Two words from linked sources give the end and start in `bounds.txt`. The placements meet those bounds. |
-| `SECTION NEXT inputs SHA256 TARGET WORD` | The inventory accounts for every input of `SECTION`, at its size and alignment. A relocated word points to the first input of `NEXT`. |
-| Same row with `TARGET` set to `C32` or `CSG32` | The startup object declares an empty intervening section aligned to 32 bytes. Its `STARTOF NEXT` relocation places the following section. |
-| `DHEAD P inputs SHA256 EXPORT WORD` | The head is one complete input. Its relocated function pointer and the export's offset give the start of the first code object. |
+| `SECTION NEXT END_WORD START_WORD` | Linked-source words give the end and start in `bounds.txt`, which placements meet. |
+| `SECTION NEXT inputs SHA256 TARGET WORD` | The inventory accounts for every input of `SECTION` at its size and alignment; a relocated word points to the first input of `NEXT`. |
+| Same row with `TARGET` set to `C32` or `CSG32` | Startup declares an empty 32-byte-aligned intervening section whose relocated `STARTOF NEXT` word sets the next section's start. |
+| `DHEAD P inputs SHA256 EXPORT WORD` | The head (with any trailing object lists) is one input; its relocated function pointer and export offset set the first code object's start. |
 
-`SHA256` pins the input list in order. The splice checks the gap's bytes against the disc.
-
-Padding on R13's `game` route also distinguishes objects. After a literal pool, R13 pads to the next function with `NOP`s inside an object. After the final pool it rounds up the object's size instead, so the space links as zeros. A section ending with an instruction ends there: `src/draw/fade.c` ends at `0x8c056f50` and linker fill runs to `0x8c056f60`. Where the padding doesn't decide a seam between objects, record the other evidence beside the row.
+On R13's `game` route, padding also signals object seams: after an interior literal pool R13 pads to the next function with `NOP`s, whereas after the final pool it rounds the object size up (linking as zeros). A section ending on an instruction ends right there (`src/draw/fade.c` ends at `0x8c056f50`, with fill to `0x8c056f60`). Where padding doesn't decide a seam, record the evidence beside the row.
 
 ## Compiling the sources
 
 ### Releases
 
-Five Hitachi releases build the binaries under wibo. Katana release numbers refer to the Dreamcast SDK, not the compiler.
+Five Hitachi SHC releases run under wibo (Katana release numbers name the Dreamcast SDK, not SHC):
 
 | Release | SHC version | Builds |
 |---|---|---|
 | R08 | 5.1 Release 8 | Kindergarten's PPP Link Control Protocol member |
 | R11 | 5.1 Release 11 | Ninja's C members, except Kamui's |
-| R13 | 5.1 Release 13 | The game, the C runtime and the remaining SDK sources |
-| R26 | 5.0 Release 26 | The modem library's C members |
-| R32 | 5.0 Release 32 | All assembly and links, with asmsh, lnk and cnvs |
-
-R32's cnvs converts the link to S-records for `tools/link.py`.
+| R13 | 5.1 Release 13 | The game, C runtime, and remaining SDK sources |
+| R26 | 5.0 Release 26 | Modem library C members |
+| R32 | 5.0 Release 32 | All assembly and links (`asmsh`, `lnk`, and `cnvs` for S-records) |
 
 ### Flags
 
-[`config/compilers.mk`](config/compilers.mk) assigns sources to routes. A directory's route applies to sources under it unless a more specific route matches. A C source without a route fails the build. The common flags are `-cpu=sh4 -endian=little -fpu=single -round=nearest -define=DREAMCAST`; the table gives additions and exceptions.
+[`config/compilers.mk`](config/compilers.mk) assigns every C source under `src/`, `sdk/` or `modules/` to a route (unassigned sources fail the build). Common flags are `-cpu=sh4 -endian=little -fpu=single -round=nearest -define=DREAMCAST`:
 
-| Route | Sources | Changes to the common flags |
-|---|---|---|
-| `game` | `src/`, `modules/` | `-speed -macsave=0 -extra=a=1800` |
-| `plain` | Unoptimized game sources, including `src/draw/debug_draw.c` | `-optimize=0 -size -macsave=0 -extra=a=1800` |
-| `plain_aggressive` | `modules/event/model_burst.c` | `plain` plus `-aggressive=2` |
-| `aggressive` | `src/system/util.c`, `src/player/sonic.c` | `game` plus `-aggressive=2` |
-| `noinline` | `src/sound/sound.c` | `game` plus `-noinline` |
-| `vertex_colors` | `modules/shared/vertex_colors.c` | `game` with `-cpu=sh3e` instead of `-cpu=sh4` |
-| `sdk` | `sdk/` | `-size -macsave=0 -section=p=PSG,c=CSG,d=DSG,b=BSG` |
-| `mpvspeed` | Sofdec video decoder members, including `sdk/sofdec/mpv_err.c` | `-speed -section=p=PSG,c=CSG,d=DSG,b=BSG` |
-| `mpvlib` | `sdk/sofdec/mpv_lib.c`, `sdk/sofdec/mpvadec.c` | `mpvspeed` plus `-noinline -noloop -macsave=0` |
-| `rnv2` | Movie renderer members, including `sdk/middleware/rnv2mvf.c` | `-optimize=0 -macsave=0 -section=p=PSG,c=CSG,d=DSG,b=BSG` |
-| `ninja` | `sdk/ninja/` | Same as `sdk` |
-| `kamui` | `sdk/ninja/*_kamui_lib.c` | `-speed -noloop -macsave=0 -extra=a=800 -section=p=PSG,c=CSG,d=DSG,b=BSG` |
-| `modem` | `sdk/modem/` | `sdk` plus `-extra=a=400` |
-| `backup` | `sdk/backup/` | `-optimize=0 -size -macsave=0` |
-| `network` | `sdk/network/` | `-size -macsave=0` |
-| `network_lcp` | `sdk/network/ppp_lcp.c` | Same as `network` |
-| `network_data` | Four Network SDK members, including `sdk/network/ppp_fcs.c` | `network` plus `-section=c=DATA` |
-| `runtime` | `sdk/runtime/` | None |
-| `runtime64` | Double-precision runtime members, including `sdk/runtime/_xti.c` | Omit `-fpu=single -round=nearest` |
-
-`vertex_colors` uses the SH-3E scheduler for the D8 color setter. Its 22 bytes use instructions shared with SH-4. R32's asmsh assembles the three adjacent functions for SH-4.
-
-`-fpu=single` gives `double` the behavior of `float`. `-round=nearest` rounds float constants to the nearest value rather than toward zero. `-aggressive=2` lets SHC multiply by a reciprocal instead of dividing by a constant.
-
-`-noinline` leaves only the inlining requested by `#pragma inline`. `-noloop` keeps loops rolled and `-macsave=0` omits the save and restore of `MACL` and `MACH`. Bit `0x800` in `-extra` aligns code to 32 bytes. `-extra=a=400` enables the SH-4 workaround that inserts a `NOP` after a copy into R0 outside a delay slot.
-
-asmsh takes `-cpu=sh4 -endian=little -sjis -private` for every assembly. `-private` admits `FSCA`.
+- `-fpu=single` makes `double` behave as `float`; `-round=nearest` rounds float constants to nearest instead of toward zero; `-aggressive=2` replaces constant divides with reciprocal multiplies.
+- `-noinline` restricts inlining to `#pragma inline`; `-noloop` prevents loop unrolling; `-macsave=0` omits saving `MACL`/`MACH`.
+- `-extra` bit `0x800` aligns code to 32 bytes; `-extra=a=400` inserts the SH-4 `NOP` workaround after a copy into `R0` outside a delay slot.
+- `vertex_colors` uses the SH-3E scheduler for its 22-byte D8 color setter while `asmsh` assembles the three adjacent functions for SH-4.
+- `asmsh` always takes `-cpu=sh4 -endian=little -sjis -private` (`-private` enables `FSCA` and `FSRRA`).
 
 ### Running SHC
 
-SHC, asmsh, lnk and cnvs are 32-bit Windows programs. `WIBO` selects wibo (1.2.0). `R08`, `R11`, `R13` and `R26` name the directories with `shc.exe` and its supporting files. `R32` supplies `asmsh.exe`, `lnk.exe` and `cnvs.exe`, in lowercase.
-
-Keep hyphens out of source paths and use one dot in a source filename. A compile fails on an error or an unlisted warning; a link fails on any message.
+SHC, `asmsh`, `lnk` and `cnvs` are 32-bit Windows binaries. `WIBO` selects wibo (1.2.0 by default); `R08`, `R11`, `R13`, `R26` and `R32` point to directories containing `shc.exe` and its support files (`R32` also holds lowercase `asmsh.exe`, `lnk.exe` and `cnvs.exe`). Keep hyphens out of source paths and use a single dot in source filenames. Any error or unlisted warning fails compilation; any error or warning fails linking.
 
 ### C for SHC
 
-SHC reads C89. For an uninitialized variable, the first declaration fixes its order in bss. An `extern` in a header counts. Initialized variables follow definition order. Moving an include can move a variable.
+SHC compiles C89. Variables in bss follow **first-declaration order** (including `extern` declarations in headers), while initialized variables follow definition order—moving an `#include` can move a variable.
 
-SDK sources follow their members' export lists: external linkage for an exported name, `static` otherwise. SHC can fold a `static const` into its uses where it would load an external constant. Shared helpers defined `static` under `#pragma inline` expand at their calls without a separate function.
-
-SHC puts strings used by code before strings used only in initializers. In `modules/shared/grind_rail.c` an unreachable block names the SET editor captions to keep them among the code's strings.
-
-Folded float expressions use the route's rounding too. In `modules/shared/dirt.c`, `1.0F / LIFE_STEPS` gives `0x3c888889`.
+SDK sources match their members' export lists (external linkage for exports, `static` otherwise); SHC may fold `static const` into uses and expands `static` `#pragma inline` helpers without emitting a standalone function. SHC emits strings used by code before strings used only in initializers (in `modules/shared/grind_rail.c`, an unreachable block references SET editor captions to keep them in the code-string pool). Folded float constants also obey the route's rounding (`1.0F / LIFE_STEPS` in `modules/shared/dirt.c` folds to `0x3c888889`).
 
 ### Second names
 
-A second name has its own declaration and a `symbols.txt` row at the same address as the first. Put it after the first name: `tools/words.py` uses the first row to name a function. Second names serve three needs:
+A second name has its own C declaration and `symbols.txt` row at the same address (placed after the primary name):
 
-- **A function address held in a register.** `modules/shared/enemy_chaos.c` needs the addresses of four of its own functions in registers. Each function has external linkage and a second name that the source declares but doesn't define. The linker accepts the external reference if it points to an exported code label in the same object. For a new name of this kind, show that the caller matches with the callee outside the source and differs with it defined.
-- **A call with an extra argument.** `kyoko_draw` passes a `Float` after the bits that `draw_control_set` takes. `modules/shared/enemy_kyoko.c` calls it as `draw_control_set_float`; `config/1st_read/symbols.txt` binds both names to the same function.
-- **Data accessed through another type.** `modules/shared/parked_car.c` copies `modifier_volume_box_model` through the array declaration `modifier_volume_box_model_array` in `modules/shared/modifier_volume.h`.
+- **Function address held in a register:** `modules/shared/enemy_chaos.c` declares second names for four of its own exported functions; `tools/link.py` allows self-object external code references. Before adding one, verify the caller matches with the callee external and differs when defined locally.
+- **Call with an extra argument:** `modules/shared/enemy_kyoko.c` calls `draw_control_set` as `draw_control_set_float` to pass an extra `Float` at the same address.
+- **Data accessed through another type:** `modules/shared/parked_car.c` accesses `modifier_volume_box_model` via the array alias `modifier_volume_box_model_array` in `modules/shared/modifier_volume.h`.
 
 ### Variants
 
-A shared source compiles once and links in several images. A **variant** compiles the same text into a second object. `STG23`, `STG25`, `STG26` and `STG28` contain both `modules/shared/wood_box.c` and `modules/shared/wood_box_e.c`. The second copy works on models with texture names ending in `e`.
-
-The variant renames the exports and sets any parameters before it includes the source. Private names stay the same. Each object has its own placements and exported names; the variant's static functions don't take `symbols.txt` rows. A variant that imports data has its own offsets and bindings, as `modules/stg18/lagoon_lens_flare.c` does for Wild Canyon's lens flare in Dry Lagoon.
+Unlike a shared source (one object linked into many images), a **variant** compiles the same source text into a second object with renamed exports and overridden parameters before `#include` (`modules/shared/wood_box.c` and `modules/shared/wood_box_e.c` in `STG23`/`STG25`/`STG26`/`STG28`). Variants have their own placements, exports, offsets and bindings (`modules/stg18/lagoon_lens_flare.c`).
 
 ### Assembly
 
-R32's asmsh assembles three forms of source:
+R32's `asmsh` assembles standalone **`.src` files**, plus the assembly SHC emits for C **inline bodies** (`#pragma inline_asm`, expanded at direct C calls and also emitted standalone with 4-byte alignment and `RTS`/`NOP` when non-`static`) and **`#pragma asm` blocks** placed among or inside C functions.
 
-- A **`.src` file** is standalone assembly in asmsh syntax.
-- An **inline body** is a C function under `#pragma inline_asm`. SHC expands it at each call. For a non-`static` body it also emits a separate function, adding alignment to 4, an `RTS` and a `NOP` after the body. A `static` body exists only at its expansions.
-- A **`#pragma asm` block** places instructions among C functions or inside one.
-
-SHC normally writes objects with `-code=machinecode`. For inline assembly it writes `build/obj/PATH.src` with `-code=asmcode` and asmsh assembles the result.
-
-[Accounting](#accounting) uses the listing, `build/obj/PATH.lis`, to locate the emitted functions, expansions and pragma instructions in the object. An alignment or reservation directive doesn't emit an instruction word. [TAGS.md](TAGS.md#assembly) describes the `@asm` tags.
+Ordinary C compiles directly with `-code=machinecode`; sources with inline assembly compile to `build/obj/PATH.src` (or under `build/stub/obj/`) with `-code=asmcode` and assemble through `asmsh`. [Accounting](#accounting) reads the `build/obj/PATH.lis` listing to locate emitted assembly (excluding alignment/reservation directives). See [TAGS.md](TAGS.md#assembly) for `@asm` rules.
 
 ### Patched sources
 
-`PATCHED` in `config/compilers.mk` names the C sources that need a patch to SHC's assembly text. `build/shckit` applies the source's `.patches` to `build/obj/PATH.src`; asmsh assembles `build/obj/PATH_patched.src`.
+`PATCHED` in `config/compilers.mk` lists C sources whose SHC assembly text (`build/obj/PATH.src`) is patched by `build/shckit` into `build/obj/PATH_patched.src` before assembly:
 
-- **`sdk/ninja/njControl.c`** takes [align-pool](https://github.com/reshaped/shckit/blob/02d9f1191426d38fb9c230a2293a36f8ed3e3996/docs/patches.md#align-pool). R11 emits the member's instructions but starts the first long of its pool at `0x8c1188fc`. The image has a `NOP` at `0x8c1188fa`, four zero bytes, then the long at `0x8c118900`. The patch changes the pool layout in the text; it doesn't read any bytes from the image.
+- **`sdk/ninja/njControl.c`** takes [align-pool](https://github.com/reshaped/shckit/blob/02d9f1191426d38fb9c230a2293a36f8ed3e3996/docs/patches.md#align-pool). R11 emits the member's instructions but starts the first long of its pool at `0x8c1188fc`, whereas the image has a `NOP` at `0x8c1188fa`, four zero bytes, and the long at `0x8c118900`. The patch adjusts pool layout in the assembly text and reads no bytes from the original image.
 
 ### Warned sources
 
-`WARNED` in `config/compilers.mk` names sources with an accepted SHC warning. The source's `.warnings` lists the numbers allowed. The build fails if SHC reports an unlisted warning or doesn't report a listed one.
+`WARNED` in `config/compilers.mk` lists sources with exact accepted SHC warning numbers in `.warnings` (any unlisted warning or missing listed warning fails the build). `sdk/ninja/njQuaternionEx.c` accepts warning 1016 ("Argument mismatch") for passing `NJS_MATRIX cur` to `st_ext`/`ld_ext`: passing four rows changes 108 of 223 words, casting or using `void *` changes 211, and a union changes 43.
 
-`sdk/ninja/njQuaternionEx.c` draws warning 1016, “Argument mismatch”, for passing `cur`, an `NJS_MATRIX` of sixteen floats, to `st_ext` and `ld_ext`. The intrinsics take four rows. Passing four rows changes 108 of the function's 223 words; casting the rows at both calls or passing `void *` changes 211, and using a union changes 43. Passing the bare matrix produces the matching code.
+### The modem library
 
-### Kindergarten's SDK members
-
-`CHAOSTGKINDER` contains members of Katana R10's `ppp.lib` and R11b's `modem.lib`. Each source below builds as one C object with its data and has no `disc` row inside its placements:
-
-| Library | Sources | Route |
-|---|---|---|
-| PPP | `sdk/network/ppp_chap.c`, `ppp_ipcp.c`, `ppp_pap.c` | `network` |
-| PPP | `sdk/network/ppp_lcp.c` | `network_lcp` |
-| Modem | `sdk/modem/tci_modm.c`, `atcom.c`, `ee_drver.c` | `modem` |
-
-A member's literal pools can serve more than one function. In `tci_modm.c`, `TCI_timer` loads the address of `TCI_timer_10ms` from the pool after `TCI_tx_response`. The four PPP members place their protocol records and names in `DATA`.
-
-#### The modem library
-
-`sdk/modem/` builds the C++ modem library from C. The suffix of a library name starts with `__`. A class name, if present, comes next, length first. `F` introduces the parameter types: `v` for none, `c` for `char`, `s` for `short`, `i` for `int`, `l` for `long`, `U` for unsigned and `P` for pointer. The return type comes from the code and its callers, not the name ([Names](CONTRIBUTING.md#names)).
-
-Five members supply constructor entries in `DSG_INIT_`; two supply destructor entries in `DSG_END_`. The C sources place function pointers there with `#pragma section`. Kindergarten calls the constructors after it clears bss and the destructors as it exits, skipping null and -1 entries. The `dteapi` entries construct and destroy its `CmiStatic`.
+`sdk/modem/` reconstructs Kindergarten's C++ modem library members in C. Mangled suffixes open with `__`, an optional length-prefixed class name, and `F` followed by parameter codes (`v` void, `c` char, `s` short, `i` int, `l` long, `U` unsigned, `P` pointer); return types are recovered from code and callers. In C, free functions take their unmangled name, methods take `CLASS_NAME` with `struct CLASS *` first, constructors are `CLASS_ct` returning their first argument, and destructors are `CLASS_dt`, with SDK types for the remaining parameters. Five members place constructor pointers in `DSG_INIT_` and two place destructor pointers in `DSG_END_` via `#pragma section`. [`network.c`](modules/chaostgkinder/network.c) calls both tables.
 
 ## Imported data
 
 ### What a source declares
 
-Values that describe the game's rules belong beside the code: a time limit, a flag, a list of stages. `src/hud/hud.c` puts each time limit beside its stage. Asset values usually come from the disc. Even a kart course made of indices is an asset: `modules/cart/layout.c` declares the five courses and imports their pieces.
-
-A source defines the data in its placements, including assets and records containing pointers. Give an imported datum its type, linkage and full extent. Only its initializer comes from the disc:
+Rule constants (time limits in `src/hud/hud.c`, flags, stage lists) stay beside the code; asset tables (including index-only kart courses in `modules/cart/layout.c`) come from the disc. The source declares the datum's full type, linkage and extent and includes its generated initializer (**body**) as `PATH/NAME.inc` (or `PATH/text.inc` for numbered texts):
 
 ```c
 static Sint16 gold_beetle_node_5_polygons[411] = {
@@ -296,49 +200,37 @@ static Sint16 gold_beetle_node_5_polygons[411] = {
 };
 ```
 
-A chunk list is normally a flat `Sint16` or `Sint32` array. Use a struct where the code names its chunks. The generator treats such a struct as a record.
-
-Five stages also have data placed directly by `disc` rows: Versus land in STG19, flag supports in STG21 and STG23, and paintings and filenames in STG25 and STG26. An `extern` lets code use a name at one of those addresses without defining the data.
-
-### Data initializers
-
-The generated initializer is a **body**. For datum `NAME` in `DIR/PATH.c`, the include is `PATH/NAME.inc`. For example, `sdk/modem/ee_drver.c` includes `modem/ee_drver/eeprom_profile_registers.inc` in a `static const Uint8` array. The source's [offsets table](#the-offsets-table) locates the array inside its object's `CSG` section.
-
-#### Stub and full links
-
-The stub build compiles with includes from `build/stub/` and doesn't require the disc. Numbers are zero except for selectors and stop records. Pointers name their targets; named strings have placeholders of the right width. `make check` uses this build.
-
-The full build compiles the same source on the same route, with values from the original in `build/gen/`. For every image that places the source, `make` compares the two links. Outside the declared data and texts they must agree byte for byte, including instructions and padding. Inside, each stub value must have its prescribed form, with pointer words unchanged. `python3 tools/body_links.py IMAGE SOURCE` checks one pair.
-
-#### Bodies, pointers and texts
-
-[`tools/body_data.py`](tools/body_data.py) turns pointer bindings into C expressions. A function pointer names its function. A pointer to data names the object, member or element at its destination, preferring the outermost expression that fits the field without a cast. For example, a `Sint32 *` can take `egg_key_vertices.head` and an `NJS_CNK_MODEL *` can take `&flag_blue_frames[0].mesh`.
-
-The full build checks each pointer word against the target's linked address plus its offset. A null field must be zero. An integer field holding a known address in a 32-bit word is rejected: the address needs a relocation.
-
-A **named text** is one string literal. The source includes `text.inc` and uses its macro, as `modules/advertise/main_menu.c` passes `MAIN_MENU_ARCHIVE` to `texture_load_pvm`. The offsets table places the string and the bindings give its width. Stub placeholders of the same width differ so SHC won't pool them. In a body, a pointer to a string names the string's macro.
-
-**Numbered texts** (`TEXT_1`, `TEXT_2`, …) supply strings inside a file-scope datum. A `char` array takes them in order; a struct of `char` arrays takes one per member. In a string bank, each text before the last includes the null and padding up to the next string. The last string must end in a null with only zeros after it. The stub defines numbered texts as `""`.
-
-For a binary32 field, the generator writes the shortest decimal in significant digits that rounds to the stored value without relying on a tie. It preserves the sign of zero. A subnormal, infinity or NaN needs a placement that preserves its bits rather than a float literal.
-
-A chunk model's `plist` or `vlist` binding identifies a flat array as a polygon or vertex list. The full build walks its chunks through `NJD_CE`, which must be the last element. Vertex counts and widths must fit the chunks.
+Chunk lists are normally flat `Sint16`/`Sint32` arrays, or structs when code names individual chunks. Five stages also leave data in direct `disc` rows without defining an object—Versus land in `STG19`, flag supports in `STG21`/`STG23`, and paintings/filenames in `STG25`/`STG26`—referenced via `extern` declarations.
 
 #### Runs of data
 
-A data-only source can hold a **run**: consecutive data placed in the same order by the same images. A run ends at code, a change of images, a fill gap or a change of pointer bank. A string run in `C` can join the run that names it if the same images place both and neither refers to another such run. One run can contain more than one original object.
+A data-only source can hold a **run** of consecutive data placed in the same order by the same images (one run may span multiple original objects). A run ends at code, a change of images, a fill gap, or a change of target pointer bank; a `C` string run can join the run naming it when both share the same images and neither points outside. Each datum takes its declared type or [`tools/kinds.py`](tools/kinds.py) type (external linkage if used elsewhere). Unknown interior bytes form an array of the widest integer type whose alignment skips only leading zeros (counted as linker [fill](#fill)). Identical runs across stages can share a source in `modules/shared/` (such as [`dat_effect_object_0.c`](modules/shared/dat_effect_object_0.c)).
 
-Each datum takes its declared type, or the type its kind gives in [`tools/kinds.py`](tools/kinds.py). Data used from another source have external linkage. A run beside its bank of names can go in the bank's source if that source doesn't define a function and serves every image that places the run.
+### Data initializers
 
-Interior bytes with no known use form an array of words, halfwords or bytes. The array uses the widest element type whose alignment skips only zero bytes at the start of the range. Those zeros count as linker [fill](#fill). Identical runs beside the same source in several images can share a source in `modules/shared/`, such as [`dat_effect_object_0.c`](modules/shared/dat_effect_object_0.c).
+#### Stub and full links
+
+The pipeline separates layout measurement from disc values:
+
+1. **Authored declarations and bindings** generate stub includes under `build/stub/` with no disc required (zeros for numbers except selectors and stop records, real pointer targets, and distinct fixed-width placeholders for named strings). The stub is generated from the bindings—**not** from the measured offsets table.
+2. **Stub listings** measure each item's offset and size. `make offsets` updates the tracked tables under `offsets/`; `make check` independently re-measures into `build/offsets/` and verifies exact agreement with the tracked files.
+3. **The full build** compiles the same source on the same route using disc values generated under `build/gen/`. At every placing image, `make` compares the stub and full links: outside declared items every byte (code and padding included) must match identically; inside declared items every stub value must hold its prescribed form and every pointer word must match (`python3 tools/body_links.py IMAGE SOURCE` checks one pair).
+
+#### Bodies, pointers and texts
+
+- **Pointers:** [`tools/body_data.py`](tools/body_data.py) emits function pointers by function name and data pointers by object/member/element expression. The full build verifies every pointer word against target address plus offset, requires unbound pointer fields to be zero, and rejects integer fields containing a named 32-bit address.
+- **Named texts:** One string literal per macro via `text.inc` (such as `MAIN_MENU_ARCHIVE` in `modules/advertise/main_menu.c`); `offsets/` records its location, `.bindings` gives its width, and equal-width stub placeholders differ so SHC won't pool them.
+- **Numbered texts (`TEXT_1`, `TEXT_2`, …):** Strings inside a file-scope `char` array or struct of `char` arrays; each entry before the last includes its null and padding up to the next string, the last ends with null plus zeros, and the stub defines them as `""`.
+- **Floats:** Normal binary32 fields emit the shortest decimal in significant digits that rounds to the stored value without a tie, keeping the sign of `-0.0`; subnormals, infinities and NaNs require a bit-preserving placement rather than float literals.
+- **Chunk lists:** A chunk model's `plist` or `vlist` binding to the start of a same-source flat array identifies a polygon or vertex list; the full build walks chunks through `NJD_CE` (which must be last) and verifies vertex counts and widths.
 
 ### Offsets tables
 
-Each body source has a measured table under `offsets/`. Its bindings file supplies information the assembler or compiler listing doesn't give, such as a pointer target or a string width.
+Each body source has a machine-measured offsets table and an optional authored bindings file under `offsets/`.
 
 #### The offsets table
 
-`offsets/PATH.txt` places items in the input sections of `PATH.c`:
+`offsets/PATH.txt` records items by section offset (`0x` + 8 lowercase hex digits) and decimal byte size without overlap:
 
 ```text
 datum NAME SECTION OFFSET SIZE
@@ -346,76 +238,50 @@ text MACRO SECTION OFFSET SIZE
 entry NAME SECTION OFFSET SIZE
 ```
 
-`OFFSET` is the byte offset from the start of the source's section, written as `0x` followed by eight hex digits. `SIZE` is decimal bytes. Items don't overlap. From `offsets/sdk/modem/ee_drver.txt`:
-
-```text
-datum  eeprom_profile_registers  CSG  0x00000000  40
-datum  eeprom_initial_header      CSG  0x00000028  12
-```
-
-A `datum` can be a variable or the constant template SHC uses to initialize an automatic array. A `text` size includes the terminating null. An `entry` places the first two bytes of a static function named by a pointer binding. The table also places private uninitialized data used as pointer targets. Other targets need an address in the image tables, including static data with an initializer written directly in C.
-
-`make offsets` measures the tables from stub listings, writes missing or changed tables and removes ones that no body source owns. Don't edit them by hand. The stub reads the bindings, not the offsets. `make check` measures the tables again under `build/offsets/` and compares them with the tracked files.
+A `datum` is a variable or SHC's constant template for an automatic array; `text` size includes the terminating null; `entry` marks the first two bytes of a `static` function targeted by a binding. Private uninitialized pointer targets also appear here (other targets live in `symbols.txt`). Never edit `offsets/*.txt` by hand—run `make offsets`.
 
 #### The bindings file
 
-`offsets/PATH.bindings` uses these rows:
+`offsets/PATH.bindings` supplies information listings do not carry:
 
 | Row | Meaning |
 |---|---|
-| `pointer DATUM OFFSET TARGET` | The word at `OFFSET` in `DATUM` relocates to `TARGET`, a name in scope or a text macro. Append `+0x` and a byte offset for a pointer past its start. A pointer field without a row is null. |
-| `text MACRO SIZE` | The named string occupies `SIZE` bytes including its terminating null. |
-| `selector DATUM.FIELD CONSTANT` | Keep this integer field at `CONSTANT` in the stub. The full build checks it against the original. |
-| `stop TABLE [FIELD] CONSTANT` | A negative constant ends an array of signed integers. For an array of records, `FIELD` names the field that holds the constant in the final record. The stub puts the stop first, making the table empty. |
-| `include NAME` | Read `layouts/NAME.bindings` here. Shared files can include other shared files. |
+| `pointer DATUM OFFSET TARGET` | Relocates the word at `OFFSET` in `DATUM` to `TARGET` (name in scope or text macro, plus optional `+0x<hex>` byte offset without leading zeros; unbound pointer fields are null). |
+| `text MACRO SIZE` | Named string occupies `SIZE` bytes including its terminating null. |
+| `selector SUBOBJECT CONSTANT` | Keeps integer field `SUBOBJECT` (e.g. `buttons[1].box.id`) at `CONSTANT` in the stub and verifies it in the full build. |
+| `stop TABLE [FIELD] CONSTANT` | Ends a signed integer or record array with a negative constant (`FIELD` names the field in the final record); the stub puts the stop first. |
+| `include NAME` | Includes `layouts/NAME.bindings` (which may include other shared files). |
 
-For example, `offsets/modules/shared/dirt.bindings` gives a texture name its width and binds a pointer to it:
+Example from `offsets/modules/shared/dirt.bindings`:
 
 ```text
 text     DIRT_MATERIAL_01  12
 pointer  dirt_texname      0x00000000  DIRT_MATERIAL_01
 ```
 
-Write a `pointer` row's target as a name and an optional byte offset, not as a C expression such as `&NAME` or `NAME[0].member`. [`tools/relocate.py`](tools/relocate.py) rewrites rows with targets in those C forms.
+Write `pointer` targets as `NAME[+0xOFFSET]`, never as C expressions like `&NAME` or `NAME[0].member`.
 
-### Disc data tables
+## Hashes
 
-For the stages with directly placed assets, [`tools/names.py`](tools/names.py) reads names from `data.txt`. The splicer uses the table's filename pools to account for [fill](#fill); it copies the data itself from the original. The GCC build reads the whole table: [Data tables](PORTS.md#data-tables) gives its rows and rules.
+`tools/SHA256SUMS` pins external inputs (wibo, SHC archives, lint wheels, GCC toolchain sources, SH4ZAM, and vendored tools). Refresh a vendored tool with `python3 tools/vendor.py TOOL COMMIT` and check with `make test`.
 
-## Maintenance
-
-### Incremental builds
-
-An object rebuilds when its source, an included header or its compile route changes. A link reruns when its object, placements or symbol addresses change. A splice reruns when an input link or the image's `splits.txt` changes.
-
-### Hashes
-
-`tools/SHA256SUMS` pins outside inputs: wibo, the SHC archives, the lint wheels, the GCC toolchain sources, SH4ZAM and the vendored tools. When you change a pin, name the input's release or commit. `python3 tools/vendor.py TOOL COMMIT` refreshes a vendored tool; `make test` checks the copied files.
-
-`SHA256SUMS` at the root records originals and linked sources, one `HASH  PATH` per line in `LC_ALL=C sort -k 2` order. A rebuilt file such as `build/SONIC2/STG13.PRS` is checked against its original's line.
+`SHA256SUMS` at the root records originals and linked sources in `LC_ALL=C sort -k 2` order (rebuilt binaries such as `build/SONIC2/STG13.PRS` are verified against their original's line):
 
 | Line | What it covers | Checked by |
 |---|---|---|
-| Original in `orig/` | The file as stored on the disc | Each goal that reads it; `make` also checks the rebuilt file |
-| `build/link/`, source without bodies | The complete linked source, including bytes masked by `disc` rows in the image | `make check`, `make source` |
-| `build/link/`, body source | The full link with disc-derived values | `make`, `make source` |
-| `build/stub/link/` | The stub link, at the addresses of every image that places the source | `make check`, `make` |
+| Original in `orig/` | File as stored on disc | Every goal that reads it except `make test`; `make` also checks the rebuilt file |
+| `build/link/`, source without bodies | Complete linked source, including bytes masked by `disc` rows | `make check`, `make source` |
+| `build/link/`, body source | Full link with disc-derived values | `make`, `make source` (when every placing image places some of its code) |
+| `build/stub/link/` | Stub link at every placing image's addresses | `make check`, `make` |
 
-[`tools/sums.py`](tools/sums.py) checks the manifest's contents and order; a missing or stale entry fails the check. [Adding a source](CONTRIBUTING.md#adding-a-source) covers new lines and [What passing means](CONTRIBUTING.md#what-passing-means) covers changes to a recorded hash.
+[`tools/sums.py`](tools/sums.py) verifies manifest contents and sort order. See [Adding a source](CONTRIBUTING.md#adding-a-source) for adding lines and [What passing means](CONTRIBUTING.md#what-passing-means) for changing recorded hashes.
 
-### Lint
+## Lint
 
-The pinned clang-format and clang-tidy wheels are for x86-64 Linux and macOS. `make lint` checks formatting in `src/`, `modules/`, `sdk/`, `engine/` and `tests/kernels/`, except for the upstream `tests/kernels/sh4_fpu_approx.h`. `make format` formats those files in place without moving includes. Keep inline assembly and hand-aligned tables between `/* clang-format off */` and `/* clang-format on */`.
+`make lint` checks formatting with pinned x86-64 Linux and macOS clang-format wheels across `src/`, `modules/`, `sdk/`, `engine/` and `tests/kernels/` (excluding upstream `tests/kernels/sh4_fpu_approx.h`). Run `make format` to format in place, keeping `/* clang-format off */` blocks intact.
 
-clang-tidy reads the C sources in `src/`, `modules/` and `sdk/` with stub initializers and neither console switch defined. shckit checks and lints the `.src` files. [`tools/decls.py`](tools/decls.py) checks declarations across sources and headers. The [tag checks](TAGS.md#what-lint-checks) report a file and line; they don't scan `.inc` files.
+clang-tidy analyzes C sources in `src/`, `modules/` and `sdk/` using stub initializers with neither `DREAMCAST` nor `NONMATCHING` defined. `shckit` checks `.src` files, [`tools/decls.py`](tools/decls.py) checks cross-file declarations, [`tools/asms.py`](tools/asms.py) checks port [`asm` statements](PORTS.md#extended-assembly), and [`tools/tags.py`](tools/tags.py) runs the [tag checks](TAGS.md#what-lint-checks).
 
-### Tools
+## Tools
 
-| Task | Command |
-|---|---|
-| Splice every image and show its bytes by writer | `make V=1 -W tools/splice.py` |
-| Count differing words by function | `make source SOURCE=PATH` |
-| Compare whole links with splices and list section substitutions | `make relink V=1` |
-| Measure the body offsets again | `make offsets` |
-
-The host C compiler builds `build/gdi` to extract the disc's files, `build/prskit` to decompress and compress PRS, and `build/shckit` to check assembly and patch SHC's text.
+The host C compiler builds three native tools from vendored sources: `build/gdi` (disc extraction and rebuild), `build/prskit` (PRS decompression and compression), and `build/shckit` (assembly inspection, linting, translation, and SHC patching).

@@ -8,9 +8,9 @@ from unittest import mock
 
 import dc_extracted
 import dc_iso
-from disc import disc_map, sha256
+from disc import MARK, disc_map, sha256, work
 from support import ROOT, TreeTest
-from test_dc_disc import compile_gdi, compile_prskit, compress_prs
+from test_dc_disc import compile_gdi, compile_prskit, compress_prs, loads_table
 
 
 def digest(data):
@@ -23,21 +23,22 @@ class ExtractedDiscTests(TreeTest):
         self.assertEqual(len(dc_extracted.inventory(path)), 2568)
         self.assertEqual(sha256(path), '6aa182e69856ba8cfbfb017fe7b7c7b6c879c02693faf2dcef106b38e008f9ef')
 
-    def test_complete_directory_bootstrap_and_payload_readback(self):
+    def extraction(self, base):
+        """Write a small Japanese extraction at base, its inventory, and two
+        programs that replace its own, with their manifest. Return the
+        manifest, the bootstrap, the extraction's files and the programs."""
         compile_gdi()
         compile_prskit()
         # The commercial leadout would leave a sparse gigabyte-sized file.
         # The small volume exercises the same directory layout and writer.
         self.enter_small_volume()
-        base = Path('retail')
         root = Path('build/dc')
-        output = root / 'disc'
         manifest = root / 'manifest.txt'
         bootstrap = bytearray(16 * dc_iso.SECTOR)
         bootstrap[:16] = b'SEGA SEGAKATANA '
         bootstrap[0x38:0x40] = b'0000000 '
         bootstrap[0x60:0x70] = b'1ST_READ.BIN    '
-        originals = {'1ST_READ.BIN': b'boot', 'IP.BIN': bytes(bootstrap),
+        originals = {'1ST_READ.BIN': b'boot', 'IP.BIN': bytes(bootstrap), 'SONIC2/LIGHT.BIN': b'light',
                      'SONIC2/STAGE.PRS': compress_prs(b'stage'), 'SONIC2/TEXT.PRS': compress_prs(b'asset')}
         stage = hashlib.shake_256(b'points').digest(2100)
         programs = {'1st_read': ('1ST_READ.BIN', b'new boot'), 'stage': ('SONIC2/STAGE.PRS', stage)}
@@ -53,6 +54,14 @@ class ExtractedDiscTests(TreeTest):
             self.write(root / name, optical)
             records.append(f'{image}  {digest(b"linked")}  {digest(data)}  {digest(optical)}  {name}\n')
         self.write(manifest, ''.join(records))
+        loads_table(self, 'SONIC2/LIGHT.BIN', 'file', 2048)
+        return manifest, bytes(bootstrap), originals, programs
+
+    def test_complete_directory_bootstrap_and_payload_readback(self):
+        base = Path('retail')
+        root = Path('build/dc')
+        output = root / 'disc'
+        manifest, bootstrap, originals, programs = self.extraction(base)
         dc_extracted.build(manifest, base, output)
         record = json.loads((output / 'disc.txt').read_text())
         self.assertEqual(record['source'], 'extracted')
@@ -98,6 +107,28 @@ class ExtractedDiscTests(TreeTest):
         with mock.patch.object(dc_extracted, 'disc_map', return_value=({}, [])):
             with self.assertRaisesRegex(ValueError, 'boot entry differs'):
                 dc_extracted.verify_track(output, {}, {}, bootstrap)
+
+    def test_an_extraction_whose_file_outgrows_its_room_is_refused(self):
+        base = Path('retail')
+        output = Path('build/dc/disc')
+        manifest, _, _, _ = self.extraction(base)
+        loads_table(self, 'SONIC2/LIGHT.BIN', 'file', 1024)
+        with self.assertRaisesRegex(ValueError, 'LIGHT.BIN: its 5 bytes take 1 sectors, past its room at '
+                                                'config/loads.txt:1, FILE_BYTES, 1024 bytes'):
+            dc_extracted.build(manifest, base, output)
+        self.assertFalse(output.exists())
+        loads_table(self, 'SONIC2/LIGHT.BIN', 'file', 2048)
+        dc_extracted.build(manifest, base, output)
+
+    def test_an_extraction_in_the_work_a_build_deletes_is_refused(self):
+        output = Path('build/dc/disc')
+        base = work(output) / 'retail'
+        manifest, _, originals, _ = self.extraction(base)
+        # work a killed build left, which the next build of output deletes
+        self.write(work(output) / MARK, b'')
+        with self.assertRaisesRegex(ValueError, f'which holds its input {base}$'):
+            dc_extracted.build(manifest, base, output)
+        self.assertEqual({name: (base / name).read_bytes() for name in originals}, originals)
 
     def test_a_source_that_changes_after_layout_names_the_change(self):
         for planned, stored, error in ((b'a', b'ab', 'changed size'), (b'ab', b'a', 'changed size'),

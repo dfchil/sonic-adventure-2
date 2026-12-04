@@ -90,13 +90,12 @@ void port_load(Uint8 flags);
 #define WAIT_MOST 480
 /* a loop's call after each step of a frame it may split, with the steps the
  * frame has taken and the draw that makes its picture. a null draw refuses
- * splitting: at step 1 it prevents the frame's first picture, and at a later
- * step it ends engagement for subsequent frames. after the first of
- * SPLIT_STEPS steps in a frame of HELD_BLANKS blanks, where the split is
- * engaged, it draws that picture with pillarbox's bands and the readout over
- * it, as frame_end does the frame's own, renders it and flips to it at the
- * next blank. pillarbox then stands again. while frame_render_off is TRUE it
- * shows none */
+ * splitting for the frame and ends engagement; at step 1 it also shows no
+ * first picture. after the first of SPLIT_STEPS steps in a frame of
+ * HELD_BLANKS blanks, where the split is engaged, it draws that picture with
+ * pillarbox's bands and the readout over it, as frame_end does the frame's
+ * own, renders it and flips to it at the next blank. pillarbox then stands
+ * again. while frame_render_off is TRUE it shows none */
 void present_step(int done, void (*draw)(void));
 /* TRUE while present_step draws a split frame's first picture, and FALSE
  * otherwise. a draw whose own store a step reads skips the store while it

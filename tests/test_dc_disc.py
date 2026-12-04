@@ -35,6 +35,17 @@ def compress_prs(data):
         return packed.read_bytes()
 
 
+def loads_table(test, name, form, room):
+    """Write test's tree a config/loads.txt of one load, which reads the
+    disc's file name as form into a room of room bytes, and the headers and
+    source the table reads."""
+    test.write('sdk/include/shinobi.h', '#define GDD_FS_SCTSIZE 2048\n')
+    test.write('src/system/areas.h', '#define WORK_AREA ((Uint8 *)0x8c300000)\n'
+                                     f'#define WORK_AREA_END ((Uint8 *)0x8c500000)\n#define FILE_BYTES {room}\n')
+    test.write('src/load.c', 'FILE_BYTES\n')
+    test.write('config/loads.txt', f'{name}  {form}  within  src/system/areas.h  FILE_BYTES  src/load.c  the file\n')
+
+
 def fixture(directory):
     """One Katana data track with a boot program, an overlay and an adjoining sound file."""
     directory.mkdir()
@@ -115,28 +126,51 @@ class DiscTests(TreeTest):
             self.write(directory / disc.RECEIPT, json.dumps({'format': disc.FORMAT, 'files': ['track.bin']}))
         self.write(disc.work(out) / 'game.gdi', 'original')
         for directory in (out, disc.previous(out), disc.work(out)):
-            with self.assertRaisesRegex(ValueError, 'contains the original disc'):
+            with self.assertRaisesRegex(ValueError, f'{directory}: a build of {out} can delete this directory, '
+                                                    f'which holds its input {directory}/game.gdi'):
                 disc.build(Path('manifest.txt'), directory / 'game.gdi', out)
         self.assertEqual(set(out.parent.iterdir()), {out, disc.previous(out), disc.work(out)})
 
     def test_a_build_reclaims_the_work_a_killed_build_left(self):
         out = Path('release/alpha')
         self.write('release/.alpha.work/disc/track.bin', b'abandoned')
+        self.write(f'release/.alpha.work/{disc.MARK}', b'')
         self.write('release/.alpha-unrelated/track.bin', b'kept')
         with disc.staged_disc(out) as staged:
             self.write(staged / 'track.bin', b'new')
         self.assertEqual(set(out.parent.iterdir()),
                          {out, out.parent / '.alpha.lock', out.parent / '.alpha-unrelated'})
         self.assertEqual((out / 'track.bin').read_bytes(), b'new')
+        # a build killed before it marked its work left it empty
+        out = Path('release/beta')
+        disc.work(out).mkdir()
+        with disc.staged_disc(out) as staged:
+            self.write(staged / 'track.bin', b'new')
+        self.assertEqual((out / 'track.bin').read_bytes(), b'new')
+        self.assertFalse(disc.work(out).exists())
 
-    def test_rebuild_with_real_gdi_preserves_media_and_checks_programs(self):
+    def test_a_build_keeps_a_work_directory_no_build_marked(self):
+        out = Path('release/alpha')
+        self.write('release/.alpha.work/retail/IP.BIN', b'kept')
+        with self.assertRaisesRegex(ValueError, 'release/.alpha.work: holds no work of a build of release/alpha'):
+            with disc.staged_disc(out):
+                pass
+        self.assertEqual(Path('release/.alpha.work/retail/IP.BIN').read_bytes(), b'kept')
+        self.assertFalse(out.exists())
+
+    def release(self):
+        """Write a small Japanese disc, its catalog, and two programs that
+        replace its own, with their manifest. Return the disc's descriptor,
+        its files and the manifest."""
         compile_gdi()
         compile_prskit()
         image, originals = fixture(Path('original disc'))
-        source_track = disc.sha256(image.parent / 'track 3.bin')
+        catalog = {name: hashlib.sha256(data).hexdigest() for name, data in originals.items()}
+        system_area = (image.parent / 'track 3.bin').read_bytes()[:16 * disc.SECTOR]
+        catalog[disc.BOOTSTRAP] = hashlib.sha256(system_area).hexdigest()
+        self.write(disc.CATALOG, ''.join(f'{digest}  {name}\n' for name, digest in sorted(catalog.items())))
         programs = {'1ST_READ.BIN': b'new boot', 'STAGE.PRS': hashlib.shake_256(b'points').digest(2200)}
-        self.write('SHA256SUMS', ''.join(f'{hashlib.sha256(originals[name]).hexdigest()}  orig/{name}\n'
-                                        for name in programs))
+        self.write('SHA256SUMS', ''.join(f'{catalog[name]}  orig/{name}\n' for name in programs))
         manifest = Path('build/dc/manifest.txt')
         records = []
         for name, data in programs.items():
@@ -149,6 +183,12 @@ class DiscTests(TreeTest):
             digest = hashlib.sha256(data).hexdigest()
             records.append(f'{ident}  {disc.sha256(elf)}  {digest}  {hashlib.sha256(optical).hexdigest()}  {name}\n')
         self.write(manifest, ''.join(records))
+        loads_table(self, 'MUSIC.ADX', 'file', 2048)
+        return image, originals, manifest
+
+    def test_rebuild_with_real_gdi_preserves_media_and_checks_programs(self):
+        image, originals, manifest = self.release()
+        source_track = disc.sha256(image.parent / 'track 3.bin')
         out = manifest.parent / 'disc'
         disc.build(manifest, image.parent, out)
         record = json.loads((out / disc.RECEIPT).read_text())
@@ -174,8 +214,62 @@ class DiscTests(TreeTest):
             with self.assertRaisesRegex(ValueError, 'STAGE.PRS SHA-256'):
                 disc.build(manifest, image, out)
         self.assertEqual(disc.sha256(out / 'track 3.bin'), track)
-        sums = Path('SHA256SUMS').read_text().replace(hashlib.sha256(originals['STAGE.PRS']).hexdigest(), '0' * 64)
-        self.write('SHA256SUMS', sums)
+        # a source whose program is another than SHA256SUMS and the catalog name
+        stage = hashlib.sha256(originals['STAGE.PRS']).hexdigest()
+        for path in ('SHA256SUMS', disc.CATALOG):
+            self.write(path, Path(path).read_text().replace(stage, '0' * 64))
         with self.assertRaisesRegex(ValueError, 'STAGE.PRS SHA-256'):
             disc.build(manifest, image, out)
         self.assertEqual(disc.sha256(image.parent / 'track 3.bin'), source_track)
+
+    def test_a_disc_whose_other_bytes_differ_is_not_published(self):
+        image, _, manifest = self.release()
+        out = manifest.parent / 'disc'
+        disc.build(manifest, image, out)
+        published = disc.sha256(out / 'track 3.bin')
+        track, audio = image.parent / 'track 3.bin', image.parent / 'audio.raw'
+        source = track.read_bytes()
+        # an asset changed where it lies, and the bootstrap past the boot
+        # file's name, which gdi doesn't read
+        for offset, error in ((23 * disc.SECTOR, 'MUSIC.ADX SHA-256 differs'),
+                              (0x200, 'track 3.bin: bootstrap differs from IP.BIN')):
+            with self.subTest(error=error):
+                damaged = bytearray(source)
+                damaged[offset] ^= 1
+                track.write_bytes(damaged)
+                with self.assertRaisesRegex(ValueError, error):
+                    disc.build(manifest, image, out)
+                self.assertEqual(disc.sha256(out / 'track 3.bin'), published)
+        track.write_bytes(source)
+        run_gdi = disc.gdi
+
+        def rebuild_then(change):
+            def then(operation, original, *args):
+                result = run_gdi(operation, original, *args)
+                if operation == 'rebuild':
+                    change(Path(args[0]))
+                return result
+            return then
+
+        # the audio the rebuild copied, or its source, other than the source
+        # was as the build began
+        for change, error in ((lambda staged: (staged / 'audio.raw').write_bytes(b'y' * 2352),
+                               'audio.raw: differs from the file it copies'),
+                              (lambda _: audio.write_bytes(b'y' * 2352), 'changed during the disc build')):
+            with self.subTest(error=error), mock.patch.object(disc, 'gdi', side_effect=rebuild_then(change)):
+                with self.assertRaisesRegex(ValueError, error):
+                    disc.build(manifest, image, out)
+                self.assertEqual(disc.sha256(out / 'track 3.bin'), published)
+                audio.write_bytes(b'x' * 2352)
+        disc.build(manifest, image, out)
+
+    def test_a_disc_whose_file_outgrows_its_room_is_not_published(self):
+        image, _, manifest = self.release()
+        out = manifest.parent / 'disc'
+        loads_table(self, 'MUSIC.ADX', 'file', 1024)
+        with self.assertRaisesRegex(ValueError, 'MUSIC.ADX: its 4 bytes take 1 sectors, past its room at '
+                                                'config/loads.txt:1, FILE_BYTES, 1024 bytes'):
+            disc.build(manifest, image, out)
+        self.assertFalse(out.exists())
+        loads_table(self, 'MUSIC.ADX', 'file', 2048)
+        disc.build(manifest, image, out)

@@ -1153,13 +1153,6 @@ static void steer_along_tangent(struct task *boss)
      * nothing reads */
     bigbogy_arena_project(boss, &work->pos, &next);
 #ifdef NONMATCHING
-    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
-    {
-        shz_sincos_t sincos = shz_sincosu16((Uint16)(TANGENT(mover)));
-
-        next.x += speed * sincos.sin;
-        next.z += speed * sincos.cos;
-    }
 #else
     next.x += speed * njSin(TANGENT(mover));
     next.z += speed * njCos(TANGENT(mover));

@@ -6,32 +6,11 @@ Run it from the root, where it reads SHA256SUMS and config/jp-disc.sha256.
 import argparse
 import hashlib
 from pathlib import Path
-import re
 
-from config import fail, rows
+from config import fail
 from dc_iso import HIGH, SECTOR, write_disc
-from dc_manifest import DIGEST, replacements
-from disc import disc_map, receipt, retail_hashes, sha256, staged_disc
-
-
-CATALOG = Path('config/jp-disc.sha256')
-# ISO paths in the Japanese file inventory have a single extension and use
-# uppercase ASCII. Require this spelling before looking up a host file.
-DISC_PATH = re.compile(r'(?:[A-Z0-9_]+/)*[A-Z0-9_]+\.[A-Z0-9]+')
-
-
-def inventory(path):
-    expected = {}
-    for where, fields in rows(path):
-        if len(fields) != 2 or not DIGEST.fullmatch(fields[0]) or not DISC_PATH.fullmatch(fields[1]):
-            raise ValueError(f'{where}: expected SHA256 DISC_PATH')
-        digest, name = fields
-        if name in expected:
-            raise ValueError(f'{where}: duplicate disc file {name}')
-        expected[name] = digest
-    if 'IP.BIN' not in expected:
-        raise ValueError(f'{path}: missing bootstrap IP.BIN')
-    return expected
+from dc_manifest import replacements
+from disc import CATALOG, check_inputs, check_rooms, disc_map, inventory, receipt, retail_hashes, sha256, staged_disc
 
 
 def verify_track(directory, extents, expected, bootstrap):
@@ -60,8 +39,10 @@ def verify_track(directory, extents, expected, bootstrap):
 
 
 def build(manifest, original, out):
+    check_inputs(out, manifest, original)
     manifest_hash = sha256(manifest)
     products = replacements(manifest)
+    check_inputs(out, *(source for source, _ in products.values()))
     retail = retail_hashes()
     catalog_hash = sha256(CATALOG)
     expected = inventory(CATALOG)
@@ -71,8 +52,7 @@ def build(manifest, original, out):
     for name, path in files.items():
         if not path.is_file():
             raise ValueError(f'{path}: missing Japanese disc file')
-    if out.resolve() == original.resolve() or out.resolve() in original.resolve().parents:
-        raise ValueError(f'{out}: destination contains the original disc files')
+    check_inputs(out, *files.values())
     # The copied files are checked as they are written. Check the originals of
     # the programs separately, since their replacements supply those sectors.
     for name, (source, digest) in products.items():
@@ -87,6 +67,7 @@ def build(manifest, original, out):
     bootstrap_hash = hashlib.sha256(bootstrap).hexdigest()
     if bootstrap_hash != expected['IP.BIN']:
         raise ValueError(f'{files["IP.BIN"]}: bootstrap differs from the Japanese inventory')
+    check_rooms(original)
     with staged_disc(out) as staged:
         staged.mkdir()
         extents = write_disc(staged, files, expected, bootstrap)

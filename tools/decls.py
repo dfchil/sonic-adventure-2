@@ -5,17 +5,20 @@ again in a source, and that no file of src/ includes a header of modules/.
 
 FILE is each C source and header to check. A declaration here is one at file
 scope, neither static nor a typedef, of a function without its body or of an
-extern variable without an initializer. A source's outside names are those
-it declares and doesn't define. Each file is read as SHC compiles it and as
-make dc's GCC does, apart from the files it includes, and this fails, naming
-each place, where either compile finds:
+extern variable without an initializer. A function's type may come from a
+typedef that the file declares, or one of the headers. A source's outside
+names are those it declares and doesn't define. Each file is read as SHC
+compiles it and as make dc's GCC does, apart from the files it includes, and
+this fails, naming each place, where either compile finds:
 
 - a name that two sources declare as an outside name;
 - a name that a header declares and a source declares again as an outside
   name;
 - a source or header under src/ that includes a header of modules/: an
   overlay loads and unloads beside the main executable, which can't rely on
-  its declarations.
+  its declarations;
+- a source or header under src/ that names the header it includes by a
+  macro, whose header this can't see.
 
 sdk/network/sg_dpldr.c declares sbExitSystem, which src/system/sbinit.h
 declares too. It is the Network SDK's call into the game, and the network
@@ -39,7 +42,7 @@ from pathlib import Path
 from config import content, fail
 from csource import (LATER, OPENING, STATIC_ASSERT, WORD, Token, Tokens, Typed, blank, bodies as inline_bodies,
                      following, header_names, included, key, matching_side, nonmatching_side, parse, sites)
-from layout import STORAGE, LayoutError, Types
+from layout import ATTRIBUTES, STORAGE, LayoutError, Types, number
 from split import assembly_blocks
 
 # each name that may repeat, by the files that may declare it
@@ -112,7 +115,9 @@ def statements(text):
             depth += {'{': 1, '}': -1}.get(word, 0)
             if depth == 0:
                 held.append('}')
-                if body(held):
+                # an attribute's parentheses, as before a struct's brace,
+                # close no declarator
+                if body(unattributed(held)):
                     found.append((first_line(), held, True))
                     start, held = None, []
             continue
@@ -164,9 +169,33 @@ def declarator(tokens):
         if token in ('[', '='):
             tokens = tokens[:at]
             break
+    # a struct, union or enum's tag follows its keyword, or a macro that follows the keyword, as HELD_ON_8 does on make
+    # dc's side of a guard. The tag's body follows the tag. So neither a name after the keyword nor one before a { is
+    # a declarator's name
     names = [word for at, word in enumerate(tokens) if NAME.fullmatch(word) and word not in KEYWORDS
-             and not (at and tokens[at - 1] in TAGGED)]
+             and not (at and tokens[at - 1] in TAGGED) and tokens[at + 1:at + 2] != ['{']]
     return (names[-1] if names else None), False
+
+
+def unattributed(tokens):
+    """tokens, a declaration's, less GNU's attributes, which declare no name:
+    __attribute__ and its parenthesized list, wherever they stand."""
+    found, at = [], 0
+    while at < len(tokens):
+        if tokens[at] in ATTRIBUTES and tokens[at + 1:at + 2] == ['(']:
+            at = closing(tokens, at + 1) + 1
+            continue
+        found.append(tokens[at])
+        at += 1
+    return found
+
+
+def typedefs(tokens):
+    """The names that tokens, a declaration's less its attributes, give a
+    function's type, where the declaration is a typedef."""
+    if 'typedef' not in unbracketed(tokens):
+        return set()
+    return {name for name, function in map(declarator, split(tokens)) if name and function}
 
 
 def split(tokens):
@@ -194,27 +223,38 @@ def unbracketed(tokens):
     return found
 
 
-def scan(text, gcc=None):
+def scan(text, gcc=None, functions=frozenset()):
     """What text, a C file's, declares and defines at file scope, as two
     {name: line} maps: in every group of each conditional, or with gcc
-    False or True, in the groups skipped() doesn't give."""
+    False or True, in the groups skipped() doesn't give. functions names
+    the typedefs of a function's type that other files declare, by which
+    text can declare a function, as it can by its own."""
     lines = blanked(text).split('\n')
     for at in () if gcc is None else skipped(text, gcc):
         lines[at] = ''
-    declared, defined = {}, {}
+    declared, defined, functions = {}, {}, set(functions)
     for line, tokens, has_body in statements('\n'.join(lines)):
+        tokens = unattributed(tokens)
         outside = unbracketed(tokens)
-        if not tokens or 'typedef' in outside or 'static' in outside:
+        if 'typedef' in outside:
+            functions |= typedefs(tokens)
+        # a static assertion declares no name
+        if not tokens or tokens[0] == '_Static_assert' or 'typedef' in outside or 'static' in outside:
             continue
         if has_body:
             name, _ = declarator(tokens[:tokens.index('{')])
             if name:
                 defined.setdefault(name, line)
             continue
-        for part in split(tokens):
+        for at, part in enumerate(split(tokens)):
             name, function = declarator(part)
+            if not at:
+                # a function's typedef among the specifiers, before the first declarator's name
+                typed = name in part and bool(functions.intersection(part[:part.index(name)]))
             if not name:
                 continue
+            # a declarator of that type that makes no pointer, array or function of it declares a function
+            function = function or typed and part[-1] == name and '*' not in part
             if function or ('extern' in outside and '=' not in part):
                 declared.setdefault(name, line)
             else:
@@ -240,7 +280,7 @@ def skipped(text, gcc):
         if False in groups:
             found.update(range(past, directive.line - 1))
         if directive.name in CONDITIONAL:
-            conditional(directive, opened, macros, types, known)
+            conditional(directive, opened, macros, types, known, gcc)
         elif False not in groups and directive.name in ('define', 'undef') and directive.words:
             name = directive.words[0].text
             if None in groups:
@@ -267,14 +307,20 @@ def resolved(path, quoted, name):
 
 def crossings(path, text):
     """A line for each header of modules/ that text, a file's under src/ at
-    path, includes."""
-    found = []
+    path, includes, and for each #include of it that names its header by a
+    macro, in line order."""
+    found = {}
+    for directive in parse(text).directives:
+        first = directive.words[0] if directive.name == 'include' and directive.words else None
+        if first is not None and first.kind != 'string' and first.text != '<':
+            found[directive.line] = (f'{path}:{directive.line}: #include of {first.text}, a macro, whose header this '
+                                     "check can't see: a file of src/ names the header it includes")
     for directive, quoted, name in header_names(text):
         header = resolved(path, quoted, name)
         if header is not None and header.parts[0] == 'modules':
-            found.append(f'{path}:{directive.line}: includes {header.as_posix()}, a '
-                         "header of the overlays, which the main executable can't rely on")
-    return found
+            found[directive.line] = (f'{path}:{directive.line}: includes {header.as_posix()}, a '
+                                     "header of the overlays, which the main executable can't rely on")
+    return [found[line] for line in sorted(found)]
 
 
 def repeats(files):
@@ -283,10 +329,13 @@ def repeats(files):
     {name: [path:line, ...]}, its headers' places first. files is {path:
     text}."""
     found = {}
+    # the typedefs of a function's type that the headers declare, in any group, by which each file can declare one
+    functions = frozenset(name for path, text in files.items() if path.endswith('.h')
+                          for _, tokens, _ in statements(blanked(text)) for name in typedefs(unattributed(tokens)))
     for gcc in (False, True):
         places = {}
         for path in sorted(files, key=lambda each: (not each.endswith('.h'), each)):
-            declared, defined = scan(files[path], gcc)
+            declared, defined = scan(files[path], gcc, functions)
             for name, line in declared.items():
                 if path.endswith('.h') or name not in defined:
                     places.setdefault(name, set()).add((not path.endswith('.h'), path, line))
@@ -405,7 +454,7 @@ def declarations(path, gcc=False):
                     if directive.start in found[file]:
                         take(found[file][directive.start])
             if directive.name in CONDITIONAL:
-                conditional(directive, opened, macros, types)
+                conditional(directive, opened, macros, types, gcc=gcc)
                 if opened and opened[-1][0] is None:
                     fail(f"{file}:{directive.line}: an #{directive.name} whose test the tool can't evaluate")
             at = stop
@@ -453,12 +502,12 @@ def predefined(gcc):
             for name, value in (GCC_DEFINED if gcc else DEFINED).items()}
 
 
-def conditional(directive, opened, macros, types, known=None):
+def conditional(directive, opened, macros, types, known=None, gcc=False):
     """Apply directive, a conditional's, to opened, as SHC's preprocessor
-    does. opened holds a pair for each conditional open, innermost last:
-    whether the read takes its group, and whether it took one of its groups,
-    each None where the tool can't tell. macros, types and known are
-    tested()'s."""
+    does, or with gcc, make dc's GCC's. opened holds a pair for each
+    conditional open, innermost last: whether the read takes its group, and
+    whether it took one of its groups, each None where the tool can't tell.
+    macros, types and known are tested()'s."""
     if directive.name == 'endif':
         if opened:
             opened.pop()
@@ -476,18 +525,19 @@ def conditional(directive, opened, macros, types, known=None):
     elif took is None:
         opened[-1] = None, None
     else:
-        group = tested(directive, macros, types, known)
+        group = tested(directive, macros, types, known, gcc)
         opened[-1] = group, group
 
 
-def tested(directive, macros, types, known=None):
-    """Whether SHC's preprocessor takes the group that directive opens, in a
-    conditional none of whose groups it took before: True, False, or None
-    where the tool can't tell. It can't where Types can't evaluate an #if's
-    or #elif's test, where the test's expansion leaves a macro's name, as
-    one whose body the tool doesn't know, and with known, the set of the
-    macros whose definition the tool knows, where the test names a macro
-    outside it. macros and types are declarations()'."""
+def tested(directive, macros, types, known=None, gcc=False):
+    """Whether SHC's preprocessor, or with gcc make dc's GCC's, takes the
+    group that directive opens, in a conditional none of whose groups it
+    took before: True, False, or None where the tool can't tell. It can't
+    where Types can't evaluate an #if's or #elif's test, where the test's
+    expansion leaves a macro's name, as one whose body the tool doesn't
+    know, with known, the set of the macros whose definition the tool
+    knows, where the test names a macro outside it, and with gcc, where the
+    test holds an unsigned operand. macros and types are declarations()'."""
     name, words = directive.name, directive.words
     if name == 'else':
         return True
@@ -512,6 +562,13 @@ def tested(directive, macros, types, known=None):
         read = expanded(test, macros)
         if any(word.kind == 'name' and (word.text in macros or known is not None and word.text not in known)
                for word in read):
+            return None
+        # GCC's preprocessor reads each value in 64 bits and converts a signed
+        # operand beside an unsigned one to unsigned, where Types gives SHC's
+        # 32 bits and conversions: GCC gives -1L < 1U as 0, and Types as 1.
+        # Without an unsigned operand, each value Types evaluates lies in
+        # int, and GCC gives it alike
+        if gcc and any(word.kind == 'number' and number(word.text)[1].startswith('unsigned') for word in read):
             return None
         # a name no macro replaces reads as 0
         return bool(types.evaluate(['0' if word.kind == 'name' else word.text for word in read]))
@@ -543,6 +600,11 @@ def define(directive, macros, types):
     macros[name] = parameters, tuple(body)
 
 
+class Painted(Token):
+    """A macro's name that a replacement of its own holds, which the
+    preprocessor never replaces, though a later rescan reads it."""
+
+
 def expanded(tokens, macros, seen=frozenset()):
     """tokens, C's, with each macro of macros replaced as the preprocessor
     replaces it: an object-like macro's name by its body, and a
@@ -551,13 +613,17 @@ def expanded(tokens, macros, seen=frozenset()):
     name's line, and are read again with the tokens after them, so a
     function-like macro's name at a replacement's end takes its arguments
     from those. No macro of seen is replaced, nor one in a replacement of
-    its own, and a function-like macro's name with no arguments after it
-    stays as written, as does a macro whose body the tool doesn't know."""
+    its own, even once an argument holds it, and a function-like macro's
+    name with no arguments after it stays as written, as does a macro whose
+    body the tool doesn't know."""
     # the tokens left to read, the next last, each with the macros its replacement can't replace
     found, ahead = [], [(token, seen) for token in reversed(tokens)]
     while ahead:
         token, hidden = ahead.pop()
-        macro = macros.get(token.text) if token.kind == 'name' and token.text not in hidden else None
+        macro = macros.get(token.text) if token.kind == 'name' and not isinstance(token, Painted) else None
+        if macro is not None and token.text in hidden:
+            found.append(Painted(*token))
+            continue
         if macro is None or macro[1] is None:
             found.append(token)
             continue
@@ -633,7 +699,8 @@ def pasted(left, right):
     reads its text as."""
     text = left.text + right.text
     match = WORD.fullmatch(text)
-    return left._replace(text=text, kind=match.lastgroup if match else 'other')
+    # a new token, which no replacement holds yet
+    return Token(*left)._replace(text=text, kind=match.lastgroup if match else 'other')
 
 
 def quoted(tokens):

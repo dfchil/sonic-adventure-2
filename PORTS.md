@@ -1,6 +1,6 @@
 # Ports
 
-The GCC build compiles the game for the Dreamcast, separately from the [matching build](TOOLCHAIN.md). [README.md](README.md#gcc-port) gives the commands and inputs. [ENGINE.md](ENGINE.md) describes the port's code and features.
+The GCC build compiles the game for the Dreamcast separately from the [matching build](TOOLCHAIN.md). [README.md](README.md#gcc-port) gives commands and disc inputs; [ENGINE.md](ENGINE.md) describes the code and runtime features the port adds.
 
 ## Build model
 
@@ -8,139 +8,119 @@ GCC compiles the same [disc-supplied initializers](TOOLCHAIN.md#data-initializer
 
 | Goal | Product |
 |---|---|
-| `make dc-check` | Builds with stub initializers instead of disc data and doesn't produce an executable. Writes a census of unresolved names for each image and a receipt in `build/dc/check.txt`. |
-| `make dc` | Builds the objects under `build/dc/` with the disc data and writes the censuses in `build/dc/census/`. |
-| `make dc-images` | Links the 68 programs at their load addresses as SH-4 ELFs in `build/dc/images/`. |
+| `make dc-check` | Builds with stub initializers instead of disc data and produces no executable. Writes a census of unresolved names per image and a receipt in `build/dc/check.txt`. |
+| `make dc` | Builds objects under `build/dc/` with disc data and writes censuses in `build/dc/census/`. |
+| `make dc-images` | Links all 68 programs at their load addresses as SH-4 ELFs in `build/dc/images/`. |
 | `make dc-files` | Packs each ELF into its program file at the disc path under `build/dc/` and writes `build/dc/manifest.txt`. |
 | `make dc-disc` | Replaces the program files and writes the GDI and its receipt in `build/dc/disc/`. |
 
-The image, file and disc goals build what they need, but two checks run only under `make dc`: the [address check](#addresses) on the full data and the check of the [Chao archives](#image-layout).
+The image, file and disc goals build their prerequisites, but two checks run only under `make dc`: the full-data [address check](#addresses) and the [Chao archive check](#image-layout) (which runs only when the archives are present in `orig/`, `DISC_FILES` or the `.gdi`).
 
-GCC uses the include directories from each source's route in [`config/compilers.mk`](config/compilers.mk). [`config/dreamcast.mk`](config/dreamcast.mk) selects the `engine/dc/` sources that replace shipped objects (`DC_REPLACED`) or join an image (`DC_ADDED`).
+GCC uses the include directories from each source's route in [`config/compilers.mk`](config/compilers.mk). [`config/dreamcast.mk`](config/dreamcast.mk) selects the `engine/dc/` sources that replace shipped objects (`DC_REPLACED`) or join an image (`DC_ADDED`). Incremental rebuilds key on command text rather than makefile timestamps: each object's `.cmd` file records its flags and recipe text, and link rules depend on comment-stripped makefile text, so changing a flag in [`config/gcc.mk`](config/gcc.mk) rebuilds only the affected objects.
 
 ## Switches
 
-SHC and the port define `DREAMCAST` for SH-4 instructions and console-specific C. Only the port defines `NONMATCHING`. In shared sources, a port-specific change sits under `#ifdef NONMATCHING`, with the matching code in its `#else`. Keep the guard around the declarations or statements that differ.
+Both SHC and GCC define `DREAMCAST` for SH-4 instructions and console-specific C; only the GCC port defines `NONMATCHING`. In shared sources, put port-specific changes under `#ifdef NONMATCHING` with the matching code in `#else`, keeping the guard tight around the differing declarations or statements.
 
-An inline assembly body sits under `#ifdef DREAMCAST`. If the port supplies C instead, the body goes on the matching side.
+Inline assembly bodies sit under `#ifdef DREAMCAST`. When the port supplies C instead, the inline body stays on the matching side.
 
-The port checks bounds on PPP packets and EEPROM offsets in Kindergarten. The modem's AT memory diagnostic stays on the matching side alone. A port branch can also repair a [shipped bug](TAGS.md#bugs): the game compares a new score with a stage's second and third records using only the low 16 bits, so a record of 65,536 or more can lose to a lower score. The port compares whole scores.
+A port branch can also repair a [shipped bug](TAGS.md#bugs): for example, the shipped game compares a new score against a stage's second and third records using only the low 16 bits, letting a record of 65,536 or more lose to a lower score, whereas the port compares full 32-bit scores.
 
 ## Toolchain
 
-With the default `SH_ELF=tools/sh-elf`, make downloads GCC 16.2.0, binutils 2.47, GMP, MPFR and MPC. It checks their hashes against [`tools/SHA256SUMS`](tools/SHA256SUMS) and builds a little-endian, single-precision SH-4 compiler and libgcc. GCC supports link-time optimization (LTO), and binutils loads GCC's linker plugin.
+With the default `SH_ELF=tools/sh-elf`, make downloads stock GCC 16.2.0, binutils 2.47, GMP, MPFR and MPC, verifies them against [`tools/SHA256SUMS`](tools/SHA256SUMS), and builds an unpatched little-endian, single-precision SH-4 compiler and libgcc with LTO and GCC's linker plugin.
 
-`tools/sh-elf/request.txt` records the sources, hashes, host and configure flags. If the receipt is missing or differs from the current request, remove the toolchain and let make rebuild it. Set `SH_ELF` to use another installation with one GCC version and the LTO tools.
+`tools/sh-elf/request.txt` records the sources, hashes, host and configure flags; if a built toolchain's receipt is missing or disagrees with the current request, make refuses it rather than silently reusing it—remove the directory to rebuild. Set `SH_ELF` to use an external toolchain with one GCC version and LTO support. The port is tested only with the default GCC 16.2.0 toolchain, so build playtest discs with the default `SH_ELF`.
 
 ## Flags and warnings
 
-[`config/gcc.mk`](config/gcc.mk) builds most C at `-Os` to fit the programs in the retail memory map. `GCC_HOT` selects `-O2` for loops that run every frame over vertices or particles. A source built with SHC's `-optimize=0` takes `-O0` under GCC.
+[`config/gcc.mk`](config/gcc.mk) builds most C at `-Os` to fit the retail memory map. `GCC_HOT` selects `-O2` for hot per-frame loops (vertices, polygons, particles, objects, collisions and their math); `-O3` previously grew `1ST_READ.BIN` past the sectors the retail disc allocates it. Sources built with SHC's `-optimize=0` take `-O0` under GCC unless `GCC_DRAWN` overrides them (draw-only sources that would otherwise link unoptimized copies of SH4ZAM's inline helpers).
 
-GCC compiles the port's C as GNU C17 with `NDEBUG` defined. It ignores SHC's `#pragma inline` and `#pragma section`, so the modem library's constructor and destructor tables stay in `.data`. Warnings from GNU as or GCC fail the build, including GCC's warnings during the LTO compile.
+GCC compiles the port's C as GNU C17 with `NDEBUG` defined and ignores SHC's `#pragma inline` and `#pragma section` (so modem constructor and destructor tables stay in `.data`). Warnings from GNU as or GCC fail the build, including LTO-time diagnostics. Where inlining makes GCC warn about a local that every reachable game path sets, the non-matching branch initializes the local first.
 
 ## SHC's C under GCC
 
-With `-fno-strict-aliasing`, GCC treats accesses through different types as possible aliases. `-fno-delete-null-pointer-checks` keeps GCC from assuming a pointer is non-null because it was dereferenced. `-fwrapv` makes signed addition, subtraction and multiplication wrap.
+With `-fno-strict-aliasing`, GCC treats accesses through different types as possible aliases; `-fno-delete-null-pointer-checks` keeps null checks even after a pointer has been dereferenced; `-fwrapv` makes signed addition, subtraction and multiplication wrap.
 
-With `-m4-single-only`, a `double` takes four bytes, as it does on SHC's `-fpu=single` routes. The five `runtime64` members use `long double` for eight-byte arithmetic. `-fpack-struct=4` normally preserves SHC's member alignment. `NJS_MATRIX` needs eight-byte alignment for paired `FMOV`s, so structures that contain one use `#pragma pack(8)`.
+With `-m4-single-only`, `double` is 4 bytes (matching SHC's `-fpu=single`); the five `runtime64` members use `long double` for 8-byte floats. `-fpack-struct=4` preserves SHC's member alignment except where `NJS_MATRIX` requires 8-byte alignment for paired `FMOV`s: structures containing one use `#pragma pack(8)` and open with `HELD_ON_8` so GCC warns if another structure misaligns them.
 
-[`machine.h`](sdk/include/machine.h) supplies SHC's intrinsics as SH-4 instructions. Assembly that reads or writes XMTRX is volatile: the FPU's back bank holds the matrix, outside GCC's view.
+[`machine.h`](sdk/include/machine.h) provides SHC's intrinsics as SH-4 instructions; assembly touching `XMTRX` is `volatile` because the back FPU bank lies outside GCC's model.
 
-An integer division or remainder that can take a zero divisor needs a guard. For a zero divisor, SHC's helpers return zero and set `errno` to `EDIV`; libgcc does not set `errno`. The guard says whether the port keeps the shipped behavior or fixes the error.
-
-SHC implements floating-point `<=` and `>=` by negating a strict comparison. With a NaN operand the SHC test succeeds and the C comparison fails. [`point_near` and `point_near_either`](src/object/set.c) use `!(sum > range)` so both compilers give the shipped result.
+**Integer division.** For non-constant 32-bit integer divisions, GCC emits calls to libgcc's `__sdivsi3_i4i` or `__udivsi3_i4i` and computes remainders as `x - x / y * y`. On a zero divisor, libgcc's routines perform a misaligned table load and trigger an SH-4 address error (whereas SHC's helpers return zero). Each image links with `ld --wrap` (`GCC_WRAPPED` in [`config/gcc.mk`](config/gcc.mk)), routing emitted calls through 40-byte wrappers in [`divide.s`](engine/dc/divide.s) that preserve GCC's register contract (clobbering only `R0`, `R1` and `T`), returning zero for a zero divisor and jumping to libgcc otherwise. Emitted helper calls therefore yield `0` for `x / 0` and `x` for `x % 0`, but integer division or remainder by zero remains undefined behavior in C—GCC may fold or eliminate an expression before any call is emitted. Guard both `/` and `%` in C whenever a zero divisor can occur and its result matters.
 
 ## Floats
 
-### Who reads the floats
+Every game C object and the LTO link compile with `-ffast-math -ffp-contract=fast -mno-ieee` ([`config/gcc.mk`](config/gcc.mk)), matching SH4ZAM's archive. GCC assumes finite floats, drops signed-zero guarantees, allows reciprocal and associative transforms, folds constants in round-to-nearest (`-fno-rounding-math`), omits `errno` updates on `sqrtf`, and may fuse products into sums across statements via `FMAC`. Because of these flags, SH4ZAM's approximations and hand-scheduled assembly, float results can differ from the retail build in both gameplay and rendering; [`pad.c`](src/system/pad.c) replays recorded step inputs, so demo replays can drift from retail.
 
-[`config/parts.txt`](config/parts.txt) groups sources by who reads their floating-point results. `play` means a game step reads them or the reader is unknown. `picture` means only the screen uses them. `none` covers other uses, including sound.
+Under `-ffast-math -mno-ieee`, stock GCC compiles relational float inequalities and negated comparisons such as `!(a > b)` to a single `FCMP/GT` without calling libgcc's `__unordsf2` (equality uses `FCMP/EQ`), so a NaN takes the equal-operands branch just as it did on retail. Inherited sites (`vector_angle`, `point_near`, `land_clip_step`) still rely on that hardware lowering, while the port also guards zero divisors and zero vectors on the non-matching side where a NaN should not be produced in the first place.
 
-Play code must preserve the console's results down to the bits, including the operand order of an `FIPR`. A port branch that repairs a tagged bug may change them. The [turn kernels](ENGINE.md#kernels) promise the same bits only for finite vectors. Picture code can use faster arithmetic that rounds differently.
+Where a difference of products must round each product separately, the producer lives in `GCC_UNFUSED` and compiles with `-fno-fast-math -ffp-contract=off` outside LTO—currently [`polygon_normal`](engine/dc/unfused.c), keeping `z == 0` exact on faces aligned with the Z axis. Dividing via `FSRRA` discards the divisor's sign, so the divisor must be positive. Any test for NaN, infinity or a sign bit that must hold under `-ffast-math` inspects the float's integer bits, as in [`float_bits.h`](sdk/include/float_bits.h), [`math.h`](sdk/include/math.h)'s `isinf`, [`njInvertMatrix.c`](sdk/ninja/njInvertMatrix.c) and [`atan2.c`](sdk/runtime/atan2.c).
 
-### Constants and the entry mode
+### What keeps the console's bits
 
-Every SHC route except `runtime64` uses `-round=nearest`. GCC can therefore use its ordinary rounding for decimal constants and constant expressions. `runtime64` truncates constants toward zero; its `0.301L` has the same binary64 value either way.
+For literal normal binary32 fields in disc-derived initializers, the generator emits the shortest decimal that rounds to the retail value without a tie ([Bodies, pointers and texts](TOOLCHAIN.md#bodies-pointers-and-texts)), which GCC parses back to the same float; pointer fields relocate to GCC-linked addresses. Every SHC route except `runtime64` uses `-round=nearest`, matching GCC's default constant folding (`-fno-rounding-math` allows GCC to assume round-to-nearest for expressions in code too); `runtime64`'s `0.301L` has the same binary64 bits either way.
 
-The Japanese bootstrap enters the game with FPSCR set to `0x00040000`: single precision, round to nearest with ties to even, denormals flushed to zero, 32-bit transfers and bank 0. The port disc keeps that bootstrap. GCC can fold through calls and `static const` values that SHC evaluates at run time. A fold does not flush denormals.
+### The entry mode
 
-### Fused products
-
-An SH-4 `FMAC` adds a product to a sum with one rounding. Separate `FMUL` and `FADD` instructions round twice. That can change a squared distance the game uses for collision.
-
-### The float pass
-
-[`tools/floats.py`](tools/floats.py) rewrites the preprocessed C of `play` sources before GCC compiles them with `-ffp-contract=on`. For code both compilers read, it models SHC's fusion within an expression. It groups sums in SHC's order and uses a temporary to separate a product from a sum where SHC rounds them separately. [`float_fuse.py`](tools/float_fuse.py) gives the rules for R11, R13 and R26.
-
-These rules cover one expression. They don't say what SHC does with a product across statements, an inlined call or the arms of a branch. At those sites, leave the C as it is unless a comparison of the function's result bits supports the change ([the game's own cases](tests/float_rules/README.md#the-games-own-cases)).
-
-Under `-aggressive=2`, SHC replaces floating-point division by a constant with multiplication by its rounded reciprocal. The pass writes that multiplication for GCC. With a variable divisor, the pass keeps the division.
-
-In non-matching game code the pass prevents implicit fusion. The non-matching side of a port guard uses `__builtin_fmaf` where it needs an `FMAC`. Sources outside `play` compile with `-ffp-contract=off`. The engine's point and line drawers build without contraction or unsafe math. The compiler probes test these rules; [their README](tests/float_rules/README.md) says what the comparisons cover.
+The Japanese bootstrap enters the game with `FPSCR = 0x00040000` (single precision, round-to-nearest-even, denormals flushed to zero, 32-bit transfers, bank 0), and the port disc keeps that bootstrap. Compile-time folding in GCC (including across `static const` values) does not flush denormals.
 
 ## Inline assembly
 
-[`tools/split.py`](tools/split.py) separates the inline bodies from the C, leaving out bodies hidden by a port guard. `build/shckit` translates them for GNU as, and the split C includes the translation through file-scope `asm`. A file-scope `#pragma asm` block can supply a complete function to both compilers. Standalone `.src` files go through shckit to GNU as too.
+### Translated SHC assembly
 
-SHC expands an inline body in its caller. GCC calls it as a function, so its registers, stack use and return must suit GCC's calling convention. `tools/tags.py --abi` checks the assembly before splitting or translation. An exception needs a `CONTRACTS` entry in [`config/gcc.mk`](config/gcc.mk) for the function and the finding. Say how callers compiled by GCC meet the contract, or that there are none.
+[`tools/split.py`](tools/split.py) separates SHC inline assembly bodies from C (omitting bodies hidden by a port guard), `build/shckit` translates them for GNU as, and the split C includes the translation via file-scope `asm`. File-scope `#pragma asm` blocks and standalone `.src` files go through `shckit` to GNU as the same way.
 
-For example, the shipped `enter_p2` jumps to its caller's next instruction through the uncached P2 alias. A separate function can't switch its caller that way. The port calls the cache walks themselves at their P2 addresses.
+Because SHC expands inline bodies in their callers while GCC calls them as separate functions, their registers, stack use and returns must match GCC's ABI. `tools/tags.py --abi` checks them before translation; exceptions require a `CONTRACTS` entry in [`config/gcc.mk`](config/gcc.mk) explaining how GCC callers meet the contract (or that none exist). For example, the shipped `enter_p2` returns to its caller through the uncached P2 alias—something a separate function cannot do—so the port calls the cache walks directly at their P2 addresses.
+
+### Extended assembly
+
+Port-written GNU `asm` statements must disclose exactly what they read, write and clobber so GCC can schedule around them. [`tools/asms.py`](tools/asms.py) audits every statement the port adds, with exceptions documented in [`config/asms.txt`](config/asms.txt) (unused rows fail lint):
+
+- **`volatile`:** Statements with outputs must be `volatile` when touching hidden state (`XMTRX`, `FPSCR`/FPU mode, system registers, cache/store-queue ops, `TAS.B`, or calls) and non-`volatile` otherwise. `MOVCA.L` and branchless paired `FSCHG`s allow either; `PREF` requires `volatile` (at a store-queue address it flushes the queue, and GCC can drop a dead non-`volatile` statement even with `"memory"`). Outputless `asm` and `asm goto` are implicitly `volatile`.
+- **Registers and operands:** Every named register must be an operand or clobber; clobbers must be written before any read. Templates may not write untied inputs, read `=` outputs before writing them, leave `=` outputs unwritten before a branch, or write a non-`&` output before finishing input/memory reads. Implicit instruction effects are tracked (`MUL.L`/`MULS.W`/`MULU.W` write `MACL`; `DMULS.L`/`DMULU.L` write `MACH` and `MACL`; compares/tests write `T`; calls clobber `PR`, `T`, `R0`–`R7`, `FR0`–`FR11`, `FPUL`, `MACH` and `MACL` unless an exception row justifies a narrower callee contract). `FSCHG` must pair on straight-line paths; `LDS` to `FPSCR` needs an exception row; an unpaired `FRCHG` flips the FPU banks and must account for all 16 front registers.
+- **Memory:** Use `"memory"` for memory no operand can name (callees, traps, `TAS.B`, `LDC` to `SR`, `SLEEP`, store-queue `PREF`, cache lines, or computed/GBR addresses). Otherwise name memory operands directly (pure memory constraints, not `rm`), as [`xmtrx.c`](engine/dc/xmtrx.c) does for point arrays. An empty `asm` with `"memory"` is allowed as a compiler memory barrier.
+- **Structure and notes:** Macro-supplied template/constraint parts and unresolved `#if` directives inside an `asm` fail the check (no row overrides an unresolved conditional inside a statement). Clobbering more than 8 float registers or using more than 4 moves per non-move instruction around `FIPR` emits a note rather than an error.
 
 ## SH4ZAM and the runtime
 
-The port uses [SH4ZAM v0.11.0, at `64f92d0`](https://github.com/gyrovorbis/sh4zam/tree/64f92d006918b5f99f231bda4264916bbff6b3e0). Make stages the files in `tools/sh4zam/`, taking each from `SH4ZAM=dir` if it matches its pinned hash and downloading it otherwise. GCC and GNU as build the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
+The port pins [SH4ZAM at `4fb8aa0`](https://github.com/gyrovorbis/sh4zam/tree/4fb8aa074384826069528b5c767720c008f88c80) (v0.11.0 plus the `shz_vec3_dot3` stale-`FR3` fix, [#97](https://github.com/gyrovorbis/sh4zam/pull/97)). Make stages files under `tools/sh4zam/` from `SH4ZAM=dir` when hashes match or downloads them otherwise, preserving timestamps on unchanged files so repinning only rebuilds affected objects. GCC and GNU as compile the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
 
-[`ninja_zam.h`](sdk/include/ninja_zam.h) supplies inline helpers for Ninja's matrix stack, transforms, vectors and trigonometry. Each Ninja function with one of these helpers has a callable definition for assembly and for code that takes its address. The helpers keep the shipped operations where the choice of instruction matters: `njCalcVector` uses three `FIPR`s for a matrix in memory. `njInvertMatrix`, `njMultiMatrix` and `njDetMatrix` keep their shipped assembly.
+Prefer SH4ZAM routines over custom inline assembly unless a hardware benchmark justifies an exception, and retain a precise routine only where a call site provably requires it.
 
-The matrix stack needs more than a matrix's eight-byte alignment. A push claims its slot's two cache lines with `MOVCA.L` before filling them, so [`matrix_stack`](src/main.c) starts on a 32-byte boundary and each 64-byte slot owns both of its lines.
+**Integration contracts:**
 
-In system RAM, [`memcpy`](sdk/runtime/memcpy.c) uses SH4ZAM for non-overlapping blocks at the original transfer widths. Other copies use `memmove` to preserve the shipped store order. [`memset`](sdk/runtime/memset.c) uses `shz_memset8` for blocks of at least 12 bytes in system RAM.
-
-### A node's translation, turn and scale
-
-Ninja's object and motion walks apply a node's translation, rotation and scale to the current matrix in that order. `njRotateEx` turns it one axis at a time and skips zero angles. Combining all three turns into one matrix would round the motion results differently and do extra work on nodes with fewer than three turns.
-
-## Kernels
-
-For the matrix calls the port replaces as a group rather than one helper at a time, see [Kernels](ENGINE.md#kernels).
+- **Ninja helpers and `XMTRX`:** [`ninja_zam.h`](sdk/include/ninja_zam.h) provides inline SH4ZAM helpers for Ninja's matrix stack, transforms, vectors and trigonometry (each backed by a callable definition for assembly and function pointers). Memory-matrix routines save and restore `XMTRX` around work in the back bank (`shz_mat4x4_inverse` operates in memory and leaves `XMTRX` untouched). Fused turns (`njRotateEx`, `njRotateXYZ`, `njRotateZXY`), `njRotate`, `njQuaternionEx`, `njMultiMatrix(NULL, ...)`, and `matrix_multiply_before` build the result in the front bank and execute `FRCHG` to swap it into `XMTRX`, clobbering all 16 front registers so GCC saves any live callee-saved `FR12`–`FR15` across the swap (GCC never reads `FPSCR.FR`). `njRotate` and `njQuaternionEx` expect unit inputs; `njInvertMatrix` still fills with `3.4e38` and returns `FALSE` on singular matrices; `njDetMatrix` keeps its shipped assembly. For multi-call matrix sequences replaced as a group, see [Kernels](ENGINE.md#kernels).
+- **Matrix stack alignment:** Matrix pushes claim each 64-byte slot's two cache lines with `MOVCA.L`, so [`matrix_stack`](src/main.c) must be 32-byte aligned and each slot must own both cache lines.
+- **Memory routines:** In system RAM, [`memcpy`](sdk/runtime/memcpy.c) dispatches non-overlapping, 4-byte-source-aligned copies of at least 32 bytes to `shz_memcpy` (which uses `MOVCA.L`); other copies and hardware-memory transfers fall back to `memmove`. [`memset`](sdk/runtime/memset.c) uses `shz_memset8` for blocks of at least 12 bytes in system RAM.
 
 ## Link-time optimization
 
-Each C object carries intermediate code beside its machine code (`-flto -ffat-lto-objects`), except those built from the data sources below. At link time GCC compiles each image's intermediate code together. The link takes the members it needs from the SH4ZAM archive and `libgcc.a`. `-r -flinker-output=nolto-rel` produces one relocatable object with machine code, ready for the census.
+Each C object carries LTO bytecode beside machine code (`-flto -ffat-lto-objects`), except `GCC_DATA` and `GCC_UNFUSED` objects ([Floats](#floats)). At link time GCC compiles each image's bytecode together with needed members of `libsh4zam.a`, the [division wrappers](#shcs-c-under-gcc) and `libgcc.a`. For the census it produces one relocatable object (`-r -flinker-output=nolto-rel`).
 
-With the default `DC_LTO_JOBS=jobserver`, links share make's job slots: `make -j2 dc-images` runs at most two jobs at once. A count sets a separate worker limit for each link: `make -j1 DC_LTO_JOBS=2 dc-images` runs one make job at a time and lets each link use up to two workers.
+With the default `DC_LTO_JOBS=jobserver`, links share make's job slots (`make -j2 dc-images` runs at most two workers across all links); a numeric count sets workers per link (`make -j1 DC_LTO_JOBS=2 dc-images`).
 
-Disc data needs to stay in disc order. `GCC_DATA` takes shared sources from [`config/data_sources.txt`](config/data_sources.txt) and sources unique to one image from its `data_sources.txt`. GCC compiles these outside LTO with `-fno-toplevel-reorder`, keeping unreferenced statics too. GCC places each datum at its first definition: if a pointer names a later datum, put tentative definitions through that datum in disc order. Within one source, the data in `.data` and the constants in `.rodata` each keep their original neighbors. The linker places each section as a whole.
+Disc data must stay in disc order. `GCC_DATA` compiles shared data sources from [`config/data_sources.txt`](config/data_sources.txt) and per-image `data_sources.txt` outside LTO with `-fno-toplevel-reorder` (retaining unreferenced statics). Because GCC places each datum at its first file-scope definition, forward pointer references need tentative definitions in disc order; `.data` and `.rodata` then preserve source neighbors and the linker places each section whole.
 
 ### Keeps
 
-In a source that defines code, GCC can drop an unused datum or fold it into an instruction. A non-matching `__attribute__((used))` keeps the storage. Use [`KEPT`](src/system/port.h) for a table read at a computed index, such as `groups` in [`main_menu.c`](modules/advertise/main_menu.c). A placement attribute goes in a guard above the declaration or in a macro such as [`HEAD_SECTION`](src/system/loader.h). A declaration compiled only by GCC can take the attribute directly.
+In code-defining sources, GCC may drop unused data or fold them into instructions. Add a non-matching `__attribute__((used))` to keep storage—or use [`KEPT`](src/system/port.h) for tables indexed via computed offsets (such as `groups` in [`main_menu.c`](modules/advertise/main_menu.c)). Place section attributes in a guard above the declaration or via a macro such as [`HEAD_SECTION`](src/system/loader.h). Declarations compiled only by GCC take attributes directly.
 
 ## The census
 
-[`tools/census.py`](tools/census.py) reads the names left undefined after LTO and any image-specific layout. An overlay's census leaves out names defined by the main executable's objects or listed in [`config/1st_read/symbols.txt`](config/1st_read/symbols.txt). `make dc-check` requires an exact match between each census and its rows in [`config/imports.txt`](config/imports.txt). For a new row, explain why the name stays undefined there.
+[`tools/census.py`](tools/census.py) lists symbols left undefined after LTO and image-specific layout, omitting names defined by the main executable's objects or [`config/1st_read/symbols.txt`](config/1st_read/symbols.txt) (and, for disc-content stages, public symbols supplied by `data.txt`). `make dc-check` requires each image's census to match its rows in [`config/imports.txt`](config/imports.txt) exactly; new rows need an explanation.
 
-`make dc-images` binds the names to their linked addresses. The main executable must have an empty census. Each overlay takes only the globals it imports from the linked executable. Chao areas can also name objects in the Chao parent and its two archives.
+At final link, `make dc-images` binds each image's imported symbols to linked addresses: the main executable's census must be empty, overlays bind against the linked main executable, and Chao areas also bind against the Chao parent and its two archives.
 
 ## Image layout
 
-The main executable links at `0x8c010000`. Its initialized data and BSS must fit below the decompression workspace. Its [startup records](config/1st_read/startup.ld) relocate with the data they describe: initialized program and SDK data, two BSS ranges and the constructor and destructor tables. Initialized data stays where the loader puts it. Startup clears both BSS ranges through the end of their cache-aligned storage.
-
-[Sofdec's linker script](config/1st_read/sofdec.ld.S) keeps the decoder's instruction groups together. Its startup table gives each group's linked bounds and byte count, excluding alignment between groups. Group 01 reserves 1,582 bytes for decoder work.
-
-The 43 campaign stages, eight bosses, two gardens and Race Entrance build land models in RAM past the end of the overlay. The [terrain layout](config/terrain.ld) puts the loader header first and `end` after the last occupied section. The land compiler aligns its starting cursor to 32 bytes. [Kindergarten](config/chaostgkinder/bss.ld) has separate BSS ranges so the game and its network SDK can each clear their own storage.
-
-The main executable loads `CHAO` at `0x8c500000`. CHAO stays there while it loads one of its seven areas at `0x8c9c0000`. The [area link](config/chao/areas.mk) checks types across the area and parent with LTO, then binds the area's references to the parent's linked addresses.
-
-The loader reads `Chao_model.PRS` to `0x8c698700` and `Chao_motion.PRS` to `0x8c8ba800`, through RAM's P1 alias, before it loads CHAO. The pointers inside the archives use P0. Writable `NOLOAD` sections reserve the decoded extents at the P0 addresses without adding bytes to the program file. Model roots, the costume table and motion headers keep their offsets. `make dc` checks the archives if it finds them in `orig/`, `DISC_FILES` or the `.gdi`; otherwise it reports that it skipped the check.
-
-Pointers in disc-derived C initializers relocate with the objects they name. Kart courses point into polygon lists to scroll road signs and change lamps; those pointers keep their offsets inside the models. Chao Race's prize table names toys in CHAO, so its pointers bind to the parent's objects.
-
-Polygon lists need special alignment. `njCnkSetMaterial` reads colors with a 32-bit load, but GCC can align a `Sint16` array or a struct of halfwords on just two bytes. For body sources, [`polygon_lists.py`](tools/polygon_lists.py) declares four-byte alignment for each datum a model's `plist` points into. After linking, [`chunk_colors.py`](tools/chunk_colors.py) checks the color addresses in those lists and in the stage content. A failure names the datum before the image is packed.
+- **Main executable (`0x8c010000`):** Initialized data and BSS must fit below the decompression workspace. Its [startup records](config/1st_read/startup.ld) give the initialized program and SDK data (running in place), two cache-aligned BSS ranges to clear, and constructor/destructor tables. [Sofdec's linker script](config/1st_read/sofdec.ld.S) keeps decoder instruction groups contiguous, recording exact bounds excluding inter-group alignment and reserving 1,582 bytes of work space in Group 01.
+- **Overlays and terrain:** Campaign stages, bosses, gardens and Race Entrance build land models past the overlay end; [terrain.ld](config/terrain.ld) places the loader header first and `end` after the last section (the land compiler aligns its cursor to 32 bytes). [Kindergarten](config/chaostgkinder/bss.ld) keeps separate BSS ranges for the game and network SDK.
+- **Chao parent and areas:** `CHAO` loads at `0x8c500000` and stays resident while loading one of seven areas at `0x8c9c0000`. The [area link](config/chao/areas.mk) type-checks across area and parent with LTO before binding parent addresses (data crossing `GCC_DATA` keep their types via shared headers). Before loading `CHAO`, the loader reads `Chao_model.PRS` to `0x8c698700` and `Chao_motion.PRS` to `0x8c8ba800` via RAM's P1 alias while internal pointers use P0; writable `NOLOAD` sections reserve the decoded P0 extents without enlarging the file, preserving model roots, costume table and motion-header offsets. `make dc` validates the archives whenever they are present and notes if skipped.
+- **Relocated pointers and polygon alignment:** Pointers in disc-derived C initializers relocate with their targets (kart course pointers into polygon lists keep intra-model offsets; Chao Race's prize table binds to toys in `CHAO`). Because `njCnkSetMaterial` reads polygon colors with 32-bit loads while GCC can 2-byte-align `Sint16` arrays, [`polygon_lists.py`](tools/polygon_lists.py) forces 4-byte alignment on `plist` targets and [`chunk_colors.py`](tools/chunk_colors.py) verifies color alignment after linking before packing.
 
 ### Data tables
 
-STG19, STG21, STG23, STG25 and STG26 hold data that no source defines. Each has a `data.txt` that declares the data in the stage's `disc` rows. A row has one of three forms:
+Five stages (`STG19`, `STG21`, `STG23`, `STG25` and `STG26`) hold data defined by no C source; each has a `data.txt` declaring its `disc` rows in three forms:
 
 ```text
 ADDRESS NAME KIND [ARGUMENT...]
@@ -155,40 +135,37 @@ From `config/stg19/data.txt`:
 0x8c52d898  .draw_20  chunk_object  .draw_20_model - -
 ```
 
-- Addressed rows run in address order. Each datum starts on its kind's alignment and lies inside one `disc` row of `C`, `D` or `DATA`.
-- The declarations cover each `disc` row they start in, with only alignment gaps between them. A bank of filenames or texts is the exception: it lies in the `C` row of the source that compiles it.
-- A name starting with `.` is private to the table. The image's `symbols.txt` places any other name at the datum's address, and the GCC link exports it.
-- `ADDRESS layout NAME` places `layouts/NAME.txt` from that address, and the layout fills its `disc` row. A layout's rows are `NAME KIND [ARGUMENT...]`, without addresses. Each placement gets its own copy of the layout's private names.
-- `import IMAGE NAME` takes a public datum from `1st_read`, or from `chao` for a Chao area. The importing image's `symbols.txt` places the name at the same address.
+- Addressed rows run in address order, start on their kind's alignment, and lie inside one `disc` row of `C`, `D` or `DATA`.
+- Declarations cover each `disc` row they start in with only alignment gaps between them (except filename/text banks lying in their compiling source's `C` row).
+- Names starting with `.` are table-private; public names must match `symbols.txt` at that address and are exported to the GCC link.
+- `ADDRESS layout NAME` instantiates `layouts/NAME.txt` (unaddressed `NAME KIND [ARGUMENT...]` rows) across its `disc` row with fresh copies of private names.
+- `import IMAGE NAME` imports a public datum from `1st_read` (or `chao` for a Chao area) at the matching `symbols.txt` address.
 
-Array kinds take counts; record kinds take their pointer targets in field order, with `-` for null. [`tools/content.py`](tools/content.py) and [`tools/kinds.py`](tools/kinds.py) give the arguments for each kind.
-
-Support a row or layout with the original bytes and the code that reads them. `make dc-check` checks the complete tables and their import providers without the disc. With originals in `orig/`, `make test` checks the declared pointer targets and zero padding against them.
+Array kinds take counts; record kinds take pointer targets in field order (`-` for null); see [`tools/content.py`](tools/content.py) and [`tools/kinds.py`](tools/kinds.py). Support every row or layout with original bytes and the code that reads them. `make dc-check` validates complete tables and import providers without the disc; with originals in `orig/`, `make test` checks pointer targets and zero padding against retail bytes.
 
 ## Addresses
 
-[`config/addresses.txt`](config/addresses.txt) classifies numbers in RAM's `0x0c`, `0x8c` and `0xac` views. An `anchor` stays fixed, like the loader's `WORK_AREA`. A `placed` address becomes a symbol, like a stage's `end`. A `data` word is a number, not a pointer.
+[`config/addresses.txt`](config/addresses.txt) classifies numeric literals in RAM's `0x0c`, `0x8c` and `0xac` views as `anchor` (fixed address such as `WORK_AREA`), `placed` (becomes a symbol such as `end`), or `data` (a plain integer, not a pointer).
 
-[`tools/addresses.py`](tools/addresses.py) checks the source on both sides of guards, symbol addresses outside the images loaded together, and generated initializers. `make dc-check` uses the stub initializers. `make dc` uses the full data and includes words that `content.py` copies unchanged. Known numeric formats, such as chunk polygons, don't need a row.
+[`tools/addresses.py`](tools/addresses.py) checks both sides of source guards, cross-image symbol addresses, and generated initializers (`make dc-check` checks stub initializers; `make dc` checks full initializers and bytes copied unchanged by `content.py`). Known numeric formats such as chunk polygons need no row.
 
 ## SH-4 memory ownership
 
-Each linked image has to fit beside everything live with it. [`tools/dc_memory.py`](tools/dc_memory.py) takes workspace addresses from the game and SDK and groups the owners by loader state. `make dc-images` rejects an overlap within a state and writes the owners for each image to `build/dc/memory/IMAGE.txt`.
+[`tools/dc_memory.py`](tools/dc_memory.py) collects workspace addresses from the game and SDK, groups owners by modeled loader state, and fails `make dc-images` on any overlap within a state, writing each image's map to `build/dc/memory/IMAGE.txt`.
 
-The same bytes can have different owners at different times. Boot releases `CONFIG_WORK` at `0x8c900000` after reading the language and sound settings. The garden can then use that RAM for the Chao motion archive.
+Bytes can change owners across states: boot releases `CONFIG_WORK` at `0x8c900000` after reading language and sound settings, allowing the garden to reuse that RAM for the Chao motion archive.
 
 ### Drivers' buffers
 
-Disc read buffers reserve whole 2,048-byte sectors. An asynchronous GD read needs a 32-byte-aligned destination. [`tools/dc_loads.py`](tools/dc_loads.py) checks the bounds in `config/loads.txt`. `make test` runs it against the tree. No goal runs it against the disc's files: after changing a bound, run `make build/prskit`, then `python3 tools/dc_loads.py DIRECTORY` on a complete extraction. [Checked loading](ENGINE.md#checked-loading) covers buffer reuse and the hand-off to an overlay.
+Disc read buffers reserve whole 2,048-byte sectors, and asynchronous GD reads require 32-byte-aligned destinations. [`tools/dc_loads.py`](tools/dc_loads.py) validates `config/loads.txt` bounds (`make test` checks the tree; `make dc-disc` checks the rebuilt disc's files and refuses publication if any file outgrows its room). To check an extraction without building a disc, run `make build/prskit` and `python3 tools/dc_loads.py DIRECTORY`. [Checked loading](ENGINE.md#checked-loading) covers runtime buffer reuse and overlay hand-off.
 
 ## Program files and the disc
 
-[`tools/dc_publish.py`](tools/dc_publish.py) packs the loaded segments of each ELF at their SH-4 addresses. The main executable's file ends after initialized data because startup clears its BSS. An overlay carries its BSS as zeros in its PRS stream. Each PRS must fit the loader's two-megabyte work area and decode to the packed image.
+[`tools/dc_publish.py`](tools/dc_publish.py) packs each ELF's loaded segments at their SH-4 addresses. The main executable ends after initialized data (startup clears its BSS), while overlays include BSS as zeros inside their PRS streams. Each PRS must fit `WORK_AREA` in whole sectors and decode back to the packed image.
 
-`build/dc/manifest.txt` records each program's disc path and the SHA-256 hashes of its ELF, decoded image and program file. The disc builder checks the hashes before replacing the programs.
+`build/dc/manifest.txt` records every program's disc path and the SHA-256 hashes of its ELF, decoded image and program file; the disc builder verifies these before replacing programs.
 
-With the original GDI and tracks, [`tools/disc.py`](tools/disc.py) keeps the boot program's original last sector. The overlays keep their first sectors wherever their new sizes fit.
+- **From a retail GDI:** [`tools/disc.py`](tools/disc.py) preserves the boot program's original last sector so it finishes at the same LBA, keeps overlays at their original first sectors whenever they fit, and copies untouched tracks verbatim.
+- **From a complete extraction (`DISC_FILES`):** make copies any missing retail files into `orig/`, and [`tools/dc_extracted.py`](tools/dc_extracted.py) verifies the extraction against the Japanese retail inventory, keeps the extracted bootstrap and unreplaced files, builds fresh ISO directories, and writes a silent low-density audio track.
 
-With `DISC_FILES`, make first copies any game files `orig/` lacks from the complete extraction. [`tools/dc_extracted.py`](tools/dc_extracted.py) checks the extraction against the Japanese retail inventory. It keeps the extracted bootstrap and each file it doesn't replace, builds new ISO directories and writes a silent low-density audio track.
-
-Both builds read the files back. The receipt in `build/dc/disc/` records the new programs' hashes and sectors. For a GDI it also records the hashes of the original descriptor and tracks. For an extraction it records the inventory hash, file count and bootstrap hash.
+Both routes read back every file and the bootstrap from the finished disc, checking rebuilt programs against the manifest and all other files against the Japanese inventory; the GDI route also verifies copied tracks and checks that no source file changed during the build. The receipt in `build/dc/disc/` records program hashes and sectors, plus either the original GDI/track hashes or the extraction's inventory hash, file count and bootstrap hash.

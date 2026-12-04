@@ -24,6 +24,7 @@ def outside(path):
 COMMANDS = {
     'addresses': (['--bodies', 'bodies.txt'], 'config/addresses.txt: No such file or directory'),
     'ask_lexicon': (['lexicon.txt', 'out.inc'], 'lexicon.txt: No such file or directory'),
+    'asms': (['a.c'], 'a.c: No such file or directory'),
     'body_data': (['stg01', 'src/a.c', 'build/gen'], 'config/stg01/splits.txt: No such file or directory'),
     'body_inputs': (['out.mk', 'src/a.c'], 'src/a.c: no placement in config/*/splits.txt'),
     'body_links': ([], outside('config/')),
@@ -45,8 +46,6 @@ COMMANDS = {
     'decls': (['a.c'], 'a.c: No such file or directory'),
     'disc': (['manifest.txt', 'disc.gdi', 'out'], 'manifest.txt: No such file or directory'),
     'flatten': (['a.c'], 'a.c: No such file or directory'),
-    'floats': (['--shc', 'r08', 'a.i'], 'a.i: No such file or directory'),
-    'fmacs': (['build/obj'], outside('config/compilers.mk')),
     'guards': (['a.c'], 'a.c: No such file or directory'),
     'keep_stamps': (['build/.stamps.a'], 'build/.stamps.a: No such file or directory'),
     'keeps': ([], outside('config/')),

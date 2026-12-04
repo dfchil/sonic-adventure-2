@@ -58,6 +58,46 @@ class Scan(TreeTest):
                 'int (*pointer)(void);\n')
         self.assertEqual(decls.scan(text), ({'step': 1, 'use': 2}, {'pointer': 5}))
 
+    def test_reads_a_declarator_of_a_functions_typedef_as_a_function(self):
+        # and a pointer to one as an object, as each declarator is where the typedef isn't among the specifiers
+        text = ('typedef void Callback(int);\nCallback tick, *pointer;\nCallback *other;\n'
+                'int size = sizeof(Callback *), count;\n')
+        self.assertEqual(decls.scan(text), ({'tick': 2}, {'pointer': 2, 'other': 3, 'size': 4, 'count': 4}))
+        # a header's typedef serves each file
+        files = {'src/a.h': 'typedef void Step(int);\n', 'src/a.c': 'Step tock;\n', 'src/b.c': 'void tock(int);\n'}
+        self.assertEqual(decls.repeats(files), {'tock': ['src/a.c:1', 'src/b.c:1']})
+
+    def test_reads_no_name_in_an_attribute(self):
+        # GCC's attributes of a structure, of an object and of a function, which make dc's side of a guard gives
+        text = ('struct __attribute__((warn_if_not_aligned(8))) body {\n    int word;\n};\n'
+                '__attribute__((aligned(4))) const int names = 1;\nint __attribute__((noinline)) step(void);\n'
+                '__attribute__((noinline)) int made(void)\n{\n    return 0;\n}\n')
+        self.assertEqual(decls.scan(text), ({'step': 5}, {'names': 4, 'made': 6}))
+
+    def test_reads_past_an_attributed_record_without_a_tag_to_its_declarators(self):
+        # the attribute's parentheses before the record's brace end no function's declarator
+        text = ('extern struct __attribute__((aligned(8))) {\n    int x;\n} exported;\n'
+                'typedef struct __attribute__((packed)) {\n    int word;\n} Packed;\n')
+        self.assertEqual(decls.scan(text), ({'exported': 1}, {}))
+        files = {'src/a.c': text, 'src/b.c': 'extern int exported;\n'}
+        self.assertEqual(decls.repeats(files), {'exported': ['src/a.c:1', 'src/b.c:1']})
+
+    def test_reads_no_name_in_a_macro_between_a_keyword_and_its_tag(self):
+        # make dc's side of a structure that holds a matrix under pack(8) opens with HELD_ON_8, which the scan
+        # doesn't expand, as sdk/include/ninja.h's NJS_LIGHT and modules/shared/common_object.h's body do
+        text = ('struct HELD_ON_8 body {\n    int word;\n} held;\nstruct HELD_ON_8 bare {\n    int word;\n};\n'
+                'typedef struct HELD_ON_8 {\n    int word;\n} NJS_LIGHT;\n')
+        self.assertEqual(decls.scan(text), ({}, {'held': 1}))
+
+    def test_reads_no_name_in_a_static_assertion(self):
+        # an assertion at file scope, as modules/cart/model_archive.c's and sdk/include/ninja_zam.h's are, declares
+        # nothing, so a source and a header that each hold one repeat no name
+        text = ('_Static_assert(sizeof(struct body) == 424 && offsetof(struct body, word) == 0, "body moved");\n'
+                'extern int after;\n')
+        self.assertEqual(decls.scan(text), ({'after': 2}, {}))
+        files = {'src/a.c': text, 'src/a.h': '_Static_assert(sizeof(int) == 4, "int");\n'}
+        self.assertEqual(decls.repeats(files), {})
+
 
 class Repeats(TreeTest):
     def test_raw_assembly_leaves_real_declarations_on_both_sides(self):
@@ -148,13 +188,24 @@ class Includes(TreeTest):
                                  '// continued comment \\', '#include "shared/ring.h"',
                                  'const char *s = "#include \\"shared/ring.h\\"";',
                                  '/* prefix */ #inc\\', 'lude /* heading */ <shared/ri\\', 'ng.h>',
-                                 '#include "shared/overlay.inc"', '#include MACRO', '#include <private.h>',
-                                 '#include <local.h>', ''])
+                                 '#include "shared/overlay.inc"', '#include <private.h>', '#include <local.h>', ''])
             with self.subTest(newline=newline):
                 self.assertEqual(decls.crossings('src/draw/a.c', text), [
                     f'src/draw/a.c:{line}: includes {header}, a header of the overlays, '
                     "which the main executable can't rely on"
                     for line, header in ((7, 'modules/shared/ring.h'), (10, 'modules/shared/overlay.inc'))])
+
+    def test_fails_an_include_that_names_its_header_by_a_macro(self):
+        self.write('modules/shared/ring.h', '')
+        text = ('#define RING_H_PATH "shared/ring.h"\n/* the ring */\n#include RING_H_PATH\n'
+                '#define LOCAL_H <local.h>\n#  include /* the local */ LOCAL_H\n#include "shared/ring.h"\n')
+        self.assertEqual(decls.crossings('src/draw/a.c', text), [
+            "src/draw/a.c:3: #include of RING_H_PATH, a macro, whose header this check can't see: a file of src/ "
+            'names the header it includes',
+            "src/draw/a.c:5: #include of LOCAL_H, a macro, whose header this check can't see: a file of src/ names "
+            'the header it includes',
+            "src/draw/a.c:6: includes modules/shared/ring.h, a header of the overlays, which the main executable "
+            "can't rely on"])
 
 
 class Declarations(TreeTest):
@@ -287,6 +338,16 @@ class Declarations(TreeTest):
         self.write('src/a.c', '#if DREAMCAST == 1\nint valued;\n#endif\n')
         self.assertIn("src/a.c:1: an #if whose test the tool can't evaluate", self.fails(decls.declarations, 'src/a.c'))
 
+    def test_cant_tell_gccs_group_where_a_test_holds_an_unsigned_operand(self):
+        # SHC keeps -1L a long beside 1U, and GCC's preprocessor converts it to 64 unsigned bits, so GCC takes the
+        # #else. Without one, both take the first group of a test Types evaluates
+        text = '#if -1L < 1U\nint shc;\n#else\nint gcc;\n#endif\n#if -1 < 1\nint both;\n#endif\n'
+        self.write('src/a.c', text)
+        self.assertEqual(sorted(self.read()[0]), ['both', 'shc'])
+        self.assertIn("src/a.c:1: an #if whose test the tool can't evaluate",
+                      self.fails(decls.declarations, 'src/a.c', gcc=True))
+        self.assertEqual((decls.skipped(text, False), decls.skipped(text, True)), ({3}, set()))
+
     def test_reads_what_a_function_like_macro_declares(self):
         # its arguments in place of its parameters, a ## that pastes, a # that spells a string, the arguments past
         # its named parameters, and an invocation among a declaration's specifiers or after its declarator
@@ -313,6 +374,17 @@ class Declarations(TreeTest):
         found, _ = self.read()
         self.assertEqual({name: (each.storage, each.line) for name, each in found.items()},
                          {'score': ('extern', 3), 'other': ('extern', 4)})
+
+    def test_replaces_no_macro_its_own_replacement_holds_once_an_argument_holds_it(self):
+        # the n that n's replacement holds stays as written when ID's rescan reads it again, and a name pasted from
+        # such a one is a new token, which a macro replaces
+        macros, types = {}, Types([])
+        for directive in parse('#define n (n + 1)\n#define ID(x) x\n#define m m\n#define m_end 5\n'
+                               '#define PASTE(x) x ## _end\n#define WRAP(x) PASTE(x)\n').directives:
+            decls.define(directive, macros, types)
+        for call, spelled in (('ID(n)', '( n + 1 )'), ('ID(ID(n))', '( n + 1 )'), ('WRAP(m)', '5')):
+            with self.subTest(call=call):
+                self.assertEqual(' '.join(token.text for token in decls.expanded(parse(call).parsed, macros)), spelled)
 
     def test_spells_a_forwarded_argument_with_its_blanks(self):
         macros, types = {}, Types([])

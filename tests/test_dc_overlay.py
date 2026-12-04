@@ -7,6 +7,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
+from chao_area import bind
 from dc_overlay import ET_EXEC, ET_REL, MODELS, Elf, Section, chao_imports, link_image, verify_header
 
 
@@ -149,6 +150,12 @@ class OverlayLink(unittest.TestCase):
                   + '.data\n.balign 4\n.long _garden_shared, _resident_value\n' + extra)
         return self.assemble(image, source)
 
+    def prebound(self, child, garden):
+        # the child with its Chao imports bound, as config/chao/areas.mk binds them
+        bound = self.work / 'bound.o'
+        bind(child, 'chaostgneut', garden, bound, TOOLCHAIN)
+        return bound
+
     def link(self, image, obj, chao=None):
         dest = self.work / (image + '-final.elf')
         link_image(image, obj, self.resident, dest, TOOLCHAIN, chao)
@@ -276,6 +283,9 @@ class OverlayLink(unittest.TestCase):
                                                                  self.symbols(self.resident)['_resident_value']))
         self.assertLess(0x0c9c0000, step)
         self.assertLess(step, 0x0c9d0000)
+        data = self.section(elf, '.data')
+        elf = self.link('chaostgneut', self.prebound(self.make_child(), garden), garden)
+        self.assertEqual(self.section(elf, '.data'), data)
 
     def test_missing_import_cannot_fall_back_to_retail_map(self):
         # rand is in the real main symbol map, but this main ELF supplies no rand.
@@ -286,9 +296,14 @@ class OverlayLink(unittest.TestCase):
         self.rejected('title', self.make_title('_number'))
 
     def test_ambiguous_child_import_is_rejected(self):
+        # by either route: the area build binds a child's Chao imports before the final link
         self.resident = self.make_resident('.data\n.global _garden_shared\n_garden_shared: .long 99\n')
         garden, _ = self.make_chao()
-        self.rejected('chaostgneut', self.make_child(), garden)
+        child = self.make_child()
+        for route, obj in (('unbound', child), ('prebound', self.prebound(child, garden))):
+            with self.subTest(route), self.assertRaisesRegex(ValueError, 'defined by both the resident and Chao'):
+                self.link('chaostgneut', obj, garden)
+            self.assertFalse((self.work / 'chaostgneut-final.elf').exists())
 
     def test_child_requires_a_fully_linked_parent(self):
         _, garden_object = self.make_chao()

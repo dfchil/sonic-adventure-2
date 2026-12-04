@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 import vendor
-from support import TreeTest
+from support import MAKE, TreeTest
 
 ROOT = Path(__file__).resolve().parents[1]
 FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(\w*)')
@@ -30,9 +30,20 @@ URL = re.compile(r'[A-Za-z][\w+.-]*://\S*')
 # a path to a Markdown file, # and an anchor
 NAMED = re.compile(r'([\w./-]+\.md)#([\w-]+)')
 # a link into a GitHub repository at a commit or branch, short of the
-# punctuation that ends a sentence around it
-GITHUB = re.compile(r'(https://github\.com/[\w.-]+/[\w.-]+)/(?:blob|tree)/([\w.-]*\w)'
+# punctuation that ends a sentence around it: a page of the repository's at
+# it, or a file's raw text. it gives the repository's owner and name, less a
+# .git, and the commit or branch
+GITHUB = re.compile(r'https://(?:github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?/(?:blob|tree|(commit)|raw)'
+                    r'|raw\.githubusercontent\.com/([\w.-]+/[\w.-]+?)(?:\.git)?)/([\w.-]*\w)'
                     r'(?:[/#?][^\s)>"\'`]*[^\s)>"\'`.,;:!?])?')
+# a repository's address on GitHub, around its owner and name
+HOST = re.compile(r'^https://github\.com/|\.git$')
+# dc.mk's pin of SH4ZAM, the address make fetches its files from: the
+# repository's owner and name, and the commit, in full
+FETCHED = re.compile(r'^[ \t]*SH4ZAM_AT[ \t]*:?=[ \t]*https://raw\.githubusercontent\.com/([\w.-]+/[\w.-]+)/([0-9a-f]{40})'
+                     r'[ \t]*$', re.M)
+# the file that holds that pin
+PORT = 'dc.mk'
 # a splits.txt row that places a range or bounds a section, at real addresses
 ROW = re.compile(r'(?:\S+\s+)?[A-Z][A-Z0-9]*\s+0x[0-9a-f]{8}\s+0x[0-9a-f]{8}')
 
@@ -46,7 +57,8 @@ def read(path):
 def blocks(lines):
     """Each fenced code block in a Markdown file's lines, as (info, first,
     lines): its info string's first word, the number of its first line
-    inside the fences, and those lines."""
+    inside the fences, and those lines. A block no fence closes runs to the
+    file's end."""
     found, fence = [], None
     for number, line in enumerate(lines, 1):
         opened = FENCE.match(line)
@@ -59,6 +71,8 @@ def blocks(lines):
         # backticks with another backtick after them open a code span, not a block
         elif opened and not (opened[1][0] == '`' and '`' in line[opened.end():]):
             fence = [opened[1], opened[2], number + 1, []]
+    if fence:
+        found.append(fence[1:])
     return [tuple(block) for block in found]
 
 
@@ -77,15 +91,18 @@ def slug(heading):
 
 def anchors(lines):
     """The anchor GitHub gives each # heading in a Markdown file's lines, out
-    of code blocks: its slug, or for the nth repeat of a slug, the slug, a
-    hyphen and n."""
-    code, seen, found = fenced(lines), collections.Counter(), set()
+    of code blocks: its slug, or where an earlier heading has that, the
+    slug, a hyphen and a count. Each slug counts on from 1, past any anchor
+    an earlier heading has."""
+    code, taken, found = fenced(lines), collections.Counter(), set()
     for number, line in enumerate(lines, 1):
         heading = number not in code and HEADING.fullmatch(line)
         if heading:
-            name = slug(heading[1] or '')
-            found.add(f'{name}-{seen[name]}' if seen[name] else name)
-            seen[name] += 1
+            name = anchor = slug(heading[1] or '')
+            while anchor in found:
+                taken[name] += 1
+                anchor = f'{name}-{taken[name]}'
+            found.add(anchor)
     return found
 
 
@@ -110,12 +127,24 @@ def unresolved(paths):
     file's directory, or from the root where it starts with /; or, in any
     file's text but a Markdown link or a URL, a path from the root to a
     Markdown file, then # and an anchor. It names a file or directory of the
-    tree, and its anchor a heading of its Markdown file. A link that starts
-    REPOSITORY/blob/COMMIT or REPOSITORY/tree/COMMIT, where REPOSITORY is a
-    vendored tool's as tools/SHA256SUMS spells it, names the commit
-    tools/SHA256SUMS pins for that tool."""
+    tree, and its anchor a heading of its Markdown file. A link into a
+    repository at a commit, as GITHUB reads one, names the commit
+    tools/SHA256SUMS pins where the repository is a vendored tool's, and the
+    commit dc.mk's SH4ZAM_AT fetches from where it is that one. A link names
+    a repository by its owner and name, whatever their case. A SH4ZAM_AT
+    that FETCHED can't read fails too, since it would leave each link into
+    SH4ZAM unchecked."""
     pinned = vendor.blocks(Path(vendor.SUMS).read_text()) if Path(vendor.SUMS).exists() else {}
-    pins = {repository: (name, commit) for name, (repository, commit, _) in pinned.items()}
+    pins = {HOST.sub('', repository).lower(): (vendor.SUMS, name, commit)
+            for name, (repository, commit, _) in pinned.items()}
+    port = Path(PORT).read_text() if Path(PORT).exists() else ''
+    for fetched in FETCHED.finditer(port):
+        pins[fetched[1].lower()] = PORT, posixpath.basename(fetched[1]), fetched[2]
+    unread = [f'{PORT}:{number}: SH4ZAM_AT: no repository and full commit this check reads'
+              for number, line in enumerate(port.split('\n'), 1)
+              if re.match(r'[ \t]*SH4ZAM_AT\b', line) and not FETCHED.fullmatch(line)]
+    if Path(PORT).exists() and not any(FETCHED.finditer(port)) and not unread:
+        unread.append(f'{PORT}:1: SH4ZAM_AT: no repository and full commit this check reads')
     # a vendored tool's citations name its own repository's files
     vendored = tuple(f'tools/{name}/' for name in vendor.TOOLS)
     files = set(paths)
@@ -131,7 +160,7 @@ def unresolved(paths):
             return f'no heading of {path} has this anchor'
         return None
 
-    found = []
+    found = unread
     for path in paths:
         if path.startswith(vendored):
             continue
@@ -157,9 +186,12 @@ def unresolved(paths):
                 if problem:
                     found.append(f'{path}:{number}: {citation}: {problem}')
             for link in GITHUB.finditer(line):
-                pin = pins.get(link[1])
-                if pin and link[2] != pin[1]:
-                    found.append(f'{path}:{number}: {link[0]}: tools/SHA256SUMS pins {pin[0]} at {pin[1]}')
+                pin = pins.get((link[1] or link[3]).lower())
+                revision = link[4]
+                if link[2] and revision.endswith(('.patch', '.diff')):
+                    revision = revision.rsplit('.', 1)[0]
+                if pin and revision != pin[2]:
+                    found.append(f'{path}:{number}: {link[0]}: {pin[0]} pins {pin[1]} at {pin[2]}')
     return found
 
 
@@ -216,7 +248,7 @@ def unexplained(root='.'):
     """Each source of config/compilers.mk's PATCHED that has no entry under
     TOOLCHAIN.md's Patched sources, and each patch its .patches names that
     its entry doesn't, as a line naming it."""
-    listed = subprocess.run(['make', '-s', '-f', '-', 'all'], input=LIST_PATCHED, cwd=root, capture_output=True,
+    listed = subprocess.run([MAKE, '-s', '-f', '-', 'all'], input=LIST_PATCHED, cwd=root, capture_output=True,
                             text=True, check=True).stdout.split('\n')
     section = SECTION.search((Path(root) / 'TOOLCHAIN.md').read_text())
     # an entry names a patch in its text, not in a link's destination
@@ -259,6 +291,9 @@ def tree(root='.'):
 # and a table
 PIN = '1' * 40
 SHCKIT = 'https://github.com/reshaped/shckit'
+# SH4ZAM's repository, and dc.mk's line that pins it at PIN
+SH4ZAM = 'https://github.com/gyrovorbis/sh4zam'
+PINNED = f'SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/{PIN}\n'
 GUIDE = 'GUIDE.md'
 FILES = {
     'tools/SHA256SUMS': f'# {SHCKIT} {PIN}\n',
@@ -285,11 +320,17 @@ class Anchors(Docs):
 
     def test_numbers_each_repeat_of_a_slug_in_document_order(self):
         self.assertEqual(anchors(['# Tags', '## Tags', '### Tags!', '#### Tag']), {'tags', 'tags-1', 'tags-2', 'tag'})
+        # a heading whose slug a repeat's anchor took numbers on from it
+        self.assertEqual(anchors(['# Tags', '## Tags', '## Tags-1']), {'tags', 'tags-1', 'tags-1-1'})
+        self.assertEqual(anchors(['# Tags-1', '## Tags', '## Tags', '## Tags']), {'tags-1', 'tags', 'tags-2', 'tags-3'})
 
     def test_reads_no_heading_in_a_code_block(self):
         lines = ['# Toolchain', '````sh', '```', '# in the block', '````', '~~~', '# in another', '~~~',
                  '```a``` opens no block', '# Hashes']
         self.assertEqual(anchors(lines), {'toolchain', 'hashes'})
+        # a block no fence closes runs to the file's end
+        self.assertEqual(anchors(['# Toolchain', '```c', 'int x;', '# in the block']), {'toolchain'})
+        self.assertEqual(blocks(['```c', 'int x;']), [('c', 2, ['int x;'])])
 
 
 class Citations(Docs):
@@ -325,6 +366,39 @@ class Citations(Docs):
             f'Makefile:1: gone/{GUIDE}#build: the tree holds no gone/{GUIDE}',
             f'tools/a.py:1: {SHCKIT}/tree/main/docs: tools/SHA256SUMS pins shckit at {PIN}',
         ])
+
+    def test_a_link_into_sh4zam_names_the_commit_the_port_fetches(self):
+        # a link to the repository alone names no commit, and dc.mk's own line names the one it pins
+        files = {'PORTS.md': f'[SH4ZAM]({SH4ZAM}/tree/{PIN}), [its guide]({SH4ZAM}/blob/{PIN}/AGENTS.md) and '
+                             f'[its home]({SH4ZAM})\n',
+                 PORT: f'# SH4ZAM, from {SH4ZAM}\n{PINNED}'}
+        self.assertEqual(unresolved(self.files(files)), [])
+        other = '2' * 40
+        paths = self.files({**files, PORT: PINNED.replace(PIN, other)})
+        self.assertEqual(unresolved(paths), [
+            f'PORTS.md:1: {SH4ZAM}/tree/{PIN}: dc.mk pins sh4zam at {other}',
+            f'PORTS.md:1: {SH4ZAM}/blob/{PIN}/AGENTS.md: dc.mk pins sh4zam at {other}'])
+        # a dc.mk with no readable SH4ZAM_AT fails rather than silently disabling the check
+        self.assertEqual(unresolved(self.files({**files, PORT: '# no pin\n'})),
+                         [f'{PORT}:1: SH4ZAM_AT: no repository and full commit this check reads'])
+        # indented SH4ZAM_AT is valid make syntax and checked just like column zero
+        self.assertEqual(unresolved(self.files({**files, PORT: f'  {PINNED}'})), [])
+        # and one the check can't read, through a variable or at a branch, fails, where each link would pass
+        host = 'https://raw.githubusercontent.com'
+        for unread in (f'RAW := {host}\n{PINNED.replace(host, "$(RAW)")}', f'RAW := x\n{PINNED.replace(PIN, "main")}'):
+            with self.subTest(unread):
+                self.assertEqual(unresolved(self.files({**files, PORT: unread})),
+                                 [f'{PORT}:2: SH4ZAM_AT: no repository and full commit this check reads'])
+        # a commit's page (including .patch/.diff), a file's raw text, the owner in another case, and .git name a commit
+        raw = 'https://raw.githubusercontent.com/gyrovorbis/sh4zam'
+        forms = (f'{SH4ZAM}/commit/{{0}}', f'{SH4ZAM}/commit/{{0}}.patch', f'{SH4ZAM}/commit/{{0}}.diff',
+                 f'{raw}/{{0}}/AGENTS.md', f'{SH4ZAM}/raw/{{0}}/LICENSE',
+                 'https://github.com/GyroVorbis/SH4ZAM/tree/{0}', f'{SH4ZAM}.git/blob/{{0}}/README.md')
+        text = ''.join(f'[{number}]({form.format(PIN)})\n' for number, form in enumerate(forms))
+        self.assertEqual(unresolved(self.files({'PORTS.md': text, PORT: PINNED})), [])
+        self.assertEqual(unresolved(self.files({'PORTS.md': text, PORT: PINNED.replace(PIN, other)})), [
+            f'PORTS.md:{number}: {form.format(PIN)}: dc.mk pins sh4zam at {other}'
+            for number, form in enumerate(forms, 1)])
 
 
 class Quotations(Docs):

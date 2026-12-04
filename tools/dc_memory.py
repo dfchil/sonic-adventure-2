@@ -82,6 +82,8 @@ garden for CHAO, and the image's own for any other, with its demo's for a
 stage. The main executable lies in every state, and CHAO in each Chao
 area's, so the other images' runs check them as well. A run fails where:
 
+- IMAGE names no image of config/, as a path doesn't, before it reads an
+  ELF or writes a report;
 - a source gives no number for an address or size the contract reads, or
   an address outside main RAM;
 - CHAO's ELF holds no segment where areas.h places an archive, or none
@@ -107,7 +109,7 @@ from pathlib import Path
 import re
 
 import csource
-from config import CHAO_AREAS, MAIN, aligned, at_root, fail, hexa, save
+from config import CHAO_AREAS, MAIN, aligned, at_root, fail, hexa, images, save
 from dc_overlay import ET_EXEC, Elf, physical
 
 AREAS_H = Path('src/system/areas.h')
@@ -423,6 +425,10 @@ def main(argv=None):
     parser.add_argument('root', metavar='ROOT', type=Path, help='the GNU build directory that holds images/')
     args = parser.parse_args(argv)
     at_root(*map(str, SOURCES))
+    # the image names the ELF the run reads and the report it writes, so a
+    # name config/ lacks, such as a path, fails before either
+    if args.image not in images():
+        fail(f'{args.image}: not an image of config/')
     terms = contract()
     held = {MAIN, args.image, *([GARDEN] if args.image in CHAO_AREAS else [])}
     try:

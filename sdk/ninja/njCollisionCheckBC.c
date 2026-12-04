@@ -136,8 +136,10 @@ Int njCollisionCheckBC(NJS_BOX *box, NJS_CAPSULE *capsule)
         axis.z = capsule->c2.z - capsule->c1.z;
 #ifdef NONMATCHING
         /* this side guards a zero axis, whose NORMALIZE would produce NaNs,
-         * so coinciding ends skip the face test cleanly under -ffast-math */
-        if (length != 0.0F) {
+         * so coinciding ends skip the face test cleanly under -ffast-math.
+         * test axis squared length directly rather than length, since
+         * njDistanceP2P returns 0 for squared distances below 0.025F */
+        if ((axis.x * axis.x) + (axis.y * axis.y) + (axis.z * axis.z) != 0.0F) {
             NORMALIZE(axis, inv_length);
         } else {
             axis.x = 0.0F;

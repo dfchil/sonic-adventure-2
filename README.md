@@ -1,6 +1,34 @@
-# sonic-adventure-2
+<div align="center">
+  <a href="https://github.com/reshaped/sonic-adventure-2">
+    <img src=".github/logo.png" alt="sonic-adventure-2" width="180">
+  </a>
+  <h1 align="center">sonic-adventure-2</h1>
+  <p align="center">
+    Complete matching decompilation of <em>Sonic Adventure 2</em> with enhanced ports
+    <br />
+    <a href="#contributing-and-guides"><strong>Explore the docs »</strong></a>
+    <br />
+    <br />
+    100% Matching
+    ·
+    Universal 60 fps &amp; 16:9
+    ·
+    SH4ZAM
+  </p>
+  <p align="center">
+    <a href="https://github.com/reshaped/sonic-adventure-2/releases"><img src="https://img.shields.io/github/v/release/reshaped/sonic-adventure-2?include_prereleases&amp;color=brightgreen" alt="Release"></a>
+    <a href="TOOLCHAIN.md#accounting"><img src="https://img.shields.io/badge/matching-100%25-brightgreen" alt="100% Matching"></a>
+    <a href="https://github.com/reshaped/sonic-adventure-2/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/reshaped/sonic-adventure-2/check.yml?label=CI" alt="CI"></a>
+    <a href="#license"><img src="https://img.shields.io/badge/tools%20%26%20engine-MIT-blue" alt="Tools &amp; engine: MIT"></a>
+    <a href="https://github.com/reshaped/sonic-adventure-2/stargazers"><img src="https://img.shields.io/github/stars/reshaped/sonic-adventure-2?style=flat" alt="Stars"></a>
+    <br />
+    <img src="https://img.shields.io/badge/C-89%20%7C%2017-informational" alt="C89 | C17">
+    <img src="https://img.shields.io/badge/ISA-SH--4-informational" alt="ISA: SH-4">
+    <img src="https://img.shields.io/badge/platform-Dreamcast-orange" alt="Platform: Dreamcast">
+  </p>
+</div>
 
-A complete matching decompilation of *Sonic Adventure 2* for the Dreamcast: the original Japanese release, HDR-0165, version 1.008.
+A complete matching decompilation of *Sonic Adventure 2* for the Dreamcast (the original Japanese release, HDR-0165, version 1.008), together with a [GCC Dreamcast port](#gcc-port) built from the same sources with GCC 16.2 and SH4ZAM.
 
 <!-- progress -->
 **100% of the game's code builds from source, byte for byte.**
@@ -14,14 +42,14 @@ A complete matching decompilation of *Sonic Adventure 2* for the Dreamcast: the 
 | Other programs | 8 | 553,742 | 99.7% | 0.3% |
 | **All** | **68** | **16,495,733** | **99.4%** | **0.6%** |
 
-[@asm tags](TAGS.md#assembly) record evidence of handwritten origins for 90.8% of the assembly.
-<!-- /progress -->
+*[Accounting](TOOLCHAIN.md#accounting) explains the percentages.*
 
-See [Accounting](TOOLCHAIN.md#accounting) for methodology.
+Most of the remaining assembly is handwritten, not compiled from C. Compiler analysis and original symbol names provide [evidence](TAGS.md#assembly) of handwritten origins for much of its instructions and data.
+<!-- /progress -->
 
 ## Build
 
-The matching build runs on x86-64 Linux with GNU make 4.3 or later and Python 3.8 or later. You also need a C compiler, `sha256sum` and `timeout`. The first build downloads wibo and five releases of Hitachi's SHC, so it also needs `curl`, `tar` and `gzip`. The first `make lint` or `make format` installs clang-format and clang-tidy into a Python venv, so it needs `curl` and Python's `ensurepip`, which Debian and Ubuntu ship as `python3-venv`. Each download is installed only once its hash matches [`tools/SHA256SUMS`](tools/SHA256SUMS).
+The matching build runs on x86-64 Linux with GNU make 4.3 or later, Python 3.8 or later, a C compiler, `sha256sum` and `timeout`. The first build downloads [wibo](https://github.com/decompals/wibo) and five releases of Hitachi's SHC, so it also needs `curl`, `tar` and `gzip`. Each download is verified against [`tools/SHA256SUMS`](tools/SHA256SUMS) before installation.
 
 Bring your own disc: the Japanese release, HDR-0165, version 1.008. None of the disc's files are in this repository. Put `1ST_READ.BIN` and `SONIC2/` in `orig/`, named as on the disc, or put the disc's `.gdi` and its tracks there. For a `.gdi` elsewhere, set `GDI=/path/to/disc.gdi`. Then:
 
@@ -30,38 +58,29 @@ make          # rebuild every binary and check it against your disc
 make check    # check the linked sources without the disc
 ```
 
-`make` compiles every binary's code, reads the data its sources declare from your disc, and checks each binary it rebuilds against the original, PRS compression and all. They land under `build/`, at the disc's own paths. `make` checks `1ST_READ.BIN` and each file it reads from `SONIC2/` against [`SHA256SUMS`](SHA256SUMS) before reading it. This is a matching build, so an edit that changes a byte of output fails it.
+`make` checks `1ST_READ.BIN` and each file it uses from `SONIC2/` against [`SHA256SUMS`](SHA256SUMS) before using them in the build. It compiles every binary's code, reads the data its sources declare from your disc, and checks each rebuilt binary against the original, PRS compression and all. Rebuilt binaries land under `build/` at their disc paths. Any byte difference fails the build.
 
-`make check` doesn't require the disc. It compiles every source, using placeholders for imported data where needed, and checks each linked source against its recorded hash, but doesn't build a complete binary. [Checks](CONTRIBUTING.md#checks) says which goals a change needs, and `make help` lists goals and their variables.
+`make check` doesn't require the disc. It uses placeholders for disc-derived data and checks each linked source it builds against its recorded hash. It doesn't rebuild complete binaries. `make help` lists goals and variables; [Checks](CONTRIBUTING.md#checks) lists what a change needs.
 
-Run one `make` invocation at a time per checkout; `-j` within it is fine. SHC is a Windows program, and [wibo](https://github.com/decompals/wibo) runs it. SHC sometimes hangs under wibo, so `make` stops a tool after ten minutes. Run `make` again and it carries on. To use tools you already have, set `WIBO`, `R08`, `R11`, `R13`, `R26` and `R32`: [Running SHC](TOOLCHAIN.md#running-shc) says what each must hold.
-
-On macOS, `brew install make` supplies `gmake`. It runs the [GCC port](#gcc-port)'s goals, `gmake test`, `gmake lint` and `gmake format`, tested on Apple silicon with macOS 26.6, GNU make 4.4.1 and Python 3.12. The matching build's goals need x86-64 Linux.
-
-## The binaries
-
-*Sonic Adventure 2* isn't one binary. Its main executable, `1ST_READ.BIN`, stays in memory, and 60 overlays take turns in one slot beside it: the 43 stages, the 8 bosses, the Chao program `CHAO.PRS` and 8 other programs. `CHAO.PRS` loads one of the 7 Chao areas above itself. [Images](TOOLCHAIN.md#images) maps where each one loads.
-
-## How the build works
-
-- Each binary has tables in `config/`: `splits.txt` places each source's sections at their original addresses and marks the disc ranges, and `symbols.txt` names the addresses the code refers to.
-- Each C source compiles with a release of Hitachi's SHC and flags chosen to reproduce its bytes ([Releases](TOOLCHAIN.md#releases)). One source requires a [documented assembly patch](TOOLCHAIN.md#patched-sources) to achieve a match. Shared sources compile once and link at each binary's original addresses.
-- Each binary is rebuilt from compiled source, explicitly declared disc data, stored bss and linker fill. Any unaccounted-for byte fails the build.
-- For PRS files, the original is decompressed before the byte check and the rebuilt image is compressed afterward. Every binary `make` rebuilds is checked against the original.
-
-Matching binaries establish identical output, not the original source text or build settings.
+Run one `make` invocation at a time per checkout (`-j` within it is fine). SHC is a Windows program and sometimes hangs under wibo. If a tool times out after ten minutes, run `make` again to retry the failed step. To supply local SHC or wibo binaries instead of downloading them, see [Running SHC](TOOLCHAIN.md#running-shc).
 
 ## GCC port
 
-The GCC port builds the same game sources for the Dreamcast with GCC 16.2 and SH4ZAM, on x86-64 Linux or macOS. Use the Japanese `.gdi` and tracks as above, or set `DISC_FILES=/path/to/files` to a complete extraction including `IP.BIN`. The first build fetches SH4ZAM and builds the [cross-toolchain](PORTS.md#toolchain). You need `c++` for the toolchain build, plus `xz` if `tar` can't unpack `.xz` itself.
+The GCC port compiles the same sources for the Dreamcast with GCC 16.2 and SH4ZAM on x86-64 Linux or macOS. On macOS, install GNU make with `brew install make` and use `gmake dc-disc` for the build below (tested on Apple silicon with macOS 26.6, GNU make 4.4.1 and Python 3.12). The `test`, `lint` and `format` goals also work with `gmake`.
+
+Use the Japanese `.gdi` and tracks as above, or set `DISC_FILES=/path/to/files` to a complete extraction including `IP.BIN`. The first build fetches SH4ZAM and builds the [cross-toolchain](PORTS.md#toolchain), requiring `c++` and, if `tar` can't unpack `.xz` directly, `xz`.
 
 ```sh
 make dc-disc    # build the port's GDI in build/dc/disc/
 ```
 
-The port was smoke-tested on a stock Dreamcast at the release commit.
+The port adds a performance [readout](ENGINE.md#the-readout), a [16:9](ENGINE.md#169) view, and a [universal 60 fps](ENGINE.md#universal-60-fps) toggle that targets 60 fps in two-player games and half-rate cutscenes ([controls](ENGINE.md#features)). Knuckles' and Rouge's [radar](ENGINE.md#the-radar) tracks all three pieces at once, more cutscenes can be [skipped](ENGINE.md#skips) including stage openings, and a [crash screen](ENGINE.md#crash-screen) reports exceptions and hangs. The port also repairs specific shipped bugs, such as 16-bit score-record truncation and unchecked texture loads ([Switches](PORTS.md#switches)).
 
-It adds a performance readout, a 16:9 view and universal 60 fps ([controls](ENGINE.md#features)). Most of the game already ran at 60 fps, and the option brings two-player games and some cutscenes up to it. Knuckles' and Rouge's [radar](ENGINE.md#the-radar) follows all three pieces at once, and more cutscenes can be [skipped](ENGINE.md#skips), including stage openings. It also adds a [crash screen](ENGINE.md#crash-screen) and repairs many of the shipped game's bugs ([Switches](PORTS.md#switches)).
+## How the build works
+
+Under `config/`, each binary's `splits.txt` places source sections and its `symbols.txt` names addresses. Each C source builds with an [SHC release and flags](TOOLCHAIN.md#releases) chosen to reproduce its bytes. One source uses a [documented assembly patch](TOOLCHAIN.md#patched-sources). Shared sources compile once and link at each binary's original addresses.
+
+Every byte of every rebuilt image must be accounted for by compiled source, explicitly declared disc data, stored bss or linker fill. **Any unaccounted-for byte fails the build.** Matching binaries establish identical output bytes, not the original source text or build settings.
 
 ## Layout
 
@@ -77,28 +96,27 @@ tools/     the build's tools: its own, vendored and downloaded
 tests/     tests for the tools, and for game and engine code on the host and SH-4
 ```
 
-## Contributing
+## Contributing and guides
 
-Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what helps, and follows one source from its placement table to the checked binary.
+Contributions are welcome. The first `make lint` or `make format` installs clang-format and clang-tidy into a Python venv (needing `curl` and Python's `ensurepip`, shipped on Debian/Ubuntu as `python3-venv`).
 
-## Read on
+- [CONTRIBUTING.md](CONTRIBUTING.md) — checks, style, and a walkthrough following one source from its placement table to the checked binary.
+- [TOOLCHAIN.md](TOOLCHAIN.md) — matching build internals, SHC releases, disc data, and byte accounting.
+- [TAGS.md](TAGS.md) — `@asm`, `@hack`, and `@bug` source annotations and their evidence rules.
+- [PORTS.md](PORTS.md) — GCC toolchain, compiler flags, memory layout, and disc publication.
+- [ENGINE.md](ENGINE.md) — runtime behavior, replacements, kernels, features, and diagnostics added by the GCC port.
 
-- [TOOLCHAIN.md](TOOLCHAIN.md) documents the matching build, compiler releases, disc data and accounting.
-- [TAGS.md](TAGS.md) defines the source annotations and their evidence requirements.
-- [PORTS.md](PORTS.md) describes the GCC build, from compiling the sources to building the disc.
-- [ENGINE.md](ENGINE.md) describes the code the port adds and its features.
-
-[prskit](https://github.com/reshaped/prskit), [gdi](https://github.com/reshaped/gdi) and [shckit](https://github.com/reshaped/shckit) are companion tools for PRS compression, disc extraction, and SHC assembly analysis and patching. The matching build follows [sonic-adventure](https://github.com/reshaped/sonic-adventure), the decompilation of the first game.
+Related projects: [prskit](https://github.com/reshaped/prskit), [gdi](https://github.com/reshaped/gdi) and [shckit](https://github.com/reshaped/shckit) are companion tools for PRS compression, disc extraction, and SHC assembly analysis and patching. The matching build follows [sonic-adventure](https://github.com/reshaped/sonic-adventure), the decompilation of the first game.
 
 ## Acknowledgements
 
-- [wibo](https://github.com/decompals/wibo), by decompals, runs Hitachi's Windows toolchain on Linux. It makes the matching build possible.
-- [decomp.me](https://decomp.me) maintains the [compiler archive](https://github.com/decompme/compilers) used by decompilation projects, including the five SHC releases this build downloads.
-- [SH4ZAM](https://github.com/gyrovorbis/sh4zam), by Falco Girgis and contributors, supplies the GCC port's SH-4 math routines.
-- Stefanos Kornilios Mitsis Poiitidis wrote [`sh4_fpu_approx.h`](https://gist.github.com/skmp/4bd7b38149fc455978b5104201573236), the bit-exact model of the SH-4's FIPR, FTRV, FSCA and FSRRA that the engine tests use. The tree keeps [a copy](tests/kernels/sh4_fpu_approx.h).
+- [Falco Girgis](https://github.com/gyrovorbis/sh4zam), creator of SH4ZAM, wrote and upstreamed hand-tuned SH-4 assembly for the Dreamcast port, tested and profiled on hardware, and supported this project every step of the way.
+- [wibo](https://github.com/decompals/wibo), by decompals, runs Hitachi's Windows toolchain on Linux.
+- The five SHC releases come from [decomp.me](https://decomp.me)'s [compiler archive](https://github.com/decompme/compilers).
+- Stefanos Kornilios Mitsis Poiitidis wrote [`sh4_fpu_approx.h`](https://gist.github.com/skmp/4bd7b38149fc455978b5104201573236), the bit-exact model of the SH-4's `FIPR`, `FTRV`, `FSCA` and `FSRRA` instructions used by the engine tests ([local copy](tests/kernels/sh4_fpu_approx.h)).
 
 ## License
 
-The Makefile, `dc.mk`, the make and link scripts in `config/` (`config/**/*.mk` and `config/**/*.ld*`) and the files committed to `engine/`, `tools/` and `tests/` are under the [MIT license](tools/LICENSE), except where a file carries its own notice. This project grants no license for the rest of the repository.
+The Makefile, `dc.mk`, the make and link scripts in `config/` (`config/**/*.mk` and `config/**/*.ld*`) and the files committed to `.github/`, `engine/`, `tools/` and `tests/` are under the [MIT license](tools/LICENSE), except where a file carries its own notice. This project grants no license for the rest of the repository.
 
 This project isn't affiliated with or endorsed by SEGA.

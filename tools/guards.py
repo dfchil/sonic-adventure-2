@@ -12,19 +12,24 @@ neither (PORTS.md#switches). This fails, naming each place, on:
   #elifdef or #elifndef of one, or an #if or #elif that names one;
 - an #elif, #elifdef or #elifndef in an #ifdef of one, whose one other
   group is its #else;
-- a conditional that names MATCHING, PORT, GCC or __clang__, each a name
-  a build might be told apart by in place of a switch;
+- a conditional that names MATCHING, PORT, GCC, __GNUC__ or __clang__, each
+  a name a build might be told apart by in place of a switch: GCC defines
+  __GNUC__, and clang does too;
 - a #define or #undef of NONMATCHING or DREAMCAST, which only a build's
   flags define;
-- in a file under a directory EXPLAINED names, and not one UNEXPLAINED
-  names, an #ifdef NONMATCHING whose side holds code but no comment that
-  says why it differs. Each token but a comment is code, a directive's
-  among them. A comment counts for each side that holds it, so one inside a
-  nested conditional counts for the side around it too. A side whose code
-  is __attribute__((used)) alone, or a #define of one name to it, needs
-  none. A comment gives no reason where, past a block comment's stars or a
-  Doxygen marker, it holds no word or opens with a tag, a NOLINT or a
-  clang-format control.
+- a #define whose replacement names NONMATCHING or DREAMCAST, which an #if
+  could test in the switch's place;
+- in a file under a directory EXPLAINED names, an #ifdef NONMATCHING whose
+  side holds code but no comment that says why it differs, where the file
+  holds more such sides than UNEXPLAINED counts for it. Each token but a
+  comment is code, a directive's among them. A comment counts for each
+  side that holds it, so one inside a nested conditional counts for the
+  side around it too. A side whose code is __attribute__((used)) alone, or
+  a #define of one name to it, needs none. A comment gives no reason
+  where, past a block comment's stars or a Doxygen marker, it holds no
+  word or opens with a tag, a NOLINT or a clang-format control;
+- a file that holds fewer such sides than UNEXPLAINED counts for it, whose
+  count is stale.
 """
 
 import argparse
@@ -36,17 +41,18 @@ from config import content, fail
 from csource import parse
 
 SWITCHES = ('NONMATCHING', 'DREAMCAST')
-REFUSED = ('MATCHING', 'PORT', 'GCC', '__clang__')
+REFUSED = ('MATCHING', 'PORT', 'GCC', '__GNUC__', '__clang__')
 OPENING = ('if', 'ifdef', 'ifndef')
 LATER = ('elif', 'elifdef', 'elifndef')
 # the directories held to the rule that a non-matching side that holds code says why it differs
 EXPLAINED = ('src/', 'engine/', 'sdk/', 'modules/')
-# the files under EXPLAINED that the rule skips, each of which still holds a side without a reason
-UNEXPLAINED = frozenset((
-    'sdk/ninja/bgplane_kamui_lib.c', 'sdk/ninja/dma_kamui_lib.c', 'sdk/ninja/fballoc_kamui_lib.c',
-    'sdk/ninja/inifile_kamui_lib.c', 'sdk/ninja/interupt_kamui_lib.c', 'sdk/ninja/kmglobal_kamui_lib.c',
-    'sdk/ninja/kmsurfac_kamui_lib.c', 'sdk/ninja/kmtex_kamui_lib.c', 'sdk/ninja/kmvertex_kamui_lib.c',
-    'sdk/ninja/kmvtxbuf_kamui_lib.c', 'sdk/ninja/njDirectClipD8.c', 'sdk/ninja/njDirectClipLit.c'))
+# the files under EXPLAINED that still hold sides without a reason, each by how many it holds: the rule
+# fails a file that holds more, and one that holds fewer, whose count is stale
+UNEXPLAINED = {
+    'sdk/ninja/bgplane_kamui_lib.c': 1, 'sdk/ninja/dma_kamui_lib.c': 1, 'sdk/ninja/fballoc_kamui_lib.c': 8,
+    'sdk/ninja/inifile_kamui_lib.c': 1, 'sdk/ninja/interupt_kamui_lib.c': 1, 'sdk/ninja/kmglobal_kamui_lib.c': 1,
+    'sdk/ninja/kmsurfac_kamui_lib.c': 1, 'sdk/ninja/kmtex_kamui_lib.c': 1, 'sdk/ninja/kmvertex_kamui_lib.c': 2,
+    'sdk/ninja/kmvtxbuf_kamui_lib.c': 7, 'sdk/ninja/njDirectClipD8.c': 1, 'sdk/ninja/njDirectClipLit.c': 2}
 # what a comment opens with where it is a tag or a tool's control, not a reason
 CONTROLS = ('@', 'NOLINT', 'clang-format')
 # what a comment may open with before its text: a block comment's stars or a Doxygen marker
@@ -133,9 +139,20 @@ def problems(path, text):
             opened.pop()
         if name in ('define', 'undef') and names and names[0] in SWITCHES:
             found.append(f"{where}: #{name} of {names[0]}: only a build's flags define it")
-    if file.startswith(EXPLAINED) and file not in UNEXPLAINED:
-        found += [f'{path}:{line}: #ifdef NONMATCHING whose side holds code and no reason: a comment on the side says '
-                  'why it differs' for line in unexplained(text)]
+        elif name == 'define' and set(names[1:]) & set(SWITCHES):
+            found.append(f'{where}: #define of {names[0]} to {", ".join(sorted(set(names[1:]) & set(SWITCHES)))}: '
+                         'a switch is tested by #ifdef alone')
+    if file.startswith(EXPLAINED):
+        lines, allowed = unexplained(text), UNEXPLAINED.get(file, 0)
+        held = f', and the file holds {len(lines)}, past the {allowed} UNEXPLAINED gives it' if allowed else ''
+        if len(lines) > allowed:
+            found += [f'{path}:{line}: #ifdef NONMATCHING whose side holds code and no reason: a comment on the side '
+                      f'says why it differs{held}' for line in lines]
+        elif len(lines) < allowed:
+            found.append(f'{path}: {len(lines)} #ifdef NONMATCHING sides hold code and no reason, where UNEXPLAINED '
+                         f'gives {allowed}: lower its count to {len(lines)}' if lines else
+                         f'{path}: each #ifdef NONMATCHING side that holds code gives its reason: take the file out of '
+                         'UNEXPLAINED')
     return found
 
 

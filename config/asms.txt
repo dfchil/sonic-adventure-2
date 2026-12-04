@@ -1,0 +1,15 @@
+# The asm statements the port wrote for GCC that stand against a rule of
+# tools/asms.py, and why each stands. The tool's docstring gives the rules.
+# make lint fails on a statement that the macro, volatile, operands or memory
+# rule names and no row answers, and prints a note for a clobber list or a
+# shuffle that none answers. It fails too on a row that answers nothing, on a
+# row that repeats another, on a row that names no rule, and on a line of
+# fewer than four fields.
+#
+# A row is PATH FUNCTION RULE REASON. PATH is the statement's file, FUNCTION
+# the function or macro it belongs to, and RULE one of macro, volatile,
+# operands, memory, registers and shuffle. REASON is the rest of the line.
+#
+# path                   function            rule       reason
+engine/dc/crash.c        STC                 macro      the argument each use gives is the control register its STC reads: R0_BANK to R7_BANK, SGR or SR
+sdk/include/machine.h    _builtin_strcpy     operands   _slow_strcpy keeps every register but R0, R1 and T: sdk/runtime/__s_scpy.src and __q_scpy.src push and pop R3 to R6, the only others they write

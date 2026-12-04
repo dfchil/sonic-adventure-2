@@ -455,7 +455,7 @@ endif
 # clang-tidy each C source whose text, headers or settings changed. make -k
 # lint goes on past the first failure
 ## check formatting, diagnostics, declarations, guards and tags
-lint: build/lint/format.ok $(TIDIED) build/lint/decls.ok build/lint/guards.ok build/lint/tags.ok \
+lint: build/lint/format.ok $(TIDIED) build/lint/decls.ok build/lint/guards.ok build/lint/asms.ok build/lint/tags.ok \
 	$(if $(ASM_SOURCES),build/lint/asm.ok)
 
 ## format every C file in place
@@ -996,6 +996,15 @@ build/lint/guards.ok: $(C_FILES) tools/guards.py tools/csource.py tools/inline.p
 	$(Q)python3 tools/guards.py $(C_FILES)
 	$(Q)mkdir -p $(@D) && touch $@
 
+# tools/asms.py reads config/asms.txt for the reason each asm statement that
+# stands against one of its rules gives. It reads every C file, so --all has
+# a row of any other file fail
+build/lint/asms.ok: $(C_FILES) config/asms.txt tools/asms.py tools/csource.py tools/inline.py tools/config.py \
+		tools/layout.py
+	@$(call status,asms,$(words $(C_FILES)) files)
+	$(Q)python3 tools/asms.py --all $(C_FILES)
+	$(Q)mkdir -p $(@D) && touch $@
+
 # tools/tags.py reads every image's tables for the addresses a tag cites. A
 # table that goes leaves none newer than tags.ok, so it depends on their
 # names too
@@ -1015,8 +1024,8 @@ build/lint/asm.ok: $(ASM_SOURCES) build/shckit
 # A cached check depends too on the recipe and options this file gives it,
 # and a check of the whole tree on the names of the files it reads. A change
 # of those names gives format.ok every file to check
-build/lint/format.ok build/lint/decls.ok build/lint/guards.ok build/lint/tags.ok build/lint/asm.ok $(TIDIED): Makefile
-build/lint/format.ok build/lint/decls.ok build/lint/guards.ok build/lint/tags.ok build/lint/asm.ok: build/lint/files.txt
+build/lint/format.ok build/lint/decls.ok build/lint/guards.ok build/lint/asms.ok build/lint/tags.ok build/lint/asm.ok $(TIDIED): Makefile
+build/lint/format.ok build/lint/decls.ok build/lint/guards.ok build/lint/asms.ok build/lint/tags.ok build/lint/asm.ok: build/lint/files.txt
 
 ifeq ($(MACOS),)
 tools/wibo-i686:

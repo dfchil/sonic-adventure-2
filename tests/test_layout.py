@@ -1,6 +1,7 @@
 """Laying out C types and evaluating integer constant expressions as R11,
-R13 and R26 do, the releases of SHC that compile the tree's C. The host's
-build of that C gives Uint32 and Sint32 SHC's 4 bytes."""
+R13 and R26 do, the releases of SHC that compile the tree's C but for
+R08's one member of the network library. The host's build of that C gives
+Uint32 and Sint32 SHC's 4 bytes."""
 
 import ctypes
 import re
@@ -79,6 +80,15 @@ class Layouts(unittest.TestCase):
         found = types('typedef Float NJS_MATRIX[16] __attribute__((aligned(8), warn_if_not_aligned(8))), *ROW;')
         self.assertEqual(found.layout('NJS_MATRIX'), Array(Scalar('f'), 16))
         self.assertEqual(found.layout('ROW'), Pointer('Float'))
+
+    def test_a_record_s_attribute_after_its_keyword_gives_no_other_layout(self):
+        # a record that holds a matrix under pack(8), as make dc's preprocessor expands HELD_ON_8 on GCC's side of
+        # sdk/include/ninja.h and modules/shared/common_object.h, tagged or not
+        found = types('struct __attribute__((warn_if_not_aligned(8))) body {\n    Float rolled[16];\n    Uint32 flags;\n};\n'
+                      'typedef struct __attribute__((warn_if_not_aligned(8))) {\n    Float mtrx[16];\n    Sint32 stat;\n'
+                      '} NJS_LIGHT;\n')
+        self.assertEqual(offsets(found.layout('struct body')), [('rolled', 0), ('flags', 64)])
+        self.assertEqual(offsets(found.layout('NJS_LIGHT')), [('mtrx', 0), ('stat', 64)])
 
     def test_a_function_lists_the_types_of_its_parameters(self):
         # each as declared, then ... where the list ends in one. void alone lists none, an empty list no type, and a

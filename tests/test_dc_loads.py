@@ -128,8 +128,13 @@ class Disc(TreeTest):
                 'a room of three': ('DEMO_FILE_BYTES ', 'A-B-C ', 'A-B-C: not a room, a macro or NAME-NAME'),
                 'a macro of the matching side': ('DEMO_FILE_BYTES ', 'SHIPPED_BYTES ',
                                                  'src/system/areas.h gives no number for SHIPPED_BYTES'),
-                'a macro the source lacks': ('DEMO_FILE_BYTES ', 'DEMO_FILE_BYTES-WORK_AREA ',
-                                             "src/load.c doesn't name WORK_AREA, which the row's room reads"),
+                'a macro the source lacks': ('DEMO_FILE_BYTES ', 'CAMSET_AREA-DEMO_AREA ',
+                                             "src/load.c doesn't name CAMSET_AREA, which the row's room reads"),
+                'a reversed room': ('DEMO_FILE_BYTES ', 'DEMO_AREA-CAMSET_AREA ',
+                                    "DEMO_AREA-CAMSET_AREA: a room of 4294967232 bytes, outside 1 to main RAM's "
+                                    '16777216'),
+                'a room of no bytes': ('DEMO_FILE_BYTES ', 'DEMO_AREA-DEMO_AREA ',
+                                       "DEMO_AREA-DEMO_AREA: a room of 0 bytes, outside 1 to main RAM's 16777216"),
                 'no file': ('DEMO[0-9][0-9]', 'DEMO[0-9]', 'SONIC2/DEMO[0-9].PRS: names no file of '
                                                          'config/jp-disc.sha256')}.items():
             with self.subTest(case):

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import vendor
-from support import ROOT, SH4ZAM, SH_ELF, TreeTest
+from support import FIRST_RUN, ROOT, SH4ZAM, SH_ELF, TreeTest, first_run
 
 COMMIT = '0123456789abcdef0123456789abcdef01234567'
 
@@ -87,6 +87,39 @@ class Vendored(TreeTest):
         self.assertEqual(Path('tools/SHA256SUMS').read_bytes().decode(), head[:gdi] + '\n'.join(block) + '\n' + tail)
         vendor.check()
 
+    def linked(self, link, target):
+        """Make link, a path of gdi's, a link to target, which holds
+        another clone's text, and return the message of a refresh of gdi
+        from a repository of its own, having checked that the target and
+        tools/SHA256SUMS stay as they were."""
+        upstream = Path('upstream')
+        for path in vendor.files('gdi'):
+            self.write(upstream / Path(path).name, f'new {path}')
+        git = ['git', '-C', 'upstream', '-c', 'user.name=t', '-c', 'user.email=t@t']
+        for args in (['init', '-q'], ['add', '.'], ['commit', '-q', '-m', 'new']):
+            subprocess.run([*git, *args], check=True)
+        Path(link).symlink_to(Path(target).resolve())
+        theirs = {path: path.read_bytes() for path in Path('clone').rglob('*')}
+        message = self.fails(vendor.refresh, 'gdi', 'HEAD', upstream)
+        self.assertEqual({path: path.read_bytes() for path in Path('clone').rglob('*')}, theirs)
+        self.assertEqual(Path('tools/SHA256SUMS').read_text(), self.sums)
+        return message
+
+    def test_refresh_refuses_a_linked_tool_directory_and_writes_nothing(self):
+        # a developer's tools/gdi may link to their own clone of gdi, whose files a refresh would overwrite
+        for path in vendor.files('gdi'):
+            self.write(f'clone/{Path(path).name}', 'theirs')
+            Path(path).unlink()
+        Path('tools/gdi').rmdir()
+        self.assertIn('tools/gdi: a link; a refresh writes only into tools/gdi/ itself',
+                      self.linked('tools/gdi', 'clone'))
+
+    def test_refresh_refuses_a_linked_file_and_writes_nothing(self):
+        self.write('clone/gdi.c', 'theirs')
+        Path('tools/gdi/gdi.c').unlink()
+        self.assertIn('tools/gdi/gdi.c: a link; a refresh writes only into tools/gdi/ itself',
+                      self.linked('tools/gdi/gdi.c', 'clone/gdi.c'))
+
     def test_refresh_refuses_a_commit_id_no_pin_can_hold(self):
         before = {path: Path(path).read_bytes() for path in vendor.files('gdi')}
         self.write('bin/git', f'#!/bin/sh\necho {"ab" * 32}\n')
@@ -99,8 +132,9 @@ class Vendored(TreeTest):
 
     def test_stalled_git_leaves_the_pinned_inputs_in_place(self):
         before = {path: Path(path).read_bytes() for path in vendor.files('gdi')}
-        self.write('bin/git', '#!/bin/sh\necho "waiting for remote" >&2\nexec sleep 30\n')
+        self.write('bin/git', '#!/bin/sh\n' + FIRST_RUN + 'echo "waiting for remote" >&2\nexec sleep 30\n')
         Path('bin/git').chmod(0o755)
+        first_run('bin/git')
         env = {'PATH': f'{Path("bin").resolve()}{os.pathsep}{os.environ["PATH"]}', 'HUNG': '0.5', 'GRACE': '0.2'}
         with mock.patch.dict(os.environ, env):
             message = self.fails(vendor.refresh, 'gdi', COMMIT, None)
