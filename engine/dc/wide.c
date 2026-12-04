@@ -183,8 +183,17 @@ void wide_draw_sprite_2d(NJS_SPRITE *sp, Int n, Float pri, Uint32 attr)
     vs[(attr & NJD_SPRITE_VFLIP) != 0] = (Float)cell->v1 * UV_UNIT;
     vs[(attr & NJD_SPRITE_VFLIP) == 0] = (Float)cell->v2 * UV_UNIT;
     if (attr & NJD_SPRITE_ANGLE) {
+#ifdef DREAMCAST
+        /* faster: SH4ZAM's FSCA gives the sine and cosine at once, the bits
+         * njSin's and njCos's FSCAs give */
+        shz_sincos_t pair = zam_fsca(sp->ang);
+
+        sine = pair.sin;
+        cosine = pair.cos;
+#else
         sine = njSin(sp->ang);
         cosine = njCos(sp->ang);
+#endif
     }
     depth = 1.0F > depth ? 1.0F : 1.0F / depth;
     centre = port_wide_x(sp->p.x);

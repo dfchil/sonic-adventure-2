@@ -15,7 +15,9 @@
 #define TRIGGER_UP 0
 
 int port_toggles[TOGGLES];
-int port_chosen[TOGGLES];
+/* TRUE once the chord has set a toggle since boot. a save's load leaves such
+ * a toggle as it stands */
+static int port_chosen[TOGGLES];
 
 /* TRUE from the chord's press until L, R and the d-pad are all up, and the
  * first pad's buttons as port_pad last read them */

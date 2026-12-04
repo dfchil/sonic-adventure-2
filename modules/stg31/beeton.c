@@ -12,6 +12,11 @@
 #include "collision/collision.h"
 #include "draw/light.h"
 #include "enemy/enemy.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's motion callback keeps no ports in a
+ * split frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "hud/hud.h"
 #include "object/set.h"
 #include "player/player.h"
@@ -659,6 +664,13 @@ static void capture_exhaust(NJS_CNK_OBJECT *object)
     NJS_POINT3 position;
     NJS_VECTOR velocity;
 
+#ifdef NONMATCHING
+    /* the step makes its jets at the ports this keeps, so a split frame's
+     * first picture keeps none (engine/dc/port.h) */
+    if (present_first) {
+        return;
+    }
+#endif
     if (object == &FLIER(body)) {
         position.x = JET_X;
         position.y = JET_Y;

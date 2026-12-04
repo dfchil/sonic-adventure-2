@@ -56,7 +56,10 @@
 #include "vmu/vibration.h"
 
 #ifdef NONMATCHING
-/* present_step, which this side's loops call after each step */
+/* present_step, which this side's loops call after each step, and memcpy,
+ * by which its split draws keep the players' records */
+#include <string.h>
+
 #include "engine/dc/port.h"
 #endif
 
@@ -1952,28 +1955,134 @@ static void play_start(void)
 #ifdef NONMATCHING
 /* TRUE where a frame of play may show a picture after its first step, under
  * the port's 60 fps (engine/dc/port.h): in STAGE_PLAY alone, outside a
- * demo. another mode's fade, and a demo's prompt, draw outside the two
- * draws below, and would show in every other picture */
+ * demo. the two draws below end with the fade main.c draws over the frame,
+ * which play's round end, wall warps and idle dim raise. another mode's
+ * fade, and a demo's prompt, draw outside them, and would show in every
+ * other picture */
 #define PLAY_SPLITS() (stage_mode == STAGE_PLAY && game_state.demo == 0)
 
-/* draw the picture stage_run_solo draws as its frame ends, for
- * present_step */
+/* the bytes of a record's field, and of a record whose character's arm of
+ * by_character is arm: the bytes before by_character, which ends the
+ * record, and the arm's */
+#define RECORD_FIELD(field) sizeof(((struct player *)0)->field)
+#define RECORD_ARM(arm)                                                        \
+    (sizeof(struct player) - RECORD_FIELD(by_character) +                      \
+     RECORD_FIELD(by_character.arm))
+
+/* what the game's players' draws write that a step reads. a draw's motion
+ * callbacks keep its nodes' places and axes in its record, which the mechs'
+ * shots and lock-on start from, and its hold placing sets the record's
+ * offer and the place of the task it holds. each draw of a hunter eases its
+ * glide roll there too. drawn_from holds the records players_keep kept, and
+ * drawn_held the work of each one's held task, or null */
+static struct player *drawn_from[GAME_PLAYERS];
+static struct player drawn_records[GAME_PLAYERS];
+static struct task_work *drawn_held[GAME_PLAYERS];
+static NJS_POINT3 drawn_held_pos[GAME_PLAYERS];
+
+/* the bytes of record that its character's create allocates. a record of
+ * another character keeps the fields every record has */
+static size_t record_bytes(const struct player *record)
+{
+    /* each character's create allocates its record to its arm's end. the
+     * three sizes the headers give hold RECORD_ARM to it */
+    _Static_assert(RECORD_ARM(tails) == TAILS_RECORD_SIZE &&
+                       RECORD_ARM(eggman) == EGGMAN_RECORD_SIZE &&
+                       RECORD_ARM(mech) == MECH_RECORD_SIZE,
+                   "a record's arm ends where its create's allocation does");
+
+    switch (record->character) {
+    case PLAYER_SONIC:
+    case PLAYER_SHADOW:
+        return RECORD_ARM(sonic);
+    case PLAYER_KNUCKLES:
+    case PLAYER_ROUGE:
+        return RECORD_ARM(hunter);
+    case PLAYER_TAILS:
+        return RECORD_ARM(tails);
+    case PLAYER_EGGMAN:
+        return RECORD_ARM(eggman);
+    case PLAYER_TAILS_MECH:
+    case PLAYER_EGGMAN_MECH:
+        return RECORD_ARM(mech);
+    case PLAYER_SUPER_SONIC:
+    case PLAYER_SUPER_SHADOW:
+        return RECORD_ARM(super);
+    default:
+        return sizeof(struct player) - RECORD_FIELD(by_character);
+    }
+}
+
+/* keep each player's record and the place of the task it holds, as the
+ * steps left them. players_put writes back through the pointers this keeps.
+ * a record is its player task's extra and a place its held task's work,
+ * which task_destroy alone frees. no draw of the first picture destroys a
+ * task, since port.h has a draw free nothing while present_first is TRUE.
+ * so both stay live through the draws between */
+static void players_keep(void)
+{
+    struct player *record;
+    int i;
+
+    for (i = 0; i < GAME_PLAYERS; i++) {
+        record = player_records[i];
+        drawn_from[i] = record;
+        drawn_held[i] = NULL;
+        if (record == NULL) {
+            continue;
+        }
+        memcpy(&drawn_records[i], record, record_bytes(record));
+        if (record->held != NULL && record->held->work != NULL) {
+            drawn_held[i] = record->held->work;
+            drawn_held_pos[i] = drawn_held[i]->pos;
+        }
+    }
+}
+
+/* put back what players_keep kept, so that the next step reads the bytes
+ * the last frame's picture left, as it does in the shipped frame */
+static void players_put(void)
+{
+    int i;
+
+    for (i = 0; i < GAME_PLAYERS; i++) {
+        if (drawn_from[i] != NULL) {
+            memcpy(drawn_from[i], &drawn_records[i],
+                   record_bytes(&drawn_records[i]));
+        }
+        if (drawn_held[i] != NULL) {
+            drawn_held[i]->pos = drawn_held_pos[i];
+        }
+    }
+}
+
+/* draw the picture stage_run_solo draws as its frame ends, and the fade
+ * over it, for present_step. the players' records go back as the steps
+ * left them */
 static void solo_draw_step(void)
 {
+    players_keep();
     camera_draw_restart();
     task_draw_all();
     if (game_state.split_screen) {
         viewport_set_whole();
     }
+    fade_draw();
     camera_draw_restart();
+    players_put();
 }
 
-/* draw the picture stage_run draws as its frame ends, for present_step.
- * the banner's count stays the frame's */
+/* draw the picture stage_run draws as its frame ends, and the fade over
+ * it, for present_step. the banner's count stays the frame's, and the
+ * players' records go back as the steps left them. so does the current
+ * camera, which each camera's draw sets: the frame's second step finds the
+ * one its first step's camera task left, as it does without the picture */
 static void play_draw_step(void)
 {
+    int camera = camera_current_index;
     int i;
 
+    players_keep();
     camera_draw_restart();
     if (game_state.split_screen) {
         for (i = 0; i < camera_active_count; i++) {
@@ -1990,7 +2099,10 @@ static void play_draw_step(void)
     if (game_state.two_players != 0 && banner_timer > 0) {
         banner_draw();
     }
+    fade_draw();
     camera_draw_restart();
+    camera_current_index = camera;
+    players_put();
 }
 #endif
 
@@ -2029,7 +2141,18 @@ static void stage_run_solo(void)
         }
         task = player_tasks[slot];
         task_step_level(0);
+#ifdef NONMATCHING
+        /* this side times the player's step for the readout's tasks page, as
+         * task.c's walks time each step. it leaves task_current_call null,
+         * as the shipped call does, since fade.c's fades read it */
+        if (!readout_timing) {
+            task->step(task);
+        } else {
+            task_timed(task, task->step, FALSE);
+        }
+#else
         task->step(task);
+#endif
         collision_mesh_update();
         if (game_state.demo != 0) {
             if ((player_pads[0]->press & PDD_DGT_ST) ||

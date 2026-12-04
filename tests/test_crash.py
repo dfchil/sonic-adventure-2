@@ -4,7 +4,8 @@ masters. Where SH_ELF, or make dc's default tools/sh-elf, holds an SH-4 GCC, the
 make dc compiles engine/dc's C, at each optimization level. The host also exercises vector ownership and the watchdog
 through ordinary mocked Shinobi calls, and runs crash.c's capture of a hang over stand-ins for the control registers,
 for what Shinobi's master keeps and for main memory. That build holds crash.c's glyphs too, and every character of
-the lines it draws must have one. Register capture and scanout on Dreamcast hardware are outside these tests."""
+the lines it draws must have one. The model of tests/sh4.py runs crash.c's vector and its entries as that GCC builds
+them, to the jump to crash_exception. Register capture and scanout on Dreamcast hardware are outside these tests."""
 
 import ctypes
 import re
@@ -14,6 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import sh4
 from support import ROOT, SH4ZAM, SH_ELF, compile_host, gcc_flags
 
 REPORT = 'engine/dc/crash_report.c'
@@ -29,6 +31,7 @@ SIZES = {name: int(value) for name, value in re.findall(r'#define (CRASH_\w+) \(
 COLUMNS, CALLERS, LINES = SIZES['CRASH_COLUMNS'], SIZES['CRASH_CALLERS'], SIZES['CRASH_LINES']
 SR_RB = 0x20000000
 SR_BL = 0x10000000
+SR_FD = 0x00008000
 # main memory in P1's view, and its bytes
 MEMORY, MEMORY_SIZE = 0x8c000000, 0x01000000
 
@@ -38,7 +41,7 @@ class Stop(ctypes.Structure):
     _fields_ = [('what', ctypes.c_char_p), ('number', ctypes.c_uint32), ('name', ctypes.c_char_p),
                 ('code', ctypes.c_uint32), ('address', ctypes.c_uint32), ('pc', ctypes.c_uint32),
                 ('sr', ctypes.c_uint32), ('sp', ctypes.c_uint32), ('registers', ctypes.c_int),
-                ('pr', ctypes.c_uint32), ('r', ctypes.c_uint32 * 15), ('mode', ctypes.c_int32),
+                ('pr', ctypes.c_uint32), ('r', ctypes.c_uint32 * 15), ('fpscr', ctypes.c_uint32), ('mode', ctypes.c_int32),
                 ('stage', ctypes.c_int32), ('slot', ctypes.c_char * SIZES['CRASH_NAME_BYTES']), ('callers', ctypes.c_int),
                 ('caller_offset', ctypes.c_uint32 * CALLERS), ('caller', ctypes.c_uint32 * CALLERS)]
 
@@ -195,6 +198,15 @@ def kept_stacks(source):
     return stores
 
 
+def screen_lines(case):
+    """The lines of case's screen, case.screen, as crash_draw last drew them. case fails where case.library's
+    crash_draw has been called for a line off the screen since the last call."""
+    off = ctypes.c_int.in_dll(case.library, 'crash_off_screen')
+    count, off.value = off.value, 0
+    case.assertEqual(count, 0, 'crash_draw was called for a line off the screen')
+    return [bytes(line).split(b'\0')[0].decode() for line in case.screen]
+
+
 class Host(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -208,8 +220,7 @@ class Host(unittest.TestCase):
         cls.frame_words = ctypes.c_int.in_dll(cls.library, 'crash_frame_words').value
 
     def lines(self):
-        """The screen's lines as crash_draw last drew them."""
-        return [bytes(line).split(b'\0')[0].decode() for line in self.screen]
+        return screen_lines(self)
 
     def stop(self, **given):
         return stopped(**given)
@@ -235,11 +246,47 @@ class Host(unittest.TestCase):
             '7fc 8c0abcde',
         ] + [''] * (LINES - 10))
 
-    def test_only_an_address_error_and_trapa_draw_the_address(self):
-        for code, where in ((0x0e0, 'SP 8c27f000 ADDR 0000002c'), (0x160, 'SP 8c27f000 TRAPA 0000002c'),
-                            (0x180, 'SP 8c27f000'), (0x1a0, 'SP 8c27f000'), (0, 'SP 8c27f000')):
+    def test_the_sp_line_draws_tea_for_an_access_trapas_number_and_fpscr_for_the_fpu(self):
+        # TEA for each TLB exception and address error, and FPSCR's cause bits for an FPU exception's
+        for code, where in ((0x040, 'SP 8c27f000 ADDR 0000002c'), (0x080, 'SP 8c27f000 ADDR 0000002c'),
+                            (0x0c0, 'SP 8c27f000 ADDR 0000002c'), (0x0e0, 'SP 8c27f000 ADDR 0000002c'),
+                            (0x100, 'SP 8c27f000 ADDR 0000002c'), (0x160, 'SP 8c27f000 TRAPA 0000002c'),
+                            (0x120, 'SP 8c27f000 FPSCR 00041000'), (0x180, 'SP 8c27f000'), (0x1a0, 'SP 8c27f000'),
+                            (0x1e0, 'SP 8c27f000'), (0x800, 'SP 8c27f000'), (0x360, 'SP 8c27f000'),
+                            (0, 'SP 8c27f000')):
             with self.subTest(code=hex(code)):
-                self.assertEqual(self.show(self.stop(code=code, address=0x2c))[2], where)
+                self.assertEqual(self.show(self.stop(code=code, address=0x2c, fpscr=0x00041000))[2], where)
+
+    def test_each_code_names_its_cause(self):
+        cause = self.library.crash_cause
+        cause.argtypes, cause.restype = [ctypes.c_uint32], ctypes.c_char_p
+        named = {0x020: 'EXCEPTION', 0x040: 'TLB MISS ON A READ OR A FETCH', 0x060: 'TLB MISS ON A WRITE',
+                 0x080: 'FIRST WRITE TO A PAGE',
+                 0x0a0: 'TLB PROTECTION ON A READ OR A FETCH', 0x0c0: 'TLB PROTECTION ON A WRITE',
+                 0x0e0: 'ADDRESS ERROR ON A READ OR A FETCH', 0x100: 'ADDRESS ERROR ON A WRITE',
+                 0x120: 'FPU EXCEPTION', 0x140: 'TLB MULTIPLE HIT', 0x160: 'TRAPA INSTRUCTION',
+                 0x180: 'ILLEGAL INSTRUCTION', 0x1a0: 'ILLEGAL INSTRUCTION IN A DELAY SLOT', 0x1c0: 'NMI',
+                 0x1e0: 'USER BREAK', 0x200: 'IRL INTERRUPT WITH NO HANDLER', 0x3a0: 'IRL INTERRUPT WITH NO HANDLER',
+                 0x3c0: 'IRL INTERRUPT WITH NO HANDLER', 0x3e0: 'INTERRUPT WITH NO HANDLER',
+                 0x420: 'TIMER INTERRUPT WITH NO HANDLER', 0x4a0: 'RTC INTERRUPT WITH NO HANDLER',
+                 0x500: 'SCI INTERRUPT WITH NO HANDLER', 0x560: 'WATCHDOG INTERRUPT WITH NO HANDLER',
+                 0x5a0: 'REFRESH INTERRUPT WITH NO HANDLER', 0x5c0: 'INTERRUPT WITH NO HANDLER',
+                 0x600: 'H-UDI INTERRUPT WITH NO HANDLER', 0x620: 'GPIO INTERRUPT WITH NO HANDLER',
+                 0x680: 'DMA INTERRUPT WITH NO HANDLER', 0x6c0: 'DMA INTERRUPT WITH NO HANDLER',
+                 0x6e0: 'INTERRUPT WITH NO HANDLER', 0x760: 'SCIF INTERRUPT WITH NO HANDLER',
+                 0x800: 'FPU DISABLED', 0x820: 'FPU DISABLED IN A DELAY SLOT'}
+        self.assertEqual({code: cause(code).decode() for code in named}, named)
+        # every code's cause fits its line
+        self.assertLessEqual(max(len(cause(code)) for code in range(0, 0x840, 0x20)), COLUMNS)
+
+    def test_the_longest_crash_fills_the_screen_and_no_more(self):
+        # a crash's cause on its line, and the most callers. lines() fails on a draw past the last line
+        stop = self.stop(name=b'ADDRESS ERROR ON A WRITE', callers=CALLERS)
+        for i in range(CALLERS):
+            stop.caller_offset[i], stop.caller[i] = 4 * i, 0x8c010000 + 4 * i
+        lines = self.show(stop)
+        self.assertEqual(lines[:2], ['CRASH 00000100', 'ADDRESS ERROR ON A WRITE'])
+        self.assertEqual(lines[-1], '054 8c010054  058 8c010058  05c 8c01005c')
 
     def test_a_stop_draws_its_name_in_capitals_and_no_registers(self):
         lines = self.show(self.stop(what=b'read runs on', number=0xfffffffd, name=b'stg13.prs', code=0,
@@ -260,6 +307,15 @@ class Host(unittest.TestCase):
         lines = self.show(self.stop(name=b'x' * 60))
         self.assertEqual(lines[1], 'X' * COLUMNS)
 
+    def test_a_line_off_the_screen_draws_nothing_and_fails_the_read(self):
+        before = self.show(self.stop())
+        for line in (-1, LINES):
+            with self.subTest(line=line):
+                self.library.crash_draw(line, b'X' * COLUMNS)
+                with self.assertRaises(AssertionError):
+                    self.lines()
+                self.assertEqual(self.lines(), before)
+
     def test_decimal_takes_the_least_and_the_most_of_an_int32(self):
         self.assertEqual(self.show(self.stop(mode=-2 ** 31, stage=2 ** 31 - 1))[3],
                          'MODE -2147483648 STAGE 2147483647 SLOT MCWAR')
@@ -271,7 +327,6 @@ class Host(unittest.TestCase):
         lines = self.show(stop)
         self.assertEqual(lines[8:], [f'{12 * n:03x} {0x8c010000 + 12 * n:08x}  {12 * n + 4:03x} {0x8c010004 + 12 * n:08x}'
                                      f'  {12 * n + 8:03x} {0x8c010008 + 12 * n:08x}' for n in range(CALLERS // 3)] + [''])
-        self.assertEqual(len(lines), LINES)
         # a screen drawn again keeps none of the last one's lines
         self.assertEqual(self.show(self.stop(registers=0))[4:], [''] * (LINES - 4))
 
@@ -366,9 +421,10 @@ class Hang(unittest.TestCase):
         for name, value in values.items():
             kind.in_dll(self.library, name).value = value
 
-    def put_frame(self, **registers):
-        """Write registers into the frame that ends at MASTER_END, the outermost run's."""
-        base = self.MASTER_END - 4 * len(self.frame)
+    def put_frame(self, end=MASTER_END, **registers):
+        """Write registers into the frame that ends at end: MASTER_END, the outermost run's, unless end says
+        otherwise."""
+        base = end - 4 * len(self.frame)
         for name, value in registers.items():
             self.memory[(base - MEMORY) // 4 + self.frame.index(name)] = value
 
@@ -386,7 +442,7 @@ class Hang(unittest.TestCase):
     def hang(self):
         """The screen's lines after the capture of a hang 1,800 vblanks long."""
         self.library.crash_capture_hang(ctypes.c_uint32(1800))
-        return [bytes(line).split(b'\0')[0].decode() for line in self.screen]
+        return screen_lines(self)
 
     def test_a_hang_reports_the_stopped_codes_stack_and_callers_whatever_a_later_interrupt_left(self):
         # an interrupt that came and went before the watch ran leaves SGR, SPC and SSR at the handler it stopped
@@ -439,15 +495,16 @@ class Hang(unittest.TestCase):
                 self.assertEqual(self.frame_word('SSR'), self.SR | SR_BL)
 
     def test_a_hang_with_no_frame_to_read_says_its_pc_sr_and_sp_are_not_known(self):
-        # the masters have no stack of their own, or have one with no run under way. the screen before is a full one
+        # the masters have no stack of their own, though a count says a run is under way, or have one with no run
+        # under way. each case alone holds its test of the capture. the screen before is a full one
         self.set(ctypes.c_uint32, **{f'crash_{name}': value for name, value in self.LEFT.items()})
-        for case, stack in (('no stack', None), ('no run', self.MASTER_END)):
+        for case, stack, count in (('no stack', None, 1), ('no run', self.MASTER_END, 0)):
             with self.subTest(case=case):
                 self.set(ctypes.c_void_p, syIntIntStack=self.MASTER_END)
                 self.set(ctypes.c_int32, syIntNestCount=1)
                 self.hang()
                 self.set(ctypes.c_void_p, syIntIntStack=stack)
-                self.set(ctypes.c_int32, syIntNestCount=0)
+                self.set(ctypes.c_int32, syIntNestCount=count)
                 self.assertEqual(self.hang(), ['HANG 00000708', 'PC SR AND SP NOT KNOWN', 'MODE 0 STAGE 0 SLOT ?']
                                  + [''] * (LINES - 3))
 
@@ -457,7 +514,7 @@ class Hang(unittest.TestCase):
         drawn = set()
 
         def read():
-            drawn.update(*(bytes(line).split(b'\0')[0].decode() for line in self.screen))
+            drawn.update(*screen_lines(self))
 
         # a crash with callers under an overlay, a trap under no overlay, and a stop the game names
         crash = stopped(callers=2, mode=-1, slot=b'EMBLEM_G')
@@ -466,6 +523,12 @@ class Hang(unittest.TestCase):
                         code=0, registers=0, callers=-1, slot=b'STG13   ')
         for stop in (crash, stopped(code=0x160, address=0, slot=b''), named, stopped(what=b'PVM', name=b'al_ws_08.pvm')):
             self.library.crash_show(ctypes.byref(stop))
+            read()
+        # each code's cause
+        cause = self.library.crash_cause
+        cause.argtypes, cause.restype = [ctypes.c_uint32], ctypes.c_char_p
+        for code in range(0, 0x840, 0x20):
+            self.library.crash_show(ctypes.byref(stopped(code=code, name=cause(code))))
             read()
         # a report that faulted, a hang under a handler, and a hang with no frame to read
         self.library.crash_show_fault(ctypes.byref(crash), ctypes.c_uint32(0x0e0), ctypes.c_uint32(0x8c010abc))
@@ -482,8 +545,232 @@ class Hang(unittest.TestCase):
         self.assertEqual([character for character, dots in glyphs.items() if dots >> 15], [])
         self.assertEqual([character for character, dots in glyphs.items() if dots == glyphs['?']], ['?'])
 
+    def stall(self, frame):
+        """The screen's lines after the tick's capture of a stall 10 seconds long, from the frame at frame."""
+        self.library.crash_capture_stall(ctypes.c_uint32(10), ctypes.c_uint32(frame))
+        return screen_lines(self)
+
+    def test_a_stall_reports_the_code_the_ticks_interrupt_stopped(self):
+        # the tick stopped the code under the handlers, as the outermost run, whose frame ends at syIntIntStack
+        self.assertEqual(self.stall(self.MASTER_END - 4 * len(self.frame)),
+                         ['HANG 0000000a', 'SECONDS WITH NO VBLANK'] + self.WHERE + [''] * (LINES - 10))
+        # the tick stopped a handler of the vblank chain, which runs in bank 1, on the master's stack. its frame
+        # holds that handler's R0 to R7 and ends at the handler's R15
+        handler = {'SPC': 0x8c10f9a2, 'SSR': 0x60000060, 'PR': 0x8c10f9b4,
+                   **{f'R{n}': 0x02020202 * n for n in range(15)}}
+        self.put_frame(self.HANDLER_STACK, **handler)
+        self.set(ctypes.c_int32, syIntNestCount=2)
+        self.assertEqual(self.stall(self.HANDLER_STACK - 4 * len(self.frame)), [
+            'HANG 0000000a', 'SECONDS WITH NO VBLANK', 'PC 8c10f9a2 PR 8c10f9b4 SR 60000060', 'SP 8c2e7e00',
+            'MODE 0 STAGE 0 SLOT ?', 'R0 00000000 02020202 04040404 06060606',
+            'R4 08080808 0a0a0a0a 0c0c0c0c 0e0e0e0e', 'R8 10101010 12121212 14141414 16161616',
+            'R12 18181818 1a1a1a1a 1c1c1c1c', '000 8c10f9b4  008 8c14d22a'] + [''] * (LINES - 10))
+
     def test_the_master_keeps_the_stopped_stack_pointer_on_its_outermost_run_alone(self):
         self.assertEqual(kept_stacks((ROOT / 'sdk/shinobi/syIntIsr.src').read_text()), [0])
+
+
+class Fault(Exception):
+    """An exception the entry would take. Under SR.BL, where the CPU enters the entry, it resets the console."""
+
+
+class Trapped(sh4.Machine):
+    """tests/sh4.py's model with what crash.c's assembly reads and writes of the CPU: SR, SSR, SPC, GBR, VBR, MACH,
+    MACL and FPSCR, by their names in control, and the instructions JMP and SHLL16. It takes no exception: it runs an
+    entry from where the CPU enters it, and raises Fault at an access of FPUL or FPSCR while SR.FD is set."""
+
+    def __init__(self):
+        super().__init__(None)
+        self.control = {}
+
+    def push(self, target, value):
+        if not target.startswith('@-'):
+            raise sh4.Unmodeled(f'a push to {target}')
+        self.store(self.address(target, 4), value)
+
+    def disabled(self, instruction, register):
+        if register in ('fpul', 'fpscr') and self.control.get('sr', 0) & SR_FD:
+            raise Fault(f'{instruction} {register} with SR.FD set')
+
+    def do_stc(self, source, target):
+        self.r[self.number(target)] = self.control[source]
+
+    def do_ldc(self, source, target):
+        self.control[target] = self.r[self.number(source)]
+
+    def do_stc_l(self, source, target):
+        self.push(target, self.control[source])
+
+    def do_sts_l(self, source, target):
+        if source == 'pr':
+            super().do_sts_l(source, target)
+        else:
+            self.disabled('sts.l', source)
+            self.push(target, self.fpul if source == 'fpul' else self.control[source])
+
+    def do_lds(self, source, target):
+        self.disabled('lds', target)
+        if target == 'fpscr':
+            self.control['fpscr'] = self.r[self.number(source)]
+        else:
+            super().do_lds(source, target)
+
+    def do_shll16(self, register):
+        n = self.number(register)
+        self.r[n] = self.r[n] << 16 & 0xffffffff
+
+    def do_jmp(self, target):
+        return ('slot', self.r[self.number(target)])
+
+
+
+def symbols(objdump, path):
+    """Each symbol of the object at path, as its section's name and its address there."""
+    text = subprocess.run([str(objdump), '-t', str(path)], stdout=subprocess.PIPE, check=True, text=True).stdout
+    return {found[3]: (found[2], int(found[1], 16)) for found in
+            map(re.compile(r'([0-9a-f]{8}) .{7} (\S+)\t[0-9a-f]{8} (\S+)$').match, text.splitlines()) if found}
+
+
+def section(objdump, path, name):
+    """The section name of the object at path, as sh-elf-objdump reads it: its instructions as (address, mnemonic,
+    operands) by address, its bytes by address and its relocations, each as the symbol a word takes, by the word's
+    address. The addresses count from the section's start. An instruction's operands are as sh4.functions gives
+    them. A word a relocation fills holds what it adds to its symbol."""
+    text = subprocess.run([str(objdump), '-d', '-z', '-r', '-j', name, str(path)], stdout=subprocess.PIPE,
+                          check=True, text=True).stdout
+    code, data, relocations = {}, {}, {}
+    for line in text.splitlines():
+        if row := sh4.LINE.match(line):
+            address = int(row[1], 16)
+            data[address], data[address + 1] = int(row[2], 16), int(row[3], 16)
+            operands = re.sub(r'\s*<[^>]*>', '', re.sub(r'\s*!.*', '', row[5])).strip()
+            code[address] = (address, row[4], [part.strip() for part in sh4.OPERANDS.split(operands)]
+                             if operands else [])
+        elif found := re.fullmatch(r'\s+([0-9a-f]+): R_SH_DIR32\s+(\S+)', line):
+            relocations[int(found[1], 16)] = found[2]
+    return code, data, relocations
+
+
+def run(machine, code, start, stop):
+    """Run code from start, as section gives it, until a jump to stop, and that jump's slot. A branch to an address
+    code lacks stops the model."""
+    pc = start
+    for _ in range(1000):
+        taken = machine.step(code[pc])
+        if taken is None:
+            pc += 2
+        elif taken[0] == 'now':
+            pc = taken[1]
+        else:
+            machine.step(code[pc + 2])
+            if taken[0] == 'past':
+                pc += 4
+            elif taken[1] == stop:
+                return
+            elif taken[1] in code:
+                pc = taken[1]
+            else:
+                raise sh4.Unmodeled(f'a jump to {taken[1]:#x}')
+    raise AssertionError(f'no jump to {stop:#x}')
+
+
+class Entries(unittest.TestCase):
+    """crash.c's assembly as make dc's GCC builds it, run in tests/sh4.py's model: crash_vector, which crash_install
+    copies over Shinobi's exception stub, crash_trap after it, and crash_entry, which a master calls for an
+    interrupt. Each run stops at the jump to crash_exception, and reads what the entry left. The model runs the
+    vector where the object holds it. Its copy at a vector runs as it does: the copy lies on 4 bytes, as the vector
+    does, and the vector reads nothing outside its own words."""
+    # where the test lays out own_stack, crash_exception and crash_tick
+    OWN, EXCEPTION, TICK = 0x8c300000, 0x8c400000, 0x8c500000
+    # the stopped code's R15, which addresses no word: a store through it stops the model
+    STOPPED_SP = 0x8c27f003
+
+    @classmethod
+    def setUpClass(cls):
+        gcc, objdump = SH_ELF / 'bin/sh-elf-gcc', SH_ELF / 'bin/sh-elf-objdump'
+        if not gcc.is_file() or not objdump.is_file() or not (SH4ZAM / 'include/sh4zam').is_dir():
+            raise unittest.SkipTest(f'no SH-4 GCC and objdump under {SH_ELF}, or no SH4ZAM at {SH4ZAM}')
+        scratch = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(scratch.cleanup)
+        cls.object = Path(scratch.name) / 'crash.o'
+        subprocess.run([str(gcc), *gcc_flags(SH_ELF), '-Os', '-isystem', str(SH4ZAM / 'include'), *INCLUDES, '-c',
+                        '-o', str(cls.object), 'engine/dc/crash.c'], cwd=ROOT, check=True)
+        cls.objdump = objdump
+        cls.master = pushes((ROOT / 'sdk/shinobi/syIntIsr.src').read_text(), '_syIntMasterISR')
+
+    def machine(self, name):
+        """A Trapped machine that holds section name's bytes, its words relocated to the test's addresses, and the
+        section's symbols' addresses and its code. The section lies at its own addresses, and own_stack and
+        crash_exception at the test's. A relocation may name their sections, or a symbol of the test's."""
+        found = symbols(self.objdump, self.object)
+        placed = {'_own_stack': self.OWN, '_crash_exception': self.EXCEPTION, '_crash_tick': self.TICK}
+        bases = {name: 0, **{found[symbol][0]: address - found[symbol][1] for symbol, address in placed.items()}}
+        code, data, relocations = section(self.objdump, self.object, name)
+        machine = Trapped()
+        machine.memory.update(data)
+        for address, symbol in relocations.items():
+            if symbol not in placed and symbol not in bases:
+                raise AssertionError(f'{name}: a word takes {symbol}, which the test lays out nowhere')
+            machine.store(address, placed.get(symbol, bases.get(symbol)) + machine.load(address))
+        machine.written.clear()
+        return machine, {symbol: at for symbol, (where, at) in found.items() if where == name}, code
+
+    def test_the_vector_is_its_words_and_reads_none_past_them(self):
+        machine, symbols, code = self.machine('.text.crash_vector')
+        start, end = symbols['_crash_vector'], symbols['_crash_vector_end']
+        self.assertEqual((start % 4, end - start), (0, 4 * SIZES['CRASH_VECTOR_WORDS']))
+        for address, mnemonic, operands in (code[at] for at in range(start, end, 2) if at in code):
+            if mnemonic == 'mov.l' and re.fullmatch(r'[0-9a-f]+', operands[0]):
+                self.assertTrue(start <= int(operands[0], 16) < end, f'{address:#x} reads past the vector')
+
+    def test_an_exception_reaches_crash_exception_with_the_masters_frame_on_its_own_stack(self):
+        top = self.OWN + 4 * 1024
+        for code in (0x040, 0x0e0, 0x120, 0x800, 0x820):
+            # an FPU instruction with the FPU disabled leaves SR.FD set, in SSR and in the SR the CPU enters with
+            fd = SR_FD if code in (0x800, 0x820) else 0
+            stopped = {f'R{n}': 0x01010101 * (n + 1) for n in range(15)}
+            stopped.update(SSR=0x40000001 | fd, SPC=0x8c500a2e, PR=0x8c0123ab, GBR=0x8c0f0000, VBR=0x8c00f400,
+                           MACH=0x12345678, MACL=0x9abcdef0, SR=0x700000f0 | fd, FPUL=0x3f800000, FPSCR=0x000c0001)
+            with self.subTest(code=hex(code)):
+                machine, symbols, instructions = self.machine('.text.crash_vector')
+                machine.store(0xff000024, code)
+                machine.written.clear()
+                machine.r[:15] = [stopped[f'R{n}'] for n in range(15)]
+                machine.r[15] = self.STOPPED_SP
+                machine.pr, machine.fpul = stopped['PR'], stopped['FPUL']
+                machine.control = {name.lower(): stopped[name] for name in
+                                   ('SSR', 'SPC', 'GBR', 'VBR', 'MACH', 'MACL', 'SR', 'FPSCR')}
+                run(machine, instructions, symbols['_crash_vector'], self.EXCEPTION)
+                frame = top - 4 * len(self.master)
+                self.assertEqual((machine.r[4], machine.r[5], machine.r[15]), (code, frame, frame))
+                self.assertEqual([machine.load(frame + 4 * i) for i in range(len(self.master))],
+                                 [stopped[name] for name in self.master])
+                # SR as the CPU entered with it but SR.FD, FPSCR as a master runs its handler, and nothing written
+                # but the frame
+                self.assertEqual(machine.control['sr'], 0x700000f0)
+                self.assertEqual(machine.control['fpscr'], 0x00040000)
+                self.assertEqual(machine.written, set(range(frame, top)))
+
+    def test_an_interrupt_reaches_crash_exception_with_the_masters_frame(self):
+        floats, frame = 0x8c2e7e00, 0x8c2e7e88
+        machine, symbols, instructions = self.machine('.text.crash_entry')
+        machine.store(floats + 4 * SIZES['CRASH_FLOAT_WORDS'], frame)
+        machine.written.clear()
+        machine.r[4], machine.r[15] = 0x3a0, floats
+        run(machine, instructions, symbols['_crash_entry'], self.EXCEPTION)
+        self.assertEqual((machine.r[4], machine.r[5], machine.r[15]), (0x3a0, frame, self.OWN + 4 * 1024))
+        self.assertEqual(machine.written, set())
+
+    def test_a_tick_reaches_crash_tick_with_the_masters_frame_and_returns_to_the_master(self):
+        floats, frame, master = 0x8c2e7e00, 0x8c2e7e88, 0x8c0c4d00
+        machine, symbols, instructions = self.machine('.text.crash_tick_entry')
+        machine.store(floats + 4 * SIZES['CRASH_FLOAT_WORDS'], frame)
+        machine.written.clear()
+        machine.r[4], machine.r[15], machine.pr = 0x420, floats, master
+        run(machine, instructions, symbols['_crash_tick_entry'], self.TICK)
+        # crash_tick returns by PR, on the master's stack
+        self.assertEqual((machine.r[4], machine.r[5], machine.r[15], machine.pr), (0x420, frame, floats, master))
+        self.assertEqual(machine.written, set())
 
 
 class Watch(unittest.TestCase):

@@ -11,6 +11,11 @@
 #include "collision/collision.h"
 #include "draw/light.h"
 #include "enemy/enemy.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's motion callback leaves the joints and
+ * the muzzles alone in a split frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "hud/hud.h"
 #include "object/set.h"
 #include "player/player.h"
@@ -2149,7 +2154,16 @@ void chaos_record_nodes(NJS_CNK_OBJECT *object)
     node = drawn_state->nodes_a;
     for (i = 0; i < ARM_JOINTS; i++) {
         if (object == node) {
+#ifdef NONMATCHING
+            /* steps read the joints and the muzzles, so a split frame's
+             * first picture leaves them as the last frame's picture left
+             * them (engine/dc/port.h) */
+            if (!present_first) {
+                njCalcPoint(&draw_inverse, &point, &drawn_state->joint_a[i]);
+            }
+#else
             njCalcPoint(&draw_inverse, &point, &drawn_state->joint_a[i]);
+#endif
             return;
         }
         node = node->child;
@@ -2157,7 +2171,14 @@ void chaos_record_nodes(NJS_CNK_OBJECT *object)
     node = drawn_state->nodes_b;
     for (i = 0; i < ARM_JOINTS; i++) {
         if (object == node) {
+#ifdef NONMATCHING
+            /* as above, the first picture leaves the joints */
+            if (!present_first) {
+                njCalcPoint(&draw_inverse, &point, &drawn_state->joint_b[i]);
+            }
+#else
             njCalcPoint(&draw_inverse, &point, &drawn_state->joint_b[i]);
+#endif
             return;
         }
         node = node->child;
@@ -2169,12 +2190,27 @@ void chaos_record_nodes(NJS_CNK_OBJECT *object)
         point.y = 0.0F;
         point.z = -MUZZLE_Z;
         njCalcPoint(NULL, &point, &point);
+#ifdef NONMATCHING
+        /* as above, the first picture leaves the muzzles. muzzle_matrix,
+         * which only the flashes' draw reads, takes each picture's */
+        if (!present_first) {
+            njCalcPoint(&draw_inverse, &point, &drawn_state->muzzle_a);
+        }
+#else
         njCalcPoint(&draw_inverse, &point, &drawn_state->muzzle_a);
+#endif
         point.x = MUZZLE_X;
         point.y = 0.0F;
         point.z = MUZZLE_Z;
         njCalcPoint(NULL, &point, &point);
+#ifdef NONMATCHING
+        /* as above, the first picture leaves the muzzles */
+        if (!present_first) {
+            njCalcPoint(&draw_inverse, &point, &drawn_state->muzzle_b);
+        }
+#else
         njCalcPoint(&draw_inverse, &point, &drawn_state->muzzle_b);
+#endif
     }
 }
 /* NOLINTEND(misc-use-internal-linkage) */

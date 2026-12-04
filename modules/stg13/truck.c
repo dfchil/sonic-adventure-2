@@ -96,7 +96,13 @@ struct truck_spec {
 #pragma pack(push, 8)
 #endif
 #endif
+#ifdef NONMATCHING
+/* GCC warns where another structure would hold this one, and its
+ * matrices, off the 8 bytes that SH4ZAM's pair moves need */
+struct HELD_ON_8 truck {
+#else
 struct truck {
+#endif
     /* the lift's speed in y. x and z stay 0 */
     NJS_VECTOR spd;
     int segment;

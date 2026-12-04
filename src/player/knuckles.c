@@ -24,6 +24,11 @@
 #include "effect/puff.h"
 #include "effect/stars.h"
 #include "effect/thunder.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draws ease the glide roll by half a
+ * step in a split frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "event/mini_event.h"
 #include "hud/action_window.h"
 #include "hud/hud.h"
@@ -3600,10 +3605,21 @@ void knuckles_draw(struct task *task)
             case ANIM_GLIDE:
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
+#ifdef NONMATCHING
+                /* players_put puts back the roll a split frame's first
+                 * picture eases, and the frame's own picture eases it from
+                 * there. so the first picture eases it by half a step
+                 * (engine/dc/port.h) */
+                hunter->by_character.hunter.glide_roll = angle_approach(
+                    hunter->by_character.hunter.glide_roll,
+                    -angle_difference(work->ang.y, motion->aim_y),
+                    present_first ? GLIDE_ROLL_STEP / 2 : GLIDE_ROLL_STEP);
+#else
                 hunter->by_character.hunter.glide_roll = angle_approach(
                     hunter->by_character.hunter.glide_roll,
                     -angle_difference(work->ang.y, motion->aim_y),
                     GLIDE_ROLL_STEP);
+#endif
                 njRotateY(NULL, HALF_TURN - work->ang.y);
                 njRotateX(NULL, hunter->by_character.hunter.glide_roll);
                 break;
@@ -3952,10 +3968,21 @@ void rouge_draw(struct task *task)
             case ANIM_GLIDE:
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
+#ifdef NONMATCHING
+                /* players_put puts back the roll a split frame's first
+                 * picture eases, and the frame's own picture eases it from
+                 * there. so the first picture eases it by half a step
+                 * (engine/dc/port.h) */
+                hunter->by_character.hunter.glide_roll = angle_approach(
+                    hunter->by_character.hunter.glide_roll,
+                    -angle_difference(work->ang.y, motion->aim_y),
+                    present_first ? GLIDE_ROLL_STEP / 2 : GLIDE_ROLL_STEP);
+#else
                 hunter->by_character.hunter.glide_roll = angle_approach(
                     hunter->by_character.hunter.glide_roll,
                     -angle_difference(work->ang.y, motion->aim_y),
                     GLIDE_ROLL_STEP);
+#endif
                 rotate_y(NULL, HALF_TURN - work->ang.y);
                 njRotateX(NULL, hunter->by_character.hunter.glide_roll);
                 break;

@@ -9,6 +9,11 @@
 #include "camera/camera.h"
 #include "collision/world.h"
 #include "draw/lines.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's trail draw keeps no points and no mode
+ * in a split frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "effect/powder.h"
 #include "player/player.h"
 #include "stage/stage.h"
@@ -337,7 +342,15 @@ static void wave_step(struct task *task)
  * sees its second line at the player */
 static void wave_draw(struct task *task)
 {
+#ifdef NONMATCHING
+    /* the draw moves and closes a copy of the trail, and keeps the copy in
+     * the trail outside a split frame's first picture */
+    struct wave *trail = task->extra.p;
+    struct wave shown = *trail;
+    struct wave *wave = &shown;
+#else
     struct wave *wave = task->extra.p;
+#endif
     struct player *record = player_records[wave->player];
     struct task_work *work;
     NJS_CNK_OBJECT *object;
@@ -371,6 +384,15 @@ static void wave_draw(struct task *task)
             wave->mode = WAVE_CLOSING;
         }
     }
+#ifdef NONMATCHING
+    /* wave_step pulls a closing trail's tips in from the points a draw kept.
+     * a split frame's first picture keeps neither the points nor the mode,
+     * so that the frame's second step reads what the last frame's picture
+     * left, as shipped (engine/dc/port.h) */
+    if (!present_first) {
+        *trail = shown;
+    }
+#endif
     for (i = 0; i < WAVE_POINTS; i++) {
         wave_strip[i].x = wave->points[i].x;
         wave_strip[i].y = wave->points[i].y;

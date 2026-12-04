@@ -45,6 +45,19 @@ void task_step_level_6(void);
 /* RUN_TASKS steps the tasks twice in the frame that brings pal_frames to
  * PAL_EXTRA_FRAME */
 #define PAL_EXTRA_FRAME 2
+/* serve the pads for RUN_TASKS's extra step */
+#ifdef NONMATCHING
+/* this side reads the port's chord after the serve, as frame_wait_step does
+ * after its own. the server takes a button's press from the record port_pad
+ * last hid it in, so the extra step's scan would otherwise find the held
+ * chord's buttons pressed. a source that expands RUN_TASKS reaches port_pad
+ * through ninja.h, which includes engine/dc/port.h under DREAMCAST */
+#define PAL_EXTRA_SERVE()                                                      \
+    pdExecPeripheralServer();                                                  \
+    port_pad()
+#else
+#define PAL_EXTRA_SERVE() pdExecPeripheralServer()
+#endif
 /* scan the pads, step the tasks for a frame and draw them. under DISPLAY_PAL,
  * it counts frames in the caller's pal_frames, which it wraps to 0 at
  * PAL_FRAMES */
@@ -54,7 +67,7 @@ void task_step_level_6(void);
     if (game_state.display == DISPLAY_PAL) {                                   \
         pal_frames++;                                                          \
         if (pal_frames == PAL_EXTRA_FRAME) {                                   \
-            pdExecPeripheralServer();                                          \
+            PAL_EXTRA_SERVE();                                                 \
             pad_scan();                                                        \
             task_step_all();                                                   \
         }                                                                      \

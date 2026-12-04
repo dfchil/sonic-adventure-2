@@ -11,6 +11,11 @@
 #include "collision/surface.h"
 #include "draw/light.h"
 #include "enemy/enemy.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's motion callback keeps no muzzle in a
+ * split frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "hud/hud.h"
 #include "object/set.h"
 #include "player/player.h"
@@ -1185,6 +1190,13 @@ static void ai_find_muzzle(NJS_CNK_OBJECT *object)
 {
     NJS_POINT3 pos;
 
+#ifdef NONMATCHING
+    /* the step places the muzzle's light at the muzzle this keeps, so a
+     * split frame's first picture keeps none (engine/dc/port.h) */
+    if (present_first) {
+        return;
+    }
+#endif
     /* @hack spelling: an arm for each part, where one test of the three
      * would do */
     if (object == &ai_gun_weapon_object) {

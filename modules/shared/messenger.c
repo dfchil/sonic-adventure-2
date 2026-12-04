@@ -16,6 +16,11 @@
 #include "draw/light.h"
 #include "effect/burst.h"
 #include "effect/particle.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draw leaves SEEN alone in a split
+ * frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "hud/message_window.h"
 #include "object/set.h"
 #include "player/player.h"
@@ -1650,7 +1655,16 @@ static void messenger_draw(struct task *task)
     if (!sphere_in_front(&work->pos, DRAW_RADIUS, &dist)) {
         return;
     }
+#ifdef NONMATCHING
+    /* the step reads SEEN and clears it. a split frame's first picture
+     * doesn't set it, so the second step sees SEEN as the first left it, as
+     * with no picture between (engine/dc/port.h) */
+    if (!present_first) {
+        work->submode |= SEEN;
+    }
+#else
     work->submode |= SEEN;
+#endif
     bob = njSin(MESSENGER(task)->bob_phase) * BOB_HEIGHT;
     njFogDisable();
     njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);

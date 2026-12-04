@@ -4,6 +4,11 @@
 
 #include "draw/color.h"
 #include "draw/lines.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draws make no queue task in a split
+ * frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "object/set.h"
 #include "shared/enemy_light.h"
 #include "system/game_state.h"
@@ -159,6 +164,23 @@ static void enemy_light_queue_destroy(struct task *task)
 static void enemy_light_queue_step(struct task *task)
 {
 }
+#ifdef NONMATCHING
+
+/* draw a glow of kind's low byte at pos, in color's alpha, at once, as the
+ * queue task draws a queued glow. the queue keeps the glows it holds */
+static void enemy_light_glow_draw(NJS_POINT3 *pos, int kind, Uint32 color)
+{
+    struct enemy_light_glow held = enemy_light_glows[0];
+    Uint32 count = enemy_light_glow_count;
+
+    enemy_light_glows[0].alpha_kind = (color & ~GLOW_KIND) | (Uint8)kind;
+    enemy_light_glows[0].pos = *pos;
+    enemy_light_glow_count = 1;
+    enemy_light_queue_draw(NULL);
+    enemy_light_glows[0] = held;
+    enemy_light_glow_count = count;
+}
+#endif
 
 /* queue a glow of kind's low byte at pos, in color's alpha. the call first
  * makes the queue task where there is none. it returns FALSE where the heap
@@ -169,6 +191,16 @@ static Bool enemy_light_queue_add(NJS_POINT3 *pos, int kind, Uint32 color)
     struct task *task;
 
     if (enemy_light_queue_task == NULL) {
+#ifdef NONMATCHING
+        /* a split frame's first picture makes no queue task, which the
+         * frame's second step would walk, and which would move the blocks
+         * that step takes on the heap (engine/dc/port.h). it draws the glow
+         * at once, and the frame's own picture makes the task, as shipped */
+        if (present_first) {
+            enemy_light_glow_draw(pos, kind, color);
+            return TRUE;
+        }
+#endif
         /* @hack spelling: the assignments to task and enemy_light_queue_task
          * inside the test, where statements of their own would do */
         if ((task = enemy_light_queue_task =

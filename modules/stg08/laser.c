@@ -87,7 +87,13 @@ enum laser_shape { LEFT_END, RIGHT_END, BEAM };
 #endif
 /* a laser's record, in task->motion. place_laser sets all but spark each
  * step */
+#ifdef NONMATCHING
+/* GCC warns where another structure would hold this one, and its
+ * matrix, off the 8 bytes that SH4ZAM's pair moves need */
+struct HELD_ON_8 laser {
+#else
 struct laser {
+#endif
     NJS_MATRIX matrix; /* the laser's place and turn, ang.x's included */
     /* the pipes in the laser's frame, scaled along x by LENGTH_SCALE */
     NJS_POINT3 left;
@@ -315,9 +321,12 @@ static void laser_step(struct task *task)
                 njDistanceP2P(&LASER(task)->world_left.vector, &closest);
             right_distance =
                 njDistanceP2P(&LASER(task)->world_right.vector, &closest);
-            /* the hum plays at the point of the beam's line nearest player
-             * 0. where that point lies past the pipes, it plays at the nearer
-             * pipe */
+            /* the hum plays at closest, the point nearest player 0 on the
+             * line through the beam's swung center. where closest's distances
+             * to world_left and world_right sum to more than their distance
+             * apart, it plays at the nearer of the two. they are the pipes'
+             * places without the swing, so a swing moves the line off them,
+             * and the hum then plays at the nearer wherever player 0 stands */
             if (left_distance + right_distance > length) {
                 if (left_distance > right_distance) {
                     sound_play_at_for(HUM_SOUND, work, HUM_SOUND_PRIORITY, 0,

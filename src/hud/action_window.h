@@ -27,7 +27,8 @@ struct action_window {
      * its owner keeps it set */
     Sint8 pressed;
     /* counts the window's draws, or a cart window's steps, for the icon's
-     * fade and the text's delay */
+     * fade and the text's delay. a draw in a split frame's first picture
+     * doesn't count it (engine/dc/port.h) */
     Sint16 timer;
     /* the width of the text shown so far, in pixels. it grows to text_width
      * times the sprite's scale_x */

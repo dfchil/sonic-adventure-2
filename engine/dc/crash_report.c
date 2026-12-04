@@ -10,12 +10,17 @@
 #ifdef DREAMCAST
 #else
 char crash_screen[CRASH_LINES][CRASH_COLUMNS + 1];
+int crash_off_screen;
 const int crash_frame_words = FRAME_WORDS;
 
 void crash_draw(int line, const char *text)
 {
     int column;
 
+    if (line < 0 || line >= CRASH_LINES) {
+        crash_off_screen++;
+        return;
+    }
     for (column = 0; column < CRASH_COLUMNS && text[column]; column++) {
         crash_screen[line][column] = text[column];
     }
@@ -32,12 +37,61 @@ void crash_draw(int line, const char *text)
 #define WORD_DIGITS 8
 #define OFFSET_DIGITS 3
 
+/* the causes crash_cause gives, each for the codes from first to last */
+static const struct {
+    uint16_t first;
+    uint16_t last;
+    const char *name;
+} causes[] = {
+    {0x040, 0x040, "TLB MISS ON A READ OR A FETCH"},
+    {0x060, 0x060, "TLB MISS ON A WRITE"},
+    {0x080, 0x080, "FIRST WRITE TO A PAGE"},
+    {0x0a0, 0x0a0, "TLB PROTECTION ON A READ OR A FETCH"},
+    {0x0c0, 0x0c0, "TLB PROTECTION ON A WRITE"},
+    {0x0e0, 0x0e0, "ADDRESS ERROR ON A READ OR A FETCH"},
+    {0x100, 0x100, "ADDRESS ERROR ON A WRITE"},
+    {0x120, 0x120, "FPU EXCEPTION"},
+    {0x140, 0x140, "TLB MULTIPLE HIT"},
+    {0x160, 0x160, "TRAPA INSTRUCTION"},
+    {0x180, 0x180, "ILLEGAL INSTRUCTION"},
+    {0x1a0, 0x1a0, "ILLEGAL INSTRUCTION IN A DELAY SLOT"},
+    {0x1c0, 0x1c0, "NMI"},
+    {0x1e0, 0x1e0, "USER BREAK"},
+    {0x200, 0x3c0, "IRL INTERRUPT WITH NO HANDLER"},
+    {0x400, 0x460, "TIMER INTERRUPT WITH NO HANDLER"},
+    {0x480, 0x4c0, "RTC INTERRUPT WITH NO HANDLER"},
+    {0x4e0, 0x540, "SCI INTERRUPT WITH NO HANDLER"},
+    {0x560, 0x560, "WATCHDOG INTERRUPT WITH NO HANDLER"},
+    {0x580, 0x5a0, "REFRESH INTERRUPT WITH NO HANDLER"},
+    {0x600, 0x600, "H-UDI INTERRUPT WITH NO HANDLER"},
+    {0x620, 0x620, "GPIO INTERRUPT WITH NO HANDLER"},
+    {0x640, 0x6c0, "DMA INTERRUPT WITH NO HANDLER"},
+    {0x700, 0x760, "SCIF INTERRUPT WITH NO HANDLER"},
+    {0x800, 0x800, "FPU DISABLED"},
+    {0x820, 0x820, "FPU DISABLED IN A DELAY SLOT"},
+};
+/* the first IRL interrupt's code. a lower code that no cause names is an
+ * exception's */
+#define FIRST_IRL 0x200
+
 /* the powers of ten a decimal number's digits stand for, the highest first */
 static const uint32_t tens[] = {
     1000000000, 100000000, 10000000, 1000000, 100000, 10000, 1000, 100, 10, 1};
 
+const char *crash_cause(uint32_t code)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof causes / sizeof causes[0]; i++) {
+        if (code >= causes[i].first && code <= causes[i].last) {
+            return causes[i].name;
+        }
+    }
+    return code < FIRST_IRL ? "EXCEPTION" : "INTERRUPT WITH NO HANDLER";
+}
+
 void crash_read_frame(struct crash_stop *stop,
-                      const uint32_t frame[FRAME_WORDS],
+                      const volatile uint32_t frame[FRAME_WORDS],
                       const uint32_t bank[CRASH_BANK_REGISTERS])
 {
     int i;
@@ -45,6 +99,7 @@ void crash_read_frame(struct crash_stop *stop,
     stop->pc = frame[FRAME_SPC];
     stop->sr = frame[FRAME_SSR];
     stop->pr = frame[FRAME_PR];
+    stop->fpscr = frame[FRAME_FPSCR];
     for (i = 0; i < CRASH_REGISTERS; i++) {
         stop->r[i] = i < CRASH_BANK_REGISTERS && !(stop->sr & SR_RB)
                          ? bank[i]
@@ -160,10 +215,13 @@ static int show_where(int line, const struct crash_stop *stop)
     *to = 0;
     crash_draw(line++, text);
     to = field(text, text, "SP", stop->sp, end);
-    if (stop->code == CRASH_ADDRESS_READ || stop->code == CRASH_ADDRESS_WRITE) {
+    if (stop->code >= CRASH_TLB_MISS_READ &&
+        stop->code <= CRASH_ADDRESS_WRITE) {
         to = field(to, text, "ADDR", stop->address, end);
     } else if (stop->code == CRASH_TRAPA) {
         to = field(to, text, "TRAPA", stop->address, end);
+    } else if (stop->code == CRASH_FPU && stop->registers) {
+        to = field(to, text, "FPSCR", stop->fpscr, end);
     }
     *to = 0;
     crash_draw(line++, text);

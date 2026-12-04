@@ -118,7 +118,11 @@ static struct task *add(struct task *parent, const char *name)
 static void expect(const char *order)
 {
     assert(strcmp(visited, order) == 0);
-    assert(profiles_started == profiles_finished && task_current_call == NULL);
+    /* each visit runs between a profile hook's start and its end */
+    assert(profiles_started == profiles_finished &&
+           (unsigned int)profiles_started >= visits &&
+           task_current_call == NULL);
+    profiles_started = profiles_finished = 0;
     visits = 0;
     visited[0] = '\0';
 }

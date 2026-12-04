@@ -1,9 +1,10 @@
 /* what engine/dc's port.c, pace.c, readout.c and wide.c reach outside
  * themselves,
  * for tests/test_port.py: Ninja's screen and the draws the port calls, the
- * first pad's record, and the game's frame state. each stub keeps what it
- * was last called with */
+ * first pad's record and its server, and the game's frame state. each stub
+ * keeps what it was last called with */
 #include <kamui.h>
+#include <kamui_buffer.h>
 #include <math.h>
 #include <ninja.h>
 #include <nj_cnk.h>
@@ -41,9 +42,9 @@ Uint32 fixture_print_colors[16];
 int fixture_print_count;
 int fixture_bands;
 Int fixture_band_cover;
-/* the fog mode each band drew under, and the vertex context that holds the
- * game's */
-int fixture_band_fog;
+/* the fog mode each of the first four bands drew under, and the vertex
+ * context that holds the game's */
+int fixture_band_fog[4];
 static struct tagKMVERTEXCONTEXT fixture_context;
 struct tagKMVERTEXCONTEXT *_nj_current_ctx_ = &fixture_context;
 
@@ -91,10 +92,10 @@ void njDrawPolygon2D(NJS_POINT2COL *p, Int n, Float pri, Uint32 attr)
     if (fixture_bands < 4) {
         fixture_band_x[2 * fixture_bands] = p->p[0].x;
         fixture_band_x[(2 * fixture_bands) + 1] = p->p[1].x;
+        fixture_band_fog[fixture_bands] = fixture_context.FogMode;
     }
     fixture_bands++;
     fixture_band_cover = port_wide_cover;
-    fixture_band_fog = fixture_context.FogMode;
 }
 
 void njFogEnable(void)
@@ -118,13 +119,26 @@ int fixture_fog(void)
     return fixture_context.FogMode;
 }
 
+/* syTmrGetCount's count, which a test moves, and the counts each of the
+ * readout's prints takes of it */
+Uint32 fixture_count;
+Uint32 fixture_print_counts;
+
 void readout_print(Int loc, const char *s, Uint16 size, Uint32 c)
 {
+    fixture_count += fixture_print_counts;
     if (fixture_print_count < 16) {
         strncpy(fixture_prints[fixture_print_count], s, 39);
         fixture_print_colors[fixture_print_count] = c;
         fixture_print_count++;
     }
+}
+
+/* the frame's time up to its wait, in game_state's counts, 60 to a
+ * millisecond */
+void fixture_set_frame_time(Float time)
+{
+    game_state.frame_time = time;
 }
 
 /* the display the game runs under, a DISPLAY_ value of game_state.h */
@@ -155,12 +169,59 @@ void fixture_serve(void)
     fixture_pad.r = fixture_held & PDD_DGT_TR ? 255 : 0;
 }
 
-/* the two timers, which a test moves, and what the split's picture did */
-Uint32 fixture_count;
+/* what the last scan of the pads gave the game: the first pad's buttons held
+ * or pressed, and its triggers */
+Uint32 fixture_scanned[2];
+int pal_frames;
+
+void pad_scan(void)
+{
+    fixture_scanned[0] = fixture_pad.on | fixture_pad.press;
+    fixture_scanned[1] = fixture_pad.l | fixture_pad.r;
+}
+
+void pdExecPeripheralServer(void)
+{
+    fixture_serve();
+}
+
+void task_step_all(void)
+{
+}
+
+void task_draw_all(void)
+{
+}
+
+/* a frame of a loop that runs RUN_TASKS: frame_wait's serve of the pads with
+ * held held, the port's start of the frame, and RUN_TASKS, whose extra step
+ * under DISPLAY_PAL serves them again with later held */
+void fixture_run_tasks(Uint32 held, Uint32 later)
+{
+    fixture_held = held;
+    fixture_serve();
+    frame_begin();
+    fixture_held = later;
+    RUN_TASKS();
+}
+
+/* Kamui's statistics, whose last TA and render lengths the split's engage
+ * test reads */
+struct kmi_interrupt_statistics kmiIntStatisticData;
+
+/* the PVR's last TA and last render, in syTmrGetCount's counts */
+void fixture_set_pvr(Uint32 ta, Uint32 render)
+{
+    kmiIntStatisticData.ta_time = ta;
+    kmiIntStatisticData.render_time = render;
+}
+
+/* whether the game's timer runs, and what the split's picture did */
 int fixture_timer_runs = 1;
 int fixture_flips;
 int fixture_step_draws;
 int fixture_drawn_stopped;
+int fixture_drawn_first;
 unsigned long _rnext;
 Bool frame_render_off;
 NJS_ARGB _nj_constant_material_;
@@ -170,9 +231,10 @@ Uint32 fixture_color_mode;
 NJS_POINT2 _nj_2d_clip_[2] = {{0.0F, 0.0F}, {639.0F, 479.0F}};
 Float _nj_near_clip_ = 1.0F;
 Float _nj_far_clip_ = 60000.0F;
-NJS_MATRIX fixture_stack[2];
+NJS_MATRIX fixture_stack[3];
 NJS_MATRIX *_nj_base_matrix_ptr_ = &fixture_stack[0];
 NJS_MATRIX *_nj_current_matrix_ptr_ = &fixture_stack[0];
+Sint32 _nj_stack_size_;
 NJS_MATRIX _nj_view_matrix_;
 
 /* a frame of blanks blanks that no loop offers the split: the blanks, its
@@ -213,23 +275,31 @@ void njRenderStart(void)
 {
 }
 
+/* TRUE where the game's timer stood still at the last flip */
+int fixture_flipped_stopped;
+
 void njFlipFrameBuffer(void)
 {
     fixture_flips++;
+    fixture_flipped_stopped = !fixture_timer_runs;
 }
 
 /* a step's draw, which moves the view and draws at random, as a camera's
- * draw and a task's may */
+ * draw and a task's may. it changes the matrix on top of the stack and the
+ * base, and pushes one */
 void fixture_step_draw(void)
 {
     fixture_step_draws++;
     fixture_drawn_stopped = !fixture_timer_runs;
+    fixture_drawn_first = present_first;
     _rnext += 12345;
     _nj_screen_.dist += 100.0F;
     _nj_screen_.cx = 480.0F;
     _nj_2d_clip_[0].x = 320.0F;
     _nj_far_clip_ = 3000.0F;
-    _nj_current_matrix_ptr_ = &fixture_stack[1];
+    (*_nj_current_matrix_ptr_)[13] += 1.0F;
+    _nj_current_matrix_ptr_++;
+    _nj_stack_size_++;
     fixture_stack[0][12] += 1.0F;
     _nj_view_matrix_[12] += 1.0F;
 }

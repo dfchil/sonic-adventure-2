@@ -38,7 +38,9 @@ void line_draw_now(NJS_POINT3 *points, NJS_COLOR *colors, enum line_kind kind);
  * last. where no batch of the kind and color has room, line_queue gives a
  * free batch a new task. it draws now where none is free, or where
  * task_create fails. a line drawn now ends in colors[1]. the batches must be
- * allocated, unchecked */
+ * allocated, unchecked. in a split frame's first picture (engine/dc/port.h)
+ * it keeps nothing, and draws the line or the point at once as the frame's
+ * own picture would show it in the camera's pass */
 void line_queue(NJS_POINT3 *points, NJS_COLOR *colors, enum line_kind kind);
 
 #endif

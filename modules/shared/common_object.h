@@ -68,7 +68,13 @@ struct task;
 #endif
 /* a body: the record body_init gives a task, at task->force. the task may
  * change its sizes and factors */
+#ifdef NONMATCHING
+/* GCC warns where another structure would hold this one, and its
+ * matrices, off the 8 bytes that SH4ZAM's pair moves need */
+struct HELD_ON_8 body {
+#else
 struct body {
+#endif
     /* how far rolling has turned the body. each step that moves a
      * BODY_ROLLS body multiplies roll into it */
     NJS_MATRIX rolled;
@@ -344,7 +350,8 @@ void matrix_get_angles(NJS_MATRIX *matrix, struct angles *ang);
 
 /* a trail: a ring of count points, of which used are kept. the kept points
  * lie from index head on, oldest first, and wrap at count. step is
- * game_state.steps at the last trail_draw outside the pause screen */
+ * game_state.steps at the last trail_draw outside the pause screen, and in
+ * GCC's build outside a split frame's first picture */
 struct trail {
     NJS_POINT3 *points;
     Sint32 count;
@@ -366,7 +373,8 @@ struct trail *trail_alloc(struct trail_style *style, int count);
  * step, up to 4 times. under TRAIL_ODD_STEPS it is kept for the odd steps
  * alone. none is kept while stage/stage.h's stage_get_mode returns STAGE_PAUSE.
  * a draw that finds no new step while game_state.time_stopped isn't 0
- * empties trail */
+ * empties trail. with a style, GCC's build keeps none and leaves trail as it
+ * was while engine/dc/port.h's present_first is TRUE */
 void trail_draw(struct trail_style *style, struct trail *trail,
                 NJS_POINT3 *pos);
 /* free trail and its points. a null trail is left alone. style isn't read */

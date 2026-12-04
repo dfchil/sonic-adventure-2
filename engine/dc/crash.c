@@ -33,10 +33,19 @@
 #define VIDEO_SIZE 0x00800000
 #define VIDEO_OFFSET (VIDEO_SIZE - 4)
 /* the CPU's registers that hold the address an address error asked for, and
- * TRAPA's number. TRA holds the number shifted up TRA_SHIFT bits */
+ * TRAPA's number. TRA holds the number shifted up TRA_SHIFT bits. EXPEVT, at
+ * EXPEVT_AT, holds the code of the exception the CPU took last */
 #define TEA REG(0xff00000c)
 #define TRA REG(0xff000020)
 #define TRA_SHIFT 2
+#define EXPEVT_AT 0xff000024
+/* SR's bit that blocks exceptions and interrupts, its bit that disables the
+ * FPU, and its interrupt mask */
+#define SR_BL 0x10000000
+#define SR_FD 0x00008000
+#define SR_IMASK 0xf0
+/* the high half of FPSCR with DN alone set, as a master runs its handler */
+#define FPSCR_DN_HIGH 4
 
 /* the picture is WIDTH pixels across. the text starts at LEFT and TOP, inside
  * the action-safe area, the picture's middle 90 percent. a line of
@@ -84,13 +93,16 @@
 #define OWN_STACK_WORDS 1024
 
 /* what the screen reads of the CPU, and of main memory by address. STC stores
- * a control register in to, by the register's name. AT gives the bytes at an
- * address, which must lie in main memory. off the console, a test stands in
- * for both. it defines each register STC names as a variable, crash_ before
- * the register's name, and then includes this file's text. it defines
- * crash_memory, main memory's words by memory_offset's offsets */
+ * a control register in to, by the register's name. its asm is volatile, since
+ * GCC can't see an exception change SGR: so each STC reads its register afresh,
+ * and GCC keeps the volatile asms in their order, but it may move its own loads
+ * and stores across one. AT gives the bytes at an address, which must lie in
+ * main memory. off the console, a test stands in for both. it defines each
+ * register STC names as a variable, crash_ before the register's name, and
+ * then includes this file's text. it defines crash_memory, main memory's words
+ * by memory_offset's offsets */
 #ifdef DREAMCAST
-#define STC(name, to) __asm__("stc " #name ",%0" : "=r"(to))
+#define STC(name, to) __asm__ volatile("stc " #name ",%0" : "=r"(to))
 #define AT(address) ((const void *)(address))
 #else
 extern Uint32 crash_memory[MEMORY_SIZE / sizeof(Uint32)];
@@ -177,15 +189,101 @@ static Uint32 own_stack[OWN_STACK_WORDS];
 static void crash_exception(Uint32 code, const Uint32 *frame)
     __attribute__((noreturn, used));
 
-/* the handler crash_install gives each code it takes. crash_report.h describes
- * a master and its frame. a master calls the handler with the code in R4, SR.BL
- * clear and every interrupt masked. R15 then points at the floats
- * CRASH_FLOAT_WORDS describes. the handler takes the frame's address from the
- * word above them, and jumps to crash_exception(code, frame) on own_stack. so
- * the report needs no room on the master's stack */
 /* a macro's value as the assembler reads it */
 #define QUOTE(value) #value
 #define QUOTE_EXPANDED(value) QUOTE(value)
+
+/* the words crash_install copies over Shinobi's exception stub at the vectors
+ * of a general exception and of a TLB miss. the CPU enters one with SR.BL and
+ * SR.RB set. a second exception under SR.BL resets the console. Shinobi's stub
+ * pushes onto the stopped code's stack first, so an R15 that addresses no
+ * memory would reset it. this vector writes nothing before it moves R15 to the
+ * top of own_stack. SGR keeps the stopped code's R15. the vector keeps R0 on
+ * own_stack while it loads crash_trap's address, and takes it back in the
+ * jump's slot. the jump reads R0 before the slot runs.
+ *
+ * crash_trap then pushes the frame a master pushes, as crash_report.h gives
+ * it. the CPU leaves SR.FD as the stopped code had it, and with SR.FD set the
+ * pushes of FPUL and FPSCR would fault under SR.BL. so crash_trap clears SR.FD
+ * after the push of SR, which keeps it. it sets FPSCR as a master does for its
+ * handler, and jumps to crash_exception(EXPEVT, frame) with SR.BL still set.
+ * every register but R15 reaches the frame as the stopped code left it.
+ *
+ * the vector's words are CRASH_VECTOR_WORDS, or the assembler stops. a NOP
+ * puts its pool on 4 bytes. the assembler can't count an .align's padding
+ * before it lays the section out, so it couldn't count the words past one */
+/* clang-format off */
+__asm__("\t.pushsection\t.text.crash_vector,\"ax\",@progbits\n"
+        "\t.align\t2\n"
+        "\t.global\t_crash_vector\n"
+        "_crash_vector:\n"
+        "\tmov.l\t1f,r15\n"
+        "\tmov.l\tr0,@-r15\n"
+        "\tmov.l\t2f,r0\n"
+        "\tjmp\t@r0\n"
+        "\tmov.l\t@r15+,r0\n"
+        "\tnop\n"
+        "1:\t.long\t%a0\n"
+        "2:\t.long\t_crash_trap\n"
+        "_crash_vector_end:\n"
+        "\t.if\t_crash_vector_end - _crash_vector - "
+        QUOTE_EXPANDED(CRASH_VECTOR_WORDS) " * 4\n"
+        "\t.error\t\"crash_vector's words are not CRASH_VECTOR_WORDS\"\n"
+        "\t.endif\n"
+        "_crash_trap:\n"
+        "\tstc.l\tssr,@-r15\n"
+        "\tstc.l\tspc,@-r15\n"
+        "\tsts.l\tpr,@-r15\n"
+        "\tstc.l\tgbr,@-r15\n"
+        "\tstc.l\tvbr,@-r15\n"
+        "\tsts.l\tmach,@-r15\n"
+        "\tsts.l\tmacl,@-r15\n"
+        "\tmov.l\tr14,@-r15\n"
+        "\tmov.l\tr13,@-r15\n"
+        "\tmov.l\tr12,@-r15\n"
+        "\tmov.l\tr11,@-r15\n"
+        "\tmov.l\tr10,@-r15\n"
+        "\tmov.l\tr9,@-r15\n"
+        "\tmov.l\tr8,@-r15\n"
+        "\tmov.l\tr7,@-r15\n"
+        "\tmov.l\tr6,@-r15\n"
+        "\tmov.l\tr5,@-r15\n"
+        "\tmov.l\tr4,@-r15\n"
+        "\tmov.l\tr3,@-r15\n"
+        "\tmov.l\tr2,@-r15\n"
+        "\tmov.l\tr1,@-r15\n"
+        "\tmov.l\tr0,@-r15\n"
+        "\tstc.l\tsr,@-r15\n"
+        "\tstc\tsr,r0\n"
+        "\tmov.l\t5f,r1\n"
+        "\tand\tr1,r0\n"
+        "\tldc\tr0,sr\n"
+        "\tsts.l\tfpul,@-r15\n"
+        "\tsts.l\tfpscr,@-r15\n"
+        "\tmov\t#" QUOTE_EXPANDED(FPSCR_DN_HIGH) ",r0\n"
+        "\tshll16\tr0\n"
+        "\tlds\tr0,fpscr\n"
+        "\tmov\tr15,r5\n"
+        "\tmov.l\t3f,r4\n"
+        "\tmov.l\t@r4,r4\n"
+        "\tmov.l\t4f,r0\n"
+        "\tjmp\t@r0\n"
+        "\tnop\n"
+        "\t.align\t2\n"
+        "3:\t.long\t" QUOTE_EXPANDED(EXPEVT_AT) "\n"
+        "4:\t.long\t%a1\n"
+        "5:\t.long\t~" QUOTE_EXPANDED(SR_FD) "\n"
+        "\t.popsection\n"
+        :
+        : "i"(&own_stack[OWN_STACK_WORDS]), "i"(crash_exception));
+/* clang-format on */
+
+/* the handler crash_install gives each interrupt it takes. crash_report.h
+ * describes a master and its frame. a master calls the handler with the code
+ * in R4, SR.BL clear and every interrupt masked. R15 then points at the floats
+ * CRASH_FLOAT_WORDS describes. the handler takes the frame's address from the
+ * word above them, and jumps to crash_exception(code, frame) on own_stack. so
+ * the report needs no room on the master's stack */
 /* clang-format off */
 __asm__("\t.pushsection\t.text.crash_entry,\"ax\",@progbits\n"
         "\t.align\t2\n"
@@ -204,6 +302,28 @@ __asm__("\t.pushsection\t.text.crash_entry,\"ax\",@progbits\n"
         "\t.popsection\n"
         :
         : "i"(&own_stack[OWN_STACK_WORDS]), "i"(crash_exception));
+/* clang-format on */
+
+/* timer 1's handler, which crash_install gives the timer's interrupt. a master
+ * calls it as it calls crash_entry. it takes the frame's address as crash_entry
+ * does, and jumps to crash_tick(code, frame), which returns to the master by
+ * the master's PR, on the master's stack */
+/* clang-format off */
+__asm__("\t.pushsection\t.text.crash_tick_entry,\"ax\",@progbits\n"
+        "\t.align\t2\n"
+        "\t.global\t_crash_tick_entry\n"
+        "_crash_tick_entry:\n"
+        "\tmov.w\t1f,r0\n"
+        "\tmov.l\t@(r0,r15),r5\n"
+        "\tmov.l\t2f,r0\n"
+        "\tjmp\t@r0\n"
+        "\tnop\n"
+        "1:\t.word\t" QUOTE_EXPANDED(CRASH_FLOAT_WORDS) " * 4\n"
+        "\t.align\t2\n"
+        "2:\t.long\t%a0\n"
+        "\t.popsection\n"
+        :
+        : "i"(crash_tick));
 /* clang-format on */
 
 /* draw c white on black in the cell at column and line, in the buffer the
@@ -385,7 +505,8 @@ static void read_bank(Uint32 bank[CRASH_BANK_REGISTERS])
  * switch, during the capture too. so the capture reads the frame's PC a second
  * time, after crash_read_frame has read the frame's PC and SR. a switch asked
  * for before that second read shows in it, and one asked for after it changes
- * nothing the capture has yet to read.
+ * nothing the capture has yet to read. the frame, isr_pc and isr_sr are read
+ * as volatile, so that GCC makes these reads, and in this order.
  *
  * where syIntNestCount is above 1, the vblank stopped another event's handler.
  * that handler's PC lies in the vblank's own frame, at an address nothing
@@ -398,7 +519,7 @@ static void read_bank(Uint32 bank[CRASH_BANK_REGISTERS])
 void crash_capture_hang(uint32_t elapsed)
 {
     Uint32 bank[CRASH_BANK_REGISTERS];
-    const Uint32 *frame;
+    const volatile Uint32 *frame;
 
     stopped.what = "HANG";
     stopped.number = elapsed;
@@ -416,10 +537,36 @@ void crash_capture_hang(uint32_t elapsed)
     read_bank(bank);
     crash_read_frame(&stopped, frame, bank);
     if (frame[FRAME_SPC] == (Uint32)syFbrSwitchToFiber_ISR_START) {
-        stopped.pc = isr_pc;
-        stopped.sr = isr_sr;
+        stopped.pc = *(const volatile Uint32 *)&isr_pc;
+        stopped.sr = *(const volatile Uint32 *)&isr_sr;
     }
     stopped.sp = (Uint32)syIntLastStack;
+    read_callers(&stopped);
+    crash_show(&stopped);
+}
+
+/* the tick's report, of the code timer 1's interrupt stopped: where the CPU
+ * runs while no vblank handler does. that is under the handlers, or in a
+ * handler of a level below the timer's. the frame is the one the tick's master
+ * pushed, which holds that code's PC, SR, PR and R0 to R14. a master pushes it
+ * below that code's R15, which it ends at. where the tick's master is the
+ * outermost run of syIntMasterISR_2, the frame ends at syIntIntStack instead,
+ * and syIntLastStack holds that R15. no fiber switch patches the frame: a
+ * handler that asks for one patches the outermost run's frame, and none runs
+ * inside the tick's */
+void crash_capture_stall(uint32_t seconds, uint32_t frame)
+{
+    Uint32 bank[CRASH_BANK_REGISTERS];
+    Uint32 end = frame + (FRAME_WORDS * sizeof(Uint32));
+
+    stopped.what = "HANG";
+    stopped.number = seconds;
+    stopped.name = "SECONDS WITH NO VBLANK";
+    stopped.code = 0;
+    read_game(&stopped);
+    read_bank(bank);
+    crash_read_frame(&stopped, AT(frame), bank);
+    stopped.sp = end == (Uint32)syIntIntStack ? (Uint32)syIntLastStack : end;
     read_callers(&stopped);
     crash_show(&stopped);
 }
@@ -427,31 +574,54 @@ void crash_capture_hang(uint32_t elapsed)
 /* the two stops that end the game. neither returns, so only the console runs
  * them */
 #ifdef DREAMCAST
-/* crash_entry's jump, on own_stack. the first exception fills stopped and draws
- * it. a second is a fault of that report. it redraws what it can of the first,
- * with the second's code and PC. any later one draws nothing. SGR, TEA and TRA
- * hold what the latest exception left. so they are read before anything that
- * could fault. the game can't go on, so this never returns */
+/* clear SR.BL and mask every interrupt. a fault then enters crash_vector, and
+ * no interrupt's handler runs. no load or store of GCC's moves above the LDC,
+ * so none can fault while SR.BL is set */
+static void unblock(void)
+{
+    Uint32 sr;
+
+    STC(sr, sr);
+    __asm__ volatile("ldc %0,sr"
+                     :
+                     : "r"((sr & ~(Uint32)SR_BL) | SR_IMASK)
+                     : "t", "memory");
+}
+
+/* crash_trap's jump and crash_entry's, on own_stack. crash_trap's comes with
+ * SR.BL set, and crash_entry's with it clear. the first exception fills stopped
+ * and draws it. it fills the words it has in hand before it reads the frame and
+ * the game's state. a second is a fault of that report. it redraws what it can
+ * of the first, with the second's code and PC. any later one draws nothing. a
+ * fault of port_stop's report or a watch's is a first exception, whose report
+ * takes the other's place. SGR, TEA and TRA hold what the latest exception
+ * left. so they are read before unblock, above which nothing that could fault
+ * moves. the game can't go on, so this never returns */
 static void crash_exception(Uint32 code, const Uint32 *frame)
 {
     Uint32 bank[CRASH_BANK_REGISTERS];
     Uint32 sp;
     Uint32 address = code == CRASH_TRAPA ? TRA >> TRA_SHIFT : TEA;
+    int count;
 
     STC(sgr, sp);
     read_bank(bank);
-    if (exceptions++ == 0) {
-        crash_read_frame(&stopped, frame, bank);
+    count = ++exceptions;
+    if (count == 1) {
         stopped.what = "CRASH";
         stopped.number = code;
-        stopped.name = NULL;
+        stopped.name = crash_cause(code);
         stopped.code = code;
         stopped.address = address;
         stopped.sp = sp;
+    }
+    unblock();
+    if (count == 1) {
+        crash_read_frame(&stopped, frame, bank);
         read_game(&stopped);
         read_callers(&stopped);
         crash_show(&stopped);
-    } else if (exceptions == 2) {
+    } else if (count == 2) {
         crash_show_fault(&stopped, code, frame[FRAME_SPC]);
     }
     for (;;) {

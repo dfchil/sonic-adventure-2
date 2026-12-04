@@ -15,6 +15,11 @@
 #include "effect/powder.h"
 #include "effect/stars.h"
 #include "enemy/enemy.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's flute keeps no node in a split
+ * frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "object/fall.h"
 #include "player/action.h"
 #include "player/knuckles.h"
@@ -3455,6 +3460,13 @@ static void flute_locate(NJS_CNK_OBJECT *object)
     NJS_POINT3 pos;
     NJS_VECTOR dir;
 
+#ifdef NONMATCHING
+    /* flute_step gives off its notes from the node this keeps, so a split
+     * frame's first picture keeps none (engine/dc/port.h) */
+    if (present_first) {
+        return;
+    }
+#endif
     pos.x = pos.y = pos.z = 0.0F;
     if (flute_drawing != NULL) {
         if (object == &mystic_flute_object) {

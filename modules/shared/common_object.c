@@ -14,6 +14,11 @@
 #include "draw/trail.h"
 #include "effect/particle.h"
 #include "enemy/enemy.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's trails keep no point in a split
+ * frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "object/animal.h"
 #include "object/fall.h"
 #include "object/set.h"
@@ -2134,9 +2139,21 @@ static void trail_draw_plain(struct trail_style *style, struct trail *trail,
         njDrawPolygon3DEx(vtx, nv, 1);
         njPopMatrixEx();
     }
+#ifdef NONMATCHING
+    /* a split frame's first picture leaves the trail as it was, as the
+     * pause screen's draws do. the frame's second step reads used and head
+     * where the Omochao's hover drops a point by trail_drop, and the frame's
+     * own picture keeps pos once for each step since step. so that picture
+     * keeps pos for both of the frame's steps, as shipped
+     * (engine/dc/port.h) */
+    if (stage_get_mode() == STAGE_PAUSE || present_first) {
+        return;
+    }
+#else
     if (stage_get_mode() == STAGE_PAUSE) {
         return;
     }
+#endif
     step = trail->step;
     num = game_state.steps - step;
     if (num < 0) {
@@ -2314,9 +2331,16 @@ static void trail_draw_textured(struct trail_style *style, struct trail *trail,
         njDrawTexture3DEx(vtx, nv, 1);
         njPopMatrixEx();
     }
+#ifdef NONMATCHING
+    /* a split frame's first picture keeps no point, as in trail_draw_plain */
+    if (stage_get_mode() == STAGE_PAUSE || present_first) {
+        return;
+    }
+#else
     if (stage_get_mode() == STAGE_PAUSE) {
         return;
     }
+#endif
     step = trail->step;
     /* @hack spelling: the assignment inside the test, where a statement of its
      * own would do */

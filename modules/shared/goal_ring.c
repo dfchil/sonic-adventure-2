@@ -10,6 +10,11 @@
 #include "collision/collision.h"
 #include "collision/surface.h"
 #include "effect/particle.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draw keeps no head in a split frame's
+ * first picture */
+#include "engine/dc/port.h"
+#endif
 #include "object/set.h"
 #include "player/player.h"
 #include "shared/goal_ring.h"
@@ -111,7 +116,13 @@ enum goal_ring_shape { RING_SHAPE, CHAO_SHAPE, GOAL_RING_SHAPES };
 #endif
 /* the record goal_ring_init gives a ring in task->motion. only a Chao fills
  * it */
+#ifdef NONMATCHING
+/* GCC warns where another structure would hold this one, and its
+ * matrix, off the 8 bytes that SH4ZAM's pair moves need */
+struct HELD_ON_8 goal_ring_chao {
+#else
 struct goal_ring_chao {
+#endif
     NJS_MATRIX head; /* the head's matrix in the world at the last draw */
     Bool head_set;
     Float eye_y; /* the eye's y in the world at the last step */
@@ -602,7 +613,8 @@ void goal_ring_init(struct task *task)
     }
 #ifdef DREAMCAST
 #ifdef NONMATCHING
-    /* this side checks that the record keeps SHC's 80 bytes */
+    /* this side checks that the record keeps the 80 bytes pack(8) gives
+     * it, where SHC's takes 76 */
     _Static_assert(sizeof(struct goal_ring_chao) == 80,
                    "struct goal_ring_chao changed its size");
 #endif
@@ -866,9 +878,16 @@ static void goal_ring_draw(struct task *task)
      * else would do */
     switch (KIND(work)) {
     case GOAL_RING_CHAO:
+#ifdef NONMATCHING
+        /* the step sheds tears by the head this keeps, so a split frame's
+         * first picture keeps none (engine/dc/port.h). the mark still
+         * draws */
+        head_matrix = present_first ? NULL : task->motion.p;
+#else
         /* @hack spelling: the record's address, where its head's would
          * do */
         head_matrix = task->motion.p;
+#endif
         njCnkSetMotionCallback(goal_ring_mark_head);
         if (TOUCHED(work)) {
             njSetTexture(&chao_touched_texlist);
@@ -882,6 +901,18 @@ static void goal_ring_draw(struct task *task)
         /* goal_ring_mark_head kept the head's matrix with the draw's
          * starting matrix applied. the starting matrix's inverse takes it
          * back out, which leaves the head's matrix in the world */
+#ifdef NONMATCHING
+        /* as above, the first picture leaves the head and head_set */
+        if (!present_first) {
+            njPushMatrixEx();
+            njSetMatrix(NULL, aligned.matrix);
+            njInvertMatrix(NULL);
+            njMultiMatrix(NULL, &CHAO(task)->head);
+            njGetMatrix(&CHAO(task)->head);
+            njPopMatrixEx();
+            CHAO(task)->head_set = TRUE;
+        }
+#else
         njPushMatrixEx();
         njSetMatrix(NULL, aligned.matrix);
         njInvertMatrix(NULL);
@@ -889,6 +920,7 @@ static void goal_ring_draw(struct task *task)
         njGetMatrix(&CHAO(task)->head);
         njPopMatrixEx();
         CHAO(task)->head_set = TRUE;
+#endif
         head_matrix = NULL;
         break;
     default:

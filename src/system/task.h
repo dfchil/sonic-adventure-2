@@ -215,6 +215,13 @@ void task_kill(struct task *task);
  * followed by the steps of the task's children, depth first. the walk ends
  * where the next task is the level's head, or the level is empty */
 void task_step_level(int level);
+#ifdef NONMATCHING
+/* call(task), the task's step or draw as draw says, timed for the port's
+ * readout. the walks call it for each task while the tasks page shows, and
+ * stage_run_solo for its player's step. task.c defines it for the Dreamcast
+ * alone, where the readout is */
+void task_timed(struct task *task, void (*call)(struct task *task), int draw);
+#endif
 /* destroy every task of level. The port drains the current head. The
  * original reads each task's next before destroying it, so a destructor
  * must preserve the next task and a singleton's destructor must leave the

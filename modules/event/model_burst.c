@@ -3,6 +3,11 @@
 #include <shinobi.h>
 #include <stdlib.h>
 
+#ifdef NONMATCHING
+/* present_first, by which this side's draw makes no trail in a split
+ * frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "event/effect_track.h"
 #include "event/loader.h"
 #include "event/model_burst.h"
@@ -185,6 +190,12 @@ static void burst_draw(struct task *task)
     njCnkSimpleDrawModel(models[piece->model]->model);
     njPopMatrix(1);
 #ifdef NONMATCHING
+    /* a trail is a particle, or a flash's task, that the steps move. a
+     * split frame's first picture makes none, so the trails come in the
+     * frame's own picture alone, as shipped (engine/dc/port.h) */
+    if (present_first) {
+        return;
+    }
     /* the burst editor can set trail_interval to 0, or trail to a kind that
      * makes no particle */
     if (piece->trail_interval == 0 || piece->trail < 0 ||

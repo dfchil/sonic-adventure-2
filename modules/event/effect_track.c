@@ -3,6 +3,11 @@
 #include <string.h>
 
 #include "effect/burst.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draw hides no sprite in a split frame's
+ * first picture */
+#include "engine/dc/port.h"
+#endif
 #include "event/effect_track.h"
 #include "event/mirror.h"
 #include "event/scene.h"
@@ -270,7 +275,18 @@ static void draw_sprites(void)
             continue;
         }
         if (slot->scene != event_scene_index) {
+#ifdef NONMATCHING
+            /* start_sprite, in the event's step, takes the first slot whose
+             * id is 0. a split frame's first picture passes over another
+             * scene's sprite without hiding it, so that the frame's second
+             * step finds the slots as the first step left them, and the
+             * frame's own picture hides it, as shipped (engine/dc/port.h) */
+            if (!present_first) {
+                hide_sprites(slot->id);
+            }
+#else
             hide_sprites(slot->id);
+#endif
             continue;
         }
         event_motion_position(

@@ -3,6 +3,8 @@
  * dc links this into 1ST_READ.BIN after the image's sources */
 #include <ninja.h>
 #include <sg_xpt.h>
+#include <shinobi.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -19,6 +21,17 @@
 #define LINE_CHARS (RIGHT_END - COLUMNS / 10)
 #define TOP_ROW 4
 #define TIMES_LINES 4
+/* the tasks page lists the rate, then the TASK_DRAWS costliest draws and the
+ * TASK_STEPS costliest steps, each a kind's word, its name in TASK_NAME_CHARS
+ * and its milliseconds */
+#define TASK_DRAWS 4
+#define TASK_STEPS 3
+#define TASK_NAME_CHARS 18
+#define TASKS_LINES (1 + TASK_DRAWS + TASK_STEPS)
+/* each of the tasks page's two tables holds TASK_ROWS rows. a task finds its
+ * row within TASK_PROBES rows on from its key's slot, or sums into OTHER */
+#define TASK_ROWS 64
+#define TASK_PROBES 8
 /* the blanks the note fades in and out over, and the seconds it shows for
  * in all */
 #define NOTE_FADE 15
@@ -51,8 +64,9 @@ static enum readout_page readout;
 static volatile Uint32 blanks;
 /* the half second the readout sums: its first blank, and its frames, the
  * pictures they showed, the frames the game held at HELD_BLANKS, those that
- * showed two pictures, their steps, those that ran late, and the sums and
- * the peak of game_state's three times */
+ * showed two pictures, their steps, those that ran late, the sums of
+ * game_state's three times, and the worst color of a frame's time against
+ * its own blanks: 0 for green, 1 for amber and 2 for red */
 static struct {
     int started;
     Uint32 blank;
@@ -63,11 +77,31 @@ static struct {
     int steps;
     int late;
     Float busy, draw, render;
-    Float peak;
+    int worst;
 } sample;
 static char fps_line[sizeof("999 FPS")] = "-- FPS";
 static Uint32 fps_color = 0xffffff;
 static char times_lines[TIMES_LINES][LINE_CHARS + 1];
+static char tasks_lines[TASKS_LINES][LINE_CHARS + 1];
+static int tasks_count = 1;
+/* a row of the tasks page: the counts its tasks' calls ran over the half
+ * second. its key is the tasks' name, or for a task with a null name its
+ * call, and 0 in a row no task holds yet. its name is what the page prints
+ * for it, as its first call gave it */
+struct task_row {
+    uintptr_t key;
+    Uint32 counts;
+    char name[TASK_NAME_CHARS + 1];
+};
+/* the rows of the draws or the steps, and the counts of those that found no
+ * row */
+struct task_table {
+    struct task_row rows[TASK_ROWS];
+    Uint32 other;
+};
+static struct task_table task_draws;
+static struct task_table task_steps;
+int readout_timing;
 
 void port_blank(void)
 {
@@ -88,6 +122,13 @@ static Uint32 mean_tenths(Float sum)
     return at_most((Uint32)(sum / sample.frames) / TIME_TENTH, 999);
 }
 
+/* counts of syTmrGetCount, each 1.28 microseconds, in hundredths of a
+ * millisecond: 125 counts are 16 of them */
+static Uint32 counts_hundredths(Uint32 counts)
+{
+    return counts * 16 / 125;
+}
+
 /* ON where the game applies a mode, HELD where only its toggle asks it, and
  * else OFF */
 static const char *mode_name(int asked, int applied)
@@ -95,25 +136,133 @@ static const char *mode_name(int asked, int applied)
     return applied ? "ON" : asked ? "HELD" : "OFF";
 }
 
+/* write a row's name for the task named name, whose row's key is key: the
+ * name's first TASK_NAME_CHARS characters, each outside printable ASCII as
+ * ?, or where the name is null, the key, its call's address, in 8 hex
+ * digits. a task's first call in the half second writes it, in the task
+ * walk, so it writes the digits without sprintf */
+static void row_name_write(char *row_name, const char *name, uintptr_t key)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    int i;
+
+    if (name == NULL) {
+        for (i = 0; i < 8; i++) {
+            row_name[i] = digits[(key >> (28 - (4 * i))) & 15];
+        }
+        row_name[i] = 0;
+        return;
+    }
+    for (i = 0; i < TASK_NAME_CHARS && name[i] != 0; i++) {
+        row_name[i] = name[i] >= ' ' && name[i] <= '~' ? name[i] : '?';
+    }
+    row_name[i] = 0;
+}
+
+void readout_task_time(void (*call)(struct task *task), const char *name,
+                       Uint32 began, int draw)
+{
+    Uint32 counts = syTmrGetCount() - began;
+    struct task_table *table = draw ? &task_draws : &task_steps;
+    uintptr_t key = name != NULL ? (uintptr_t)name : (uintptr_t)call;
+    struct task_row *row;
+    int i;
+
+    for (i = 0; i < TASK_PROBES; i++) {
+        row = &table->rows[((key >> 2) + i) % TASK_ROWS];
+        if (row->key == key) {
+            row->counts += counts;
+            return;
+        }
+        if (row->key == 0) {
+            row->key = key;
+            row->counts = counts;
+            row_name_write(row->name, name, key);
+            return;
+        }
+    }
+    table->other += counts;
+}
+
+/* write line, a tasks page's line of kind, a word, for the row of table that
+ * holds the most counts, OTHER among them, and take that row's counts out of
+ * the ranking. the line gives the row's name and its mean over the half
+ * second's frames, in milliseconds. it returns FALSE, and writes nothing,
+ * where no row holds a count */
+static int task_line_write(char *line, struct task_table *table,
+                           const char *kind)
+{
+    struct task_row *most = NULL;
+    Uint32 counts = table->other;
+    const char *name = "OTHER";
+    Uint32 mean;
+    int i;
+
+    for (i = 0; i < TASK_ROWS; i++) {
+        if (table->rows[i].counts > counts) {
+            most = &table->rows[i];
+            counts = most->counts;
+        }
+    }
+    if (counts == 0) {
+        return FALSE;
+    }
+    if (most == NULL) {
+        table->other = 0;
+    } else {
+        name = most->name;
+        most->counts = 0;
+    }
+    mean = at_most(counts_hundredths(counts / sample.frames), 9999);
+    sprintf(line, "%s %-*s %2u.%02u", kind, TASK_NAME_CHARS, name,
+            (unsigned)(mean / 100), (unsigned)(mean % 100));
+    return TRUE;
+}
+
+/* write the tasks page's lines: the rate, then the costliest draws and
+ * steps */
+static void tasks_write(void)
+{
+    int i;
+
+    strcpy(tasks_lines[0], fps_line);
+    tasks_count = 1;
+    for (i = 0; i < TASK_DRAWS &&
+                task_line_write(tasks_lines[tasks_count], &task_draws, "DRAW");
+         i++) {
+        tasks_count++;
+    }
+    for (i = 0; i < TASK_STEPS &&
+                task_line_write(tasks_lines[tasks_count], &task_steps, "STEP");
+         i++) {
+        tasks_count++;
+    }
+}
+
 /* write the readout's lines for the half second ending at now. the rate is
  * its pictures over its blanks, as pictures a second on this display. 60 fps
  * shows ON where each frame the game held showed two pictures. the times
- * page adds the mean of the frame's time up to its wait, colored by its peak
- * against the frame's blanks: green, amber past 90 percent, red past all of
- * it. then come the modes, the mean steps a frame with the frames that ran
- * late, and the means of the two times stage_run picks its steps from */
+ * page adds the mean of the frame's time up to its wait, colored by the
+ * frame that ran furthest into its own blanks: green, amber past 90 percent
+ * of them, red past all of them. then come the modes, the mean steps a frame
+ * with the frames that ran late, and the means of the two times stage_run
+ * picks its steps from. the tasks page ranks the tasks' draws and steps
+ * under the rate */
 static void readout_write(Uint32 now)
 {
     static const Uint32 colors[3] = {0x60e080, 0xffc040, 0xff5050};
     Uint32 span = now - sample.blank;
     Uint32 fps = (sample.pictures * port_blank_rate() + span / 2) / span;
-    Float budget = (Float)(frame_interval * TIME_SECOND / port_blank_rate());
     Uint32 busy;
     Uint32 draw;
     Uint32 render;
     Uint32 steps;
 
     sprintf(fps_line, "%2u FPS", (unsigned)at_most(fps, 999));
+    if (readout == READOUT_TASKS) {
+        tasks_write();
+        return;
+    }
     if (readout != READOUT_TIMES) {
         return;
     }
@@ -121,8 +270,7 @@ static void readout_write(Uint32 now)
     draw = mean_tenths(sample.draw);
     render = mean_tenths(sample.render);
     steps = at_most(sample.steps * 10 / sample.frames, 99);
-    fps_color =
-        colors[(sample.peak * 10.0F > budget * 9.0F) + (sample.peak > budget)];
+    fps_color = colors[sample.worst];
     sprintf(times_lines[0], "%s %2u.%u MS", fps_line, (unsigned)(busy / 10),
             (unsigned)(busy % 10));
     sprintf(
@@ -137,10 +285,22 @@ static void readout_write(Uint32 now)
             (unsigned)(render % 10));
 }
 
+/* start the half second at blank, with nothing summed */
+static void sample_start(Uint32 blank)
+{
+    memset(&sample, 0, sizeof(sample));
+    memset(&task_draws, 0, sizeof(task_draws));
+    memset(&task_steps, 0, sizeof(task_steps));
+    sample.started = TRUE;
+    sample.blank = blank;
+}
+
 void readout_frame(int late, int pictures)
 {
     Uint32 now = blanks;
     int spent = frame_interval + late;
+    Float budget;
+    int color;
     int most;
 
     note.left = note.left > spent ? note.left - spent : 0;
@@ -158,10 +318,15 @@ void readout_frame(int late, int pictures)
         sample.started = FALSE;
         return;
     }
+    /* a frame that showed no picture adds its blanks to the half second and
+     * nothing more */
+    if (pictures == 0) {
+        return;
+    }
+    /* after a page change, a load or a movie, the half second starts at the
+     * frame's end, and what the frame timed stays out of it */
     if (!sample.started) {
-        memset(&sample, 0, sizeof(sample));
-        sample.started = TRUE;
-        sample.blank = now;
+        sample_start(now);
         return;
     }
     sample.frames++;
@@ -173,12 +338,15 @@ void readout_frame(int late, int pictures)
     sample.busy += game_state.frame_time;
     sample.draw += game_state.draw_time;
     sample.render += game_state.render_time;
-    if (game_state.frame_time > sample.peak) {
-        sample.peak = game_state.frame_time;
+    budget = (Float)(frame_interval * TIME_SECOND / port_blank_rate());
+    color = (game_state.frame_time * 10.0F > budget * 9.0F) +
+            (game_state.frame_time > budget);
+    if (color > sample.worst) {
+        sample.worst = color;
     }
     if (now - sample.blank >= SAMPLE_BLANKS) {
         readout_write(now);
-        sample.started = FALSE;
+        sample_start(now);
     }
 }
 
@@ -215,21 +383,22 @@ static void text_draw(int col, int row, const char *text, Uint32 color,
                   (Uint32)alpha << 24 | color);
 }
 
-/* draw the times page at the top right on one dark band */
-static void times_draw(void)
+/* draw a page of count lines at the top right on one dark band. the first
+ * line, the rate, takes fps_color */
+static void page_draw(char (*lines)[LINE_CHARS + 1], int count)
 {
     int width = 0;
     int length;
     int i;
 
-    for (i = 0; i < TIMES_LINES; i++) {
-        length = (int)strlen(times_lines[i]);
+    for (i = 0; i < count; i++) {
+        length = (int)strlen(lines[i]);
         width = length > width ? length : width;
     }
-    band_draw(RIGHT_END - width, TOP_ROW, width, TIMES_LINES, BAND_ALPHA);
-    for (i = 0; i < TIMES_LINES; i++) {
-        text_draw(RIGHT_END - (int)strlen(times_lines[i]), TOP_ROW + i,
-                  times_lines[i], i == 0 ? fps_color : 0xffffff, 255);
+    band_draw(RIGHT_END - width, TOP_ROW, width, count, BAND_ALPHA);
+    for (i = 0; i < count; i++) {
+        text_draw(RIGHT_END - (int)strlen(lines[i]), TOP_ROW + i, lines[i],
+                  i == 0 ? fps_color : 0xffffff, 255);
     }
 }
 
@@ -246,7 +415,10 @@ void readout_draw(void)
         text_draw(RIGHT_END - length, TOP_ROW, fps_line, 0xffffff, 255);
     } else if (readout == READOUT_TIMES) {
         lines = TIMES_LINES;
-        times_draw();
+        page_draw(times_lines, lines);
+    } else if (readout == READOUT_TASKS) {
+        lines = tasks_count;
+        page_draw(tasks_lines, lines);
     }
     if (note.level > 0) {
         length = (int)strlen(note.text);
@@ -262,7 +434,8 @@ int readout_step(void)
 {
     int i;
 
-    readout = readout == READOUT_TIMES ? READOUT_OFF : readout + 1;
+    readout = readout == READOUT_TASKS ? READOUT_OFF : readout + 1;
+    readout_timing = readout == READOUT_TASKS;
     sample.started = FALSE;
     strcpy(fps_line, "-- FPS");
     fps_color = 0xffffff;
@@ -270,13 +443,17 @@ int readout_step(void)
     for (i = 1; i < TIMES_LINES; i++) {
         times_lines[i][0] = 0;
     }
+    strcpy(tasks_lines[0], fps_line);
+    tasks_count = 1;
+    memset(&task_draws, 0, sizeof(task_draws));
+    memset(&task_steps, 0, sizeof(task_steps));
     return readout != READOUT_OFF;
 }
 
 void readout_note(int toggle)
 {
     static const char *const names[TOGGLES] = {"READOUT", "16:9", "60 FPS"};
-    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES"};
+    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES", "TASKS"};
 
     sprintf(note.text, "%s %s", names[toggle],
             toggle == TOGGLE_READOUT ? pages[readout]

@@ -6,6 +6,13 @@
 
 #include "camera/camera.h"
 #include "draw/lines.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's line_queue and batch draws keep
+ * nothing in a split frame's first picture, and game_state's total_steps
+ * and hidden_cameras, by which line_queue follows that picture's passes */
+#include "engine/dc/port.h"
+#include "system/game_state.h"
+#endif
 #include "player/player.h"
 #include "system/task.h"
 
@@ -232,7 +239,13 @@ static void line_batch_draw_lines(struct task *task)
         }
         njFogEnable();
     }
+#ifdef NONMATCHING
+    /* a split frame's first picture doesn't empty the batch, so that its step
+     * keeps it for the frame's own picture (engine/dc/port.h) */
+    if (!present_first && camera_current_index >= camera_active_count - 1) {
+#else
     if (camera_current_index >= camera_active_count - 1) {
+#endif
         line_batches[(task->unk_3c.l * BATCH_WORDS) + BATCH_COUNT] = 0;
     }
 }
@@ -284,7 +297,13 @@ static void line_batch_draw_points(struct task *task)
         }
         njFogEnable();
     }
+#ifdef NONMATCHING
+    /* a split frame's first picture doesn't empty the batch, so that its step
+     * keeps it for the frame's own picture (engine/dc/port.h) */
+    if (!present_first && camera_current_index >= camera_active_count - 1) {
+#else
     if (camera_current_index >= camera_active_count - 1) {
+#endif
         line_batches[(task->unk_3c.l * BATCH_WORDS) + BATCH_COUNT] = 0;
     }
 }
@@ -354,6 +373,198 @@ void line_draw_now(NJS_POINT3 *points, NJS_COLOR *colors, enum line_kind kind)
     }
     njFogEnable();
 }
+#ifdef NONMATCHING
+
+/* a batch's head as line_queue would leave it: held where a task holds the
+ * batch, then its kind, its color and its count of points */
+struct batch_head {
+    int held;
+    Uint32 kind;
+    Uint32 color;
+    Uint32 count;
+};
+
+/* the heads of the BATCHES batches */
+struct batch_heads {
+    struct batch_head heads[BATCHES];
+};
+
+/* the batches' heads as a split frame's first picture would leave them,
+ * had its calls to line_queue filled the batches as the frame's own
+ * picture's do (engine/dc/port.h). first_starts[camera] holds them as
+ * camera's pass starts. first_runs[camera] holds them after the calls so
+ * far: for the pass that draws, the picture's own, and for each earlier
+ * pass, that pass again, replayed from its start with this pass's calls.
+ * first_steps is game_state.total_steps in that picture, and first_camera
+ * the pass of its last call, or CAMERAS before any */
+static struct batch_heads first_starts[CAMERAS];
+static struct batch_heads first_runs[CAMERAS];
+static Uint32 first_steps;
+static int first_camera = CAMERAS;
+
+/* TRUE where line_queue would add a line or a point of kind in color to a
+ * batch of heads, whose count it then adds to as line_queue would, taking
+ * the first free batch where none of the kind and color has room. FALSE
+ * where none has room and none is free, so that line_queue would draw it
+ * now */
+static int batch_head_add(struct batch_heads *heads, Uint32 kind, Uint32 color)
+{
+    struct batch_head *head;
+    int batch;
+    int free_batch = NO_BATCH;
+
+    for (batch = 0; batch < BATCHES; batch++) {
+        head = &heads->heads[batch];
+        if (!head->held) {
+            if (free_batch == NO_BATCH) {
+                free_batch = batch;
+            }
+        } else if (head->kind == kind && head->count < BATCH_POINTS_MAX &&
+                   head->color == color) {
+            break;
+        }
+    }
+    if (batch == BATCHES) {
+        if (free_batch == NO_BATCH) {
+            return FALSE;
+        }
+        head = &heads->heads[free_batch];
+        head->held = TRUE;
+        head->kind = kind;
+        head->color = color;
+        head->count = 0;
+    }
+    head->count += kind >= POINT_OPAQUE ? 1 : LINE_POINTS;
+    return TRUE;
+}
+
+/* TRUE where task_draw_all draws levels 2 to 5, which hold the batches'
+ * tasks, in camera_current_index's pass: where game_state.hidden_cameras
+ * doesn't hold that camera */
+static int batches_drawn(void)
+{
+    if (game_state.hidden_cameras == HIDDEN_CAMERA_0 &&
+        camera_current_index == 0) {
+        return FALSE;
+    }
+    if (game_state.hidden_cameras == HIDDEN_CAMERA_1 &&
+        camera_current_index == 1) {
+        return FALSE;
+    }
+    return game_state.hidden_cameras != (HIDDEN_CAMERA_0 | HIDDEN_CAMERA_1);
+}
+
+/* draw copies copies of a line or a point of kind at points in colors[0],
+ * as a batch's task draws them: in one run of the batch's one color, and a
+ * line as wide */
+static void line_batch_draw_copies(NJS_POINT3 *points, NJS_COLOR *colors,
+                                   enum line_kind kind, int copies)
+{
+    int additive = kind == LINE_ADDITIVE || kind == POINT_ADDITIVE;
+
+    njFogDisable();
+    if (additive) {
+        njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
+        njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_ONE);
+    }
+    if (kind == LINE_OPAQUE) {
+        njDrawLineExStartOpaque(LINE_HALF_WIDTH, colors->color);
+    } else if (kind < POINT_OPAQUE) {
+        njDrawLineExStartTrans(LINE_HALF_WIDTH, colors->color);
+    } else if (kind == POINT_OPAQUE) {
+        njPtclPolygonStart(colors->color);
+    } else {
+        njPtclPolygonStartTrans(colors->color);
+    }
+    for (; copies > 0; copies--) {
+        if (kind < POINT_OPAQUE) {
+            njDrawLine3DExSetList(points, LINE_POINTS);
+        } else {
+            njPtclDrawPolygon(points, 1, POINT_HALF_SIDE);
+        }
+    }
+    if (kind < POINT_OPAQUE) {
+        njDrawLineExEnd();
+    } else {
+        njPtclPolygonEnd();
+    }
+    if (additive) {
+        njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
+        njColorBlendingMode(NJD_DESTINATION_COLOR,
+                            NJD_COLOR_BLENDING_INVSRCALPHA);
+    }
+    njFogEnable();
+}
+
+/* line_queue in a split frame's first picture: draw the line or the point
+ * at once, as this camera's pass of the frame's own picture would show it,
+ * and keep nothing. in the own picture each pass makes the same calls, and
+ * a batch empties only after the last camera's pass. so a pass's batches
+ * hold a copy of the line from each pass so far that found it room, and
+ * draw where task_draw_all draws level 5 for the camera. a pass that found
+ * none draws its copy now. an earlier pass, replayed with this pass's
+ * calls, finds room as it did. an opaque kind's copies cover one another.
+ * the calls come in passes of camera_current_index from 0 up, each below
+ * CAMERAS, as stage.c's draws make them, and the own picture's task_create
+ * is taken to succeed */
+static void line_queue_first(NJS_POINT3 *points, NJS_COLOR *colors,
+                             enum line_kind kind)
+{
+    struct batch_head *head;
+    int camera = camera_current_index;
+    int batch;
+    int pass;
+    int copies;
+    int now;
+
+    if (game_state.total_steps != first_steps || camera < first_camera) {
+        /* the picture's first call, which finds the batches as the steps
+         * and the last picture left them */
+        first_steps = game_state.total_steps;
+        first_camera = 0;
+        for (batch = 0; batch < BATCHES; batch++) {
+            head = &first_starts[0].heads[batch];
+            head->held = line_batch_tasks[batch] != NULL;
+            head->kind = line_batches[(batch * BATCH_WORDS) + BATCH_KIND];
+            head->color = line_batches[(batch * BATCH_WORDS) + BATCH_COLOR];
+            head->count = line_batches[(batch * BATCH_WORDS) + BATCH_COUNT];
+        }
+        first_runs[0] = first_starts[0];
+    }
+    if (camera > first_camera) {
+        /* a later pass starts with the batches as the last pass left them,
+         * and each earlier pass starts its replay */
+        for (pass = first_camera + 1; pass <= camera; pass++) {
+            first_starts[pass] = first_runs[first_camera];
+        }
+        for (pass = 0; pass <= camera; pass++) {
+            first_runs[pass] = first_starts[pass];
+        }
+        first_camera = camera;
+    }
+    copies = 0;
+    for (pass = 0; pass < camera; pass++) {
+        copies +=
+            batch_head_add(&first_runs[pass], (Uint32)kind, colors->color);
+    }
+    now = !batch_head_add(&first_runs[camera], (Uint32)kind, colors->color);
+    if (!now) {
+        copies++;
+    }
+    if (now) {
+        if (kind >= POINT_OPAQUE) {
+            point_draw_now(points, colors, kind);
+        } else {
+            line_draw_now(points, colors, kind);
+        }
+    }
+    if (copies != 0 && batches_drawn()) {
+        line_batch_draw_copies(
+            points, colors, kind,
+            kind == LINE_OPAQUE || kind == POINT_OPAQUE ? 1 : copies);
+    }
+}
+#endif
 
 void line_queue(NJS_POINT3 *points, NJS_COLOR *colors, enum line_kind kind)
 {
@@ -364,6 +575,17 @@ void line_queue(NJS_POINT3 *points, NJS_COLOR *colors, enum line_kind kind)
     int free_batch;
     Uint32 first;
 
+#ifdef NONMATCHING
+    /* a split frame's first picture draws the line or the point at once,
+     * as the frame's own picture would show it, and keeps nothing: it makes
+     * no task and adds to no batch, so that the frame's second step finds
+     * the batches as the last frame's picture left them
+     * (engine/dc/port.h) */
+    if (present_first) {
+        line_queue_first(points, colors, kind);
+        return;
+    }
+#endif
     /* @hack spelling: the tasks walked through a pointer, not indexed */
     for (batch = 0, free_batch = NO_BATCH, tasks = line_batch_tasks;
          batch < BATCHES; batch++) {

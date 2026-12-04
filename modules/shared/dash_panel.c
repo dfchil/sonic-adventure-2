@@ -6,6 +6,11 @@
 
 #include "collision/collision.h"
 #include "draw/texture_anim.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draws leave UNK_00 alone in a split
+ * frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "object/set.h"
 #include "player/player.h"
 #include "shared/common_object.h"
@@ -30,8 +35,8 @@ enum dash_panel_mode { MODE_INIT, MODE_READY, MODE_IDLE };
 #define NO_PLAYER 13
 
 /* the first step clears UNK_00. each draw that shows the panel adds
- * UNK_00_STEP to it, an eighteenth of a turn. nothing in this source reads
- * it */
+ * UNK_00_STEP to it, an eighteenth of a turn, but for a split frame's first
+ * picture on this side. nothing in this source reads it */
 #define UNK_00(task) ((task)->motion.w[0])
 #define UNK_00_STEP (FULL_TURN / 18)
 /* each step first takes 1 from WAIT, down to 0. the panel sends the player of
@@ -89,7 +94,15 @@ static void dash_panel_draw(struct task *task)
     njCnkEasyDrawModel(&dash_panel_model);
     draw_control_clear(DRAW_CONTROL_SHADOW);
     njPopMatrixEx();
+#ifdef NONMATCHING
+    /* the count moves in the frame's own picture alone, as shipped, so a
+     * split frame's first picture adds nothing (engine/dc/port.h) */
+    if (!present_first) {
+        UNK_00(task) += UNK_00_STEP;
+    }
+#else
     UNK_00(task) += UNK_00_STEP;
+#endif
 }
 
 /* dash_panel_draw, with the base model drawn from its build */
@@ -114,7 +127,15 @@ static void dash_panel_draw_built(struct task *task)
     njDirectDrawObject(dash_panel_builds[0].built);
     draw_control_clear(DRAW_CONTROL_SHADOW);
     njPopMatrixEx();
+#ifdef NONMATCHING
+    /* the count moves in the frame's own picture alone, as shipped, so a
+     * split frame's first picture adds nothing (engine/dc/port.h) */
+    if (!present_first) {
+        UNK_00(task) += UNK_00_STEP;
+    }
+#else
     UNK_00(task) += UNK_00_STEP;
+#endif
 }
 
 /* clear motion, force and extra, which task_destroy would free. the closing

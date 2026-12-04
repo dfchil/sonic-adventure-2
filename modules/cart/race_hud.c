@@ -11,6 +11,11 @@
 #include "cart/race.h"
 #include "cart/stage.h"
 #include "cart/vehicle.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draw leaves the BOOST windows alone
+ * in a split frame's first picture */
+#include "engine/dc/port.h"
+#endif
 #include "hud/hud.h"
 #include "player/player.h"
 #include "save/save.h"
@@ -433,8 +438,17 @@ static void draw_layout(struct task *task)
         draw_lap((*racer)->furthest_lap, &layout[SOLO + 11]);
         hud_draw_rings_at(0, RING_PULSE, SOLO_RINGS_Y);
     }
+#ifdef NONMATCHING
+    /* the windows' steps read pressed, so a split frame's first picture
+     * leaves it as the last frame's picture left it (engine/dc/port.h) */
+    if (!present_first) {
+        cart_boost_window_set(0, cart_boost_ready[0]);
+        cart_boost_window_set(1, cart_boost_ready[1]);
+    }
+#else
     cart_boost_window_set(0, cart_boost_ready[0]);
     cart_boost_window_set(1, cart_boost_ready[1]);
+#endif
 }
 /* a versus result shows its winner for WINNER_STEPS steps, then a choice to
  * retry or quit. the choice quits on its own after IDLE_STEPS steps with no

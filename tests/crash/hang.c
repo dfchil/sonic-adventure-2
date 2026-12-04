@@ -67,10 +67,11 @@ Sint32 hang_switch;
  * patch_interrupt_return does. the record takes each word that hang_switch
  * says was read by then as the request found it, and the rest as it left
  * them */
-static void read_frame_amid_switch(struct crash_stop *stop, const Uint32 *frame,
+static void read_frame_amid_switch(struct crash_stop *stop,
+                                   const volatile Uint32 *frame,
                                    const Uint32 *bank)
 {
-    Uint32 *patched = (Uint32 *)frame;
+    volatile Uint32 *patched = (volatile Uint32 *)frame;
     Uint32 pc = frame[FRAME_SPC];
     Uint32 sr = frame[FRAME_SSR];
 

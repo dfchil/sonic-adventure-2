@@ -1,6 +1,6 @@
 """Check the port's features: the chord and its toggles, the save's two bits,
-the split frame, the readout's rate, 16:9's squeeze and its window, and the
-rules their callers keep (engine/dc/port.h)."""
+the split frame, the readout's rate and its tasks page, 16:9's squeeze and its
+window, and the rules their callers keep (engine/dc/port.h)."""
 
 import ctypes
 import re
@@ -124,15 +124,132 @@ class Port(unittest.TestCase):
         self.assertEqual(self.scan(RIGHT | L | R), RIGHT | L | R)
         self.assertEqual(list(self.toggles), [0, 0, 0])
 
+    def test_pal_s_extra_step_finds_the_chord_hidden(self):
+        run = self.port.fixture_run_tasks
+        run.argtypes = [ctypes.c_uint32] * 2
+        scanned = (ctypes.c_uint32 * 2).in_dll(self.port, 'fixture_scanned')
+        self.port.fixture_set_display(DISPLAY_PAL)
+        # a chord first pressed by the extra step's serve flips 16:9, and that step's scan finds A alone
+        run(L | R, L | R)
+        run(L | R, L | R | RIGHT | A)
+        self.assertEqual((self.toggles[WIDE], scanned[0], scanned[1]), (1, A, 0))
+        # held through the frames to the next extra step, it flips nothing more and stays hidden, triggers too
+        for _ in range(5):
+            run(L | R | RIGHT | A, L | R | RIGHT | A)
+            self.assertEqual((self.toggles[WIDE], scanned[0], scanned[1]), (1, A, 0))
+
     def test_up_steps_the_readout_through_its_pages(self):
         notes = []
-        for _ in range(3):
+        timing = self.value(ctypes.c_int, 'readout_timing')
+        for _ in range(4):
             self.scan(L | R)
             self.scan(L | R | UP)
             self.scan(0)
             self.port.fixture_frame(1)
-            notes.append((self.toggles[READOUT], self.prints()[-1]))
-        self.assertEqual(notes, [(1, 'READOUT FPS'), (1, 'READOUT TIMES'), (0, 'READOUT OFF')])
+            notes.append((self.toggles[READOUT], timing.value, self.prints()[-1]))
+        # the tasks' walks time them while the tasks page shows, and only then
+        self.assertEqual(notes, [(1, 0, 'READOUT FPS'), (1, 0, 'READOUT TIMES'), (1, 1, 'READOUT TASKS'),
+                                 (0, 0, 'READOUT OFF')])
+
+    def test_the_tasks_page_ranks_the_draws_and_the_steps(self):
+        for _ in range(3):
+            self.scan(L | R)
+            self.scan(L | R | UP)
+            self.scan(0)
+        record = self.port.readout_task_time
+        record.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
+        count = self.value(ctypes.c_uint32, 'fixture_count')
+        names = {name: ctypes.create_string_buffer(name) for name in
+                 (b'Early', b'Sonic', b'Rings', b'Momentary\x01DisplayPlayerNumber', b'Small')}
+
+        def timed(call, name, counts, draw):
+            began = count.value
+            count.value += counts
+            record(call, name and ctypes.addressof(names[name]), began, draw)
+
+        def frame():
+            # a draw by name, and one name's two calls, sum into one row; a null name's row is its call's
+            for call, name, counts in ((0x10, b'Sonic', 2500), (0x20, b'Rings', 625), (0x24, b'Rings', 625),
+                                       (0x8c0db9cc, None, 875), (0x30, b'Momentary\x01DisplayPlayerNumber', 750),
+                                       (0x40, b'Small', 125)):
+                timed(call, name, counts, 1)
+            # 64 steps of null names, one in each row, and a 65th past them all, which sums into OTHER
+            for i in range(1, 66):
+                timed(4 * i, None, {64: 2500, 65: 1250}.get(i, 125), 0)
+            self.port.fixture_frame(1)
+
+        def line(kind, name, hundredths):
+            return f'{kind} {name:<18} {hundredths // 100:2}.{hundredths % 100:02}'
+
+        # what the frame that starts the half second timed stays out of it
+        timed(0x50, b'Early', 100000, 1)
+        self.port.fixture_frame(1)
+        for _ in range(29):
+            frame()
+        self.assertEqual(self.prints()[:-1], ['-- FPS'])
+        frame()
+        # a count is 1.28 microseconds, so 2500 counts a frame are 3.20 ms
+        self.assertEqual(self.prints()[:-1],
+                         ['60 FPS', line('DRAW', 'Sonic', 320), line('DRAW', 'Rings', 160),
+                          line('DRAW', '8C0DB9CC', 112), line('DRAW', 'Momentary?DisplayP', 96),
+                          line('STEP', '00000100', 320), line('STEP', 'OTHER', 160), line('STEP', '00000004', 16)])
+        # each half second starts its tables afresh
+        for _ in range(31):
+            timed(0x10, b'Sonic', 1250, 1)
+            self.port.fixture_frame(1)
+        self.assertEqual(self.prints()[:-1], ['60 FPS', line('DRAW', 'Sonic', 160)])
+
+    def test_a_row_keeps_its_name_after_an_overlay_loads_over_it(self):
+        record = self.port.readout_task_time
+        record.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
+        count = self.value(ctypes.c_uint32, 'fixture_count')
+        name = ctypes.create_string_buffer(b'Spike', 8)
+        for _ in range(3):
+            self.scan(L | R)
+            self.scan(L | R | UP)
+            self.scan(0)
+        self.port.fixture_frame(1)
+        # a task of one overlay draws, and the next overlay loads over its name before the half second ends
+        count.value += 3000
+        record(0x10, ctypes.addressof(name), count.value - 3000, 1)
+        name.value = b'Gone'
+        for _ in range(30):
+            self.port.fixture_frame(1)
+        self.assertEqual(self.prints()[:-1], ['60 FPS', f'DRAW {"Spike":<18}  0.12'])
+
+    def test_the_frame_after_a_half_second_counts_in_the_next(self):
+        record = self.port.readout_task_time
+        record.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
+        count = self.value(ctypes.c_uint32, 'fixture_count')
+        name = ctypes.create_string_buffer(b'Spike')
+
+        def pages(steps):
+            for _ in range(steps):
+                self.scan(L | R)
+                self.scan(L | R | UP)
+                self.scan(0)
+
+        def frames(blanks, times=1):
+            for _ in range(times):
+                self.port.fixture_frame(blanks)
+
+        # on the tasks page, a draw in the frame after a half second counts in the next, and in that one alone
+        pages(3)
+        frames(1, 31)
+        count.value += 3000
+        record(0x10, ctypes.addressof(name), count.value - 3000, 1)
+        frames(1, 30)
+        self.assertEqual(self.prints()[:-1], ['60 FPS', f'DRAW {"Spike":<18}  0.12'])
+        frames(1, 30)
+        self.assertEqual(self.prints()[:-1], ['60 FPS'])
+        # on the times page, so does a late frame
+        pages(3)
+        frames(1, 31)
+        frames(2)
+        frames(1, 28)
+        self.assertEqual(self.prints()[2], 'STEPS 1.0  LATE 1')
+        frames(1, 30)
+        self.assertEqual(self.prints()[2], 'STEPS 1.0  LATE 0')
 
     def test_the_readout_counts_pictures_against_blanks(self):
         self.scan(L | R)
@@ -214,6 +331,53 @@ class Port(unittest.TestCase):
                 self.port.fixture_frame(1)
                 self.assertEqual(self.prints(), [])
 
+    def test_the_note_ages_over_frames_that_render_nothing(self):
+        render_off = self.value(ctypes.c_int32, 'frame_render_off')
+        for display, blanks in ((0, 120), (DISPLAY_PAL, 100)):
+            with self.subTest(display=display):
+                self.port.fixture_set_display(display)
+                self.scan(L | R)
+                self.scan(L | R | RIGHT)
+                self.scan(0)
+                render_off.value = 1
+                for _ in range(blanks - 1):
+                    self.port.fixture_frame(1)
+                render_off.value = 0
+                self.port.fixture_frame(1)
+                self.assertEqual(self.prints(), [])
+
+    def test_the_readout_starts_again_after_a_load_that_renders_nothing(self):
+        render_off = self.value(ctypes.c_int32, 'frame_render_off')
+        self.scan(L | R)
+        self.scan(L | R | UP)
+        self.scan(0)
+        for _ in range(90):
+            self.port.fixture_frame(1)
+        self.assertEqual(self.prints()[0], '60 FPS')
+        # a frame that starts a stage renders nothing, and one ten seconds long keeps its blanks out of the rate
+        render_off.value = 1
+        self.port.fixture_frame(600)
+        render_off.value = 0
+        for _ in range(45):
+            self.port.fixture_frame(1)
+            self.assertEqual(self.prints()[0], '60 FPS')
+
+    def test_a_frame_that_renders_nothing_adds_its_blanks_alone(self):
+        render_off = self.value(ctypes.c_int32, 'frame_render_off')
+        for _ in range(2):
+            self.scan(L | R)
+            self.scan(L | R | UP)
+            self.scan(0)
+        self.held(first=9000, second=9000, draw=9372, frames=40)
+        # a frame that starts a stage renders nothing. one under a second late adds its blanks to the rate, and its
+        # time to nothing. the last half second holds one, and shows 14 pictures in its 30 blanks, each 35.0 ms
+        for _ in range(3):
+            render_off.value = 1
+            self.held(first=9000, second=9000, draw=300000)
+            render_off.value = 0
+            self.held(first=9000, second=9000, draw=9372, frames=20)
+        self.assertEqual(self.prints()[0], '28 FPS 35.0 MS')
+
     def test_the_times_are_milliseconds_and_the_budget_the_displays_blank(self):
         colors = (ctypes.c_uint32 * 16).in_dll(self.port, 'fixture_print_colors')
         for _ in range(2):
@@ -227,6 +391,33 @@ class Port(unittest.TestCase):
                 self.held(first=9000, second=9000, draw=9372, frames=80)
                 self.assertEqual((self.prints()[0], colors[0] & 0xffffff), (line, color))
 
+    def test_each_frame_is_colored_against_its_own_blanks(self):
+        colors = (ctypes.c_uint32 * 16).in_dll(self.port, 'fixture_print_colors')
+        interval = self.value(ctypes.c_int, 'frame_interval')
+        self.port.fixture_set_frame_time.argtypes = [ctypes.c_float]
+        for _ in range(2):
+            self.scan(L | R)
+            self.scan(L | R | UP)
+            self.scan(0)
+
+        def frames(blanks, time, times=1):
+            interval.value = blanks
+            self.port.fixture_set_frame_time(time)
+            for _ in range(times):
+                self.port.fixture_frame(blanks)
+
+        # at 60 to a millisecond, 25 ms fits a frame of two blanks, and 10 ms one of one
+        frames(1, 600.0)
+        frames(2, 1500.0)
+        frames(1, 600.0, 28)
+        self.prints()
+        self.assertEqual(colors[0] & 0xffffff, GREEN)
+        # 25 ms runs past a frame of one blank, whatever frames of two blanks follow it
+        frames(1, 1500.0)
+        frames(2, 600.0, 15)
+        self.prints()
+        self.assertEqual(colors[0] & 0xffffff, RED)
+
     def test_the_split_engages_once_three_held_frames_fit(self):
         self.toggles[FAST] = 1
         self.assertEqual(self.held(frames=3), 0)
@@ -239,19 +430,38 @@ class Port(unittest.TestCase):
         seed = self.value(ctypes.c_ulong, '_rnext')
         seed.value = 7
         screen = (ctypes.c_float * 5).in_dll(self.port, '_nj_screen_')
-        stack = (ctypes.c_float * 32).in_dll(self.port, 'fixture_stack')
         view = (ctypes.c_float * 16).in_dll(self.port, '_nj_view_matrix_')
-        before = (list(screen), list(stack), list(view))
+        # the step has pushed a matrix of its own over the base, which the draw changes and pushes past
+        stack = (ctypes.c_float * 32).in_dll(self.port, 'fixture_stack')
+        stack[:] = [float(n) for n in range(32)]
+        top = ctypes.c_void_p.in_dll(self.port, '_nj_current_matrix_ptr_')
+        top.value = ctypes.addressof(stack) + 64
+        depth = self.value(ctypes.c_int32, '_nj_stack_size_')
+        depth.value = 1
+        before = (list(screen), list(stack), list(view), top.value, depth.value)
         self.assertEqual(self.held(), 1)
-        # the draw ran with the game's timer stopped, and moved the view and rand()'s state
+        # the draw and the flip ran with the game's timer stopped, which runs after, and the draw moved the view
+        # and rand()'s state
         self.assertEqual([self.value(ctypes.c_int, name).value for name in
-                          ('fixture_step_draws', 'fixture_drawn_stopped', 'fixture_timer_runs')], [1, 1, 1])
-        self.assertEqual((list(screen), list(stack), list(view)), before)
+                          ('fixture_step_draws', 'fixture_drawn_stopped', 'fixture_flipped_stopped',
+                           'fixture_timer_runs')], [1, 1, 1, 1])
+        self.assertEqual((list(screen), list(stack), list(view), top.value, depth.value), before)
         self.assertEqual(seed.value, 7)
         self.assertEqual(self.value(ctypes.c_float, '_nj_far_clip_').value, 60000.0)
         self.assertEqual((ctypes.c_float * 4).in_dll(self.port, '_nj_2d_clip_')[0], 0.0)
-        top = ctypes.c_void_p.in_dll(self.port, '_nj_current_matrix_ptr_')
-        self.assertEqual(top.value, ctypes.addressof(stack))
+
+    def test_a_draw_finds_present_first_true_only_in_the_first_picture(self):
+        first = self.value(ctypes.c_int, 'present_first')
+        drawn = self.value(ctypes.c_int, 'fixture_drawn_first')
+        self.toggles[FAST] = 1
+        # frames that don't split leave it FALSE
+        self.assertEqual(self.held(frames=3), 0)
+        self.assertEqual(first.value, 0)
+        self.assertEqual(self.held(), 1)
+        self.assertEqual((drawn.value, first.value), (1, 0))
+        # a draw outside the split's picture, as the frame's own is, finds it FALSE
+        self.port.fixture_step_draw()
+        self.assertEqual(drawn.value, 0)
 
     def test_a_frame_that_cannot_fit_two_pictures_never_splits(self):
         self.toggles[FAST] = 1
@@ -263,6 +473,21 @@ class Port(unittest.TestCase):
         self.toggles[FAST] = 0
         self.assertEqual(self.held(frames=8), 0)
 
+    def test_the_fit_counts_the_readout_drawn_over_each_picture(self):
+        self.value(ctypes.c_uint32, 'fixture_print_counts').value = 1
+        self.toggles[FAST] = 1
+        # at the edge, a frame fits both pictures while nothing prints over them
+        self.assertEqual(self.held(first=6000, second=6000, draw=6103, frames=8), 5)
+        self.toggles[FAST] = 0
+        self.held()
+        # the readout's rate and its note print over each picture, a count each, and the frame no longer fits
+        self.scan(L | R)
+        self.scan(L | R | UP)
+        self.scan(0)
+        self.toggles[FAST] = 1
+        self.assertEqual(self.held(first=6000, second=6000, draw=6103, frames=8), 0)
+        self.assertEqual(self.held(first=6000, second=6000, draw=6101, frames=8), 5)
+
     def test_a_pal_blank_gives_the_split_its_own_room(self):
         self.toggles[FAST] = 1
         # at 59.94 blanks a second this frame's halves don't fit
@@ -271,6 +496,31 @@ class Port(unittest.TestCase):
         self.port.fixture_set_display(DISPLAY_PAL)
         self.assertEqual(self.held(first=7000, second=7000, draw=7510, frames=8), 0)
         self.assertEqual(self.held(first=7000, second=7000, draw=7509, frames=8), 5)
+
+    def test_the_split_engages_only_where_the_pvr_fits_a_picture_in_a_blank(self):
+        self.port.fixture_set_pvr.argtypes = [ctypes.c_uint32] * 2
+        self.toggles[FAST] = 1
+        # a blank of 13034 counts spares its tenth, 1303, past the last TA and the last render
+        for ta, render in ((11732, 0), (0, 11732)):
+            self.port.fixture_set_pvr(ta, render)
+            self.assertEqual(self.held(frames=8), 0)
+        self.port.fixture_set_pvr(11731, 11731)
+        self.assertEqual(self.held(frames=8), 5)
+        # once engaged, the PVR's lengths alone don't end the split
+        self.port.fixture_set_pvr(13034, 13034)
+        self.assertEqual(self.held(frames=8), 8)
+
+    def test_a_pal_blank_gives_the_pvr_its_own_room(self):
+        self.port.fixture_set_pvr.argtypes = [ctypes.c_uint32] * 2
+        self.toggles[FAST] = 1
+        self.port.fixture_set_pvr(11732, 11732)
+        self.assertEqual(self.held(frames=8), 0)
+        # a PAL blank is 15625 counts, and its tenth 1562
+        self.port.fixture_set_display(DISPLAY_PAL)
+        self.port.fixture_set_pvr(14064, 0)
+        self.assertEqual(self.held(frames=8), 0)
+        self.port.fixture_set_pvr(14063, 14063)
+        self.assertEqual(self.held(frames=8), 5)
 
     def test_only_a_held_frame_of_two_steps_splits(self):
         self.toggles[FAST] = 1
@@ -299,18 +549,74 @@ class Port(unittest.TestCase):
         self.value(ctypes.c_int32, 'frame_render_off').value = 1
         self.assertEqual(self.held(), 0)
 
+    def test_a_frame_refused_after_its_first_step_breaks_the_row(self):
+        count = self.value(ctypes.c_uint32, 'fixture_count')
+        draw = ctypes.cast(self.port.fixture_step_draw, ctypes.c_void_p)
+        self.toggles[FAST] = 1
+        # two frames that fit, then one whose first step is offered and whose second is refused: its steps' time
+        # is the frame before's, which fits, but the row starts again
+        self.assertEqual(self.held(frames=2), 0)
+        count.value += FITS[0]
+        self.port.present_step(1, draw)
+        count.value += FITS[1]
+        self.port.present_step(2, None)
+        count.value += FITS[2]
+        self.port.fixture_frame(2)
+        self.assertEqual(self.held(frames=3), 0)
+        self.assertEqual(self.held(), 1)
+
+    def test_frames_that_render_nothing_engage_nothing(self):
+        render_off = self.value(ctypes.c_int32, 'frame_render_off')
+        self.toggles[FAST] = 1
+        # three frames that fit but render nothing, whatever the PVR last timed, leave the next frame one picture
+        render_off.value = 1
+        self.assertEqual(self.held(frames=3), 0)
+        render_off.value = 0
+        self.assertEqual(self.held(frames=3), 0)
+        self.assertEqual(self.held(), 1)
+        # and they end a split that is engaged
+        render_off.value = 1
+        self.held()
+        render_off.value = 0
+        self.assertEqual(self.held(), 0)
+
     def test_late_split_frames_end_the_split_for_longer_each_time(self):
         self.toggles[FAST] = 1
         self.held(frames=3)
-        for wait in (30, 60, 120):
-            # the first late frame is forgiven, and a second within 30 frames ends the split
-            self.assertEqual(self.held(blanks=3, frames=2), 2)
+        for wait, apart in ((30, 0), (60, 10), (120, 0)):
+            # two late frames are forgiven, and a third within 30 split frames of the first ends the split, whether
+            # or not frames on time come between them
+            for _ in range(2):
+                self.assertEqual(self.held(blanks=3), 1)
+                self.assertEqual(self.held(frames=apart), apart)
+            self.assertEqual(self.held(blanks=3), 1)
             self.assertEqual(self.held(frames=wait + 3), 0)
             self.assertEqual(self.held(), 1)
-        # two late frames more than 30 frames apart end nothing
+        # late frames 30 split frames or more apart end nothing
+        for _ in range(3):
+            self.assertEqual(self.held(frames=31), 31)
+            self.assertEqual(self.held(blanks=3), 1)
         self.assertEqual(self.held(frames=31), 31)
-        self.assertEqual(self.held(blanks=3), 1)
-        self.assertEqual(self.held(frames=40), 40)
+        # a split that has lasted 30 frames waits 30 again when it ends
+        self.assertEqual(self.held(blanks=3, frames=3), 3)
+        self.assertEqual(self.held(frames=33), 0)
+        self.assertEqual(self.held(), 1)
+
+    def test_a_split_that_ends_on_its_30th_frame_waits_30(self):
+        self.toggles[FAST] = 1
+        self.held(frames=3)
+        self.assertEqual(self.held(blanks=3, frames=3), 3)
+        self.assertEqual(self.held(frames=33), 0)
+        # the next wait is 60, but a split whose third late frame is its 30th has lasted 30 frames
+        self.assertEqual(self.held(frames=27), 27)
+        self.assertEqual(self.held(blanks=3, frames=3), 3)
+        self.assertEqual(self.held(frames=33), 0)
+        self.assertEqual(self.held(), 1)
+        # and one whose third late frame is its 29th has not
+        self.assertEqual(self.held(frames=25), 25)
+        self.assertEqual(self.held(blanks=3, frames=3), 3)
+        self.assertEqual(self.held(frames=63), 0)
+        self.assertEqual(self.held(), 1)
 
     def test_the_readout_counts_both_pictures_of_a_split_frame(self):
         for _ in range(2):
@@ -414,15 +720,33 @@ class Port(unittest.TestCase):
         self.assertEqual(list((ctypes.c_float * 8).in_dll(self.port, 'fixture_band_x'))[:4], [0.0, 80.0, 560.0, 640.0])
         self.assertEqual(self.value(ctypes.c_int, 'fixture_band_cover').value, 1)
         self.assertEqual(self.value(ctypes.c_int, 'port_wide_cover').value, 0)
-        # the bands draw with no fog, and the game's fog mode stands after them
+        # each band draws with no fog, and the game's fog mode stands after them
         for mode in (KM_FOGTABLE, KM_NOFOG):
             self.port.fixture_set_fog(mode)
+            self.value(ctypes.c_int, 'fixture_bands').value = 0
             self.port.fixture_frame(1)
-            self.assertEqual(self.value(ctypes.c_int, 'fixture_band_fog').value, KM_NOFOG)
+            self.assertEqual(self.value(ctypes.c_int, 'fixture_bands').value, 2)
+            self.assertEqual(list((ctypes.c_int * 4).in_dll(self.port, 'fixture_band_fog'))[:2], [KM_NOFOG] * 2)
             self.assertEqual(self.port.fixture_fog(), mode)
         demo.value = 0
         self.port.fixture_frame(1)
         self.assertEqual((aspect.value, self.value(ctypes.c_int, 'port_pillarbox').value), (0.75, 0))
+
+    def test_a_split_frame_draws_pillarbox_over_both_pictures(self):
+        bands = self.value(ctypes.c_int, 'fixture_bands')
+        band_x = (ctypes.c_float * 8).in_dll(self.port, 'fixture_band_x')
+        draw = ctypes.cast(self.port.fixture_step_draw, ctypes.c_void_p)
+        ctypes.c_byte.in_dll(self.port, 'game_state').value = 1
+        self.toggles[WIDE] = self.toggles[FAST] = 1
+        self.held(frames=3)
+        # the first picture ends with the bands over its sides, and pillarbox stands again for the frame's own
+        bands.value = 0
+        self.port.present_step(1, draw)
+        self.assertEqual((bands.value, list(band_x)[:4], self.value(ctypes.c_int, 'port_pillarbox').value),
+                         (2, [0.0, 80.0, 560.0, 640.0], 1))
+        self.port.present_step(2, draw)
+        self.port.fixture_frame(2)
+        self.assertEqual((bands.value, list(band_x)[4:]), (4, [0.0, 80.0, 560.0, 640.0]))
 
     def test_a_polygon_covers_from_edge_to_edge(self):
         covers = self.port.port_wide_covers
@@ -513,6 +837,21 @@ def functions(text):
             for found in re.finditer(r'^[^\s#/}][^\n;]*?\b(\w+)\([^;{]*\)\n\{\n(.*?)^\}', text, re.M | re.S)]
 
 
+def left_set(text):
+    """Each function of text, C, that may return with the pivot or the cover
+    set, as 'FUNCTION leaves VARIABLE set': one whose last assignment of it
+    outside a comment isn't the value PUT_BACK gives, or that returns, or
+    jumps by goto, between its first assignment of it and that last."""
+    found = []
+    for function, body in functions(uncommented(text)):
+        for variable, rest in PUT_BACK.items():
+            sets = list(re.finditer(rf'\b{variable}\s*=\s*([^;=][^;]*);', body))
+            if sets and (sets[-1][1].strip() != rest or
+                         re.search(r'\b(return|goto)\b', body[sets[0].end():sets[-1].start()])):
+                found.append(f'{function} leaves {variable} set')
+    return found
+
+
 class Rules(unittest.TestCase):
     def sources(self, *roots):
         for root in roots:
@@ -546,14 +885,17 @@ class Rules(unittest.TestCase):
                 self.assertEqual(readers[name], [function])
 
     def test_a_function_puts_back_the_pivot_and_the_cover(self):
-        for name, text in self.sources(*GAME, 'engine'):
-            for function, body in functions(text):
-                for variable, rest in PUT_BACK.items():
-                    sets = re.findall(rf'\b{variable}\s*=\s*([^;=][^;]*);', body)
-                    if sets:
-                        self.assertEqual(sets[-1].strip(), rest, f'{name}: {function} leaves {variable} set')
-                        after = body[body.rindex(f'{variable} = {rest};'):]
-                        self.assertIsNone(re.search(rf'\b{variable}\s*=(?!\s*{rest};)', after))
+        found = [f'{name}: {problem}' for name, text in self.sources(*GAME, 'engine') for problem in left_set(text)]
+        self.assertEqual(found, [])
+
+    def test_finds_a_function_that_may_return_with_the_cover_set(self):
+        # a reset in a comment, and a return between the set and the reset, leave it set; spacing changes nothing
+        text = ''.join(f'void {name}(int a)\n{{\n    port_wide_cover = TRUE;\n{middle}    {reset}\n}}\n'
+                       for name, middle, reset in (
+                           ('commented', '', '/* port_wide_cover = FALSE; */'),
+                           ('returns', '    if (a) {\n        return;\n    }\n', 'port_wide_cover = FALSE;'),
+                           ('kept', '    port_draw();\n', 'port_wide_cover=FALSE;')))
+        self.assertEqual(left_set(text), ['commented leaves port_wide_cover set', 'returns leaves port_wide_cover set'])
 
 
 if __name__ == '__main__':

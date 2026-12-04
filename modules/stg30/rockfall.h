@@ -25,7 +25,13 @@ union rock_spin_angle {
 #endif
 #endif
 /* a rock's record, which rockfall_attach puts in its task's motion */
+#ifdef NONMATCHING
+/* GCC warns where another structure would hold this one, and its
+ * matrix, off the 8 bytes that SH4ZAM's pair moves need */
+struct HELD_ON_8 rockfall {
+#else
 struct rockfall {
+#endif
     NJS_MATRIX rotation; /* the rock's turn */
     /* the turn that each step adds to rotation, as njRotateEx takes it. each
      * step also damps each angle's low 16 bits, read as a Sint16 */

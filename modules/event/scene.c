@@ -789,11 +789,16 @@ static void scene_destroy(struct task *task)
 
 #ifdef NONMATCHING
 /* draw the picture a frame of the event draws after its steps, for
- * present_step */
+ * present_step. scene_draw's set_camera moves cull_origin to the picture's
+ * camera, and scene_step's afterimages cull by it, so it goes back as the
+ * frame's first step left it */
 static void event_draw_step(void)
 {
+    NJS_POINT3 origin = cull_origin;
+
     event_movie_draw();
     task_draw_all();
+    cull_origin = origin;
 }
 
 /* TRUE where Start asks to skip the event, by the test SEGA's PLAY makes

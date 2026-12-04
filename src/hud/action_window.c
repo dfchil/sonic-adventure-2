@@ -7,6 +7,11 @@
 
 #include "camera/camera.h"
 #include "draw/text_sprite.h"
+#ifdef NONMATCHING
+/* present_first, by which this side's draw keeps nothing in a split frame's
+ * first picture */
+#include "engine/dc/port.h"
+#endif
 #include "hud/action_window.h"
 #include "player/action.h"
 #include "player/knuckles.h"
@@ -437,14 +442,26 @@ static void action_window_draw_text(struct action_window *window)
     }
 }
 
+#ifdef NONMATCHING
+/* draw the icon at alpha, which caps at ALPHA_MAX. a split frame's first
+ * picture gives it half a FADE_STEP short of the timer's, so the fade moves
+ * at each picture (action_window_draw_first). in the carts' stages, it draws
+ * the part of a texture that stage_hooks.action_icon gives */
+static void action_window_draw_icon_faded(struct action_window *window,
+                                          Uint32 alpha)
+#else
 /* draw the icon, faded in by window's timer. in the carts' stages, it draws
  * the part of a texture that stage_hooks.action_icon gives */
 static void action_window_draw_icon(struct action_window *window)
+#endif
 {
     /* @hack type: stage as Sint16, as in action_window_draw_text, where int
      * would do */
     Sint16 stage = stage_current_id();
+#ifdef NONMATCHING
+#else
     Uint32 alpha = window->timer * FADE_STEP;
+#endif
     Uint32 color;
     Float x;
     Float y;
@@ -523,6 +540,14 @@ static void action_window_draw_icon(struct action_window *window)
         njDrawTexture(icon_polygon, 4, ICON_TEXTURE, 1);
     }
 }
+#ifdef NONMATCHING
+
+/* draw the icon, faded in by window's timer */
+static void action_window_draw_icon(struct action_window *window)
+{
+    action_window_draw_icon_faded(window, window->timer * FADE_STEP);
+}
+#endif
 
 /* draw the frame's left end, then its middle. window's width is never below
  * 0, so the middle is never narrower than FRAME_PAD. the left end therefore
@@ -598,6 +623,56 @@ static void action_window_draw_frame(struct action_window *window)
         njDrawTexture(frame_polygon, 4, FRAME_TEXTURE, 1);
     }
 }
+#ifdef NONMATCHING
+
+/* draw window in a split frame's first picture, a step on from the last
+ * picture: half a count short of the frame's own picture, whose draw counts
+ * the timer, grows the width, frees and makes the sprite and clears the
+ * window. this keeps nothing, so the frame's second step and its picture
+ * find the window as the last frame's picture left it (engine/dc/port.h).
+ * text is the index in text_file of the text the action shows. the icon
+ * takes half a FADE_STEP less alpha, and the text half a WIDTH_STEP less
+ * width. where the frame's own picture frees the old text's sprite, and
+ * draws nothing, this draws nothing. where it makes the new text's sprite,
+ * and draws the icon alone, this draws the icon alone */
+static void action_window_draw_first(struct action_window *window, Sint32 text)
+{
+    struct action_window shown = *window;
+    Uint32 alpha;
+
+    if (window->text != text && window->sprite != NULL) {
+        return;
+    }
+    if (window->sprite == NULL && window->pressed == 1) {
+        shown.timer = TEXT_DELAY;
+    }
+    alpha = shown.timer * FADE_STEP;
+    if (shown.timer > 0) {
+        alpha -= FADE_STEP / 2;
+    }
+    njFogDisable();
+    njTextureFilterMode(NJD_TEXTUREFILTER_POINT_SAMPLE);
+    if (game_state.demo != DEMO_ON) {
+        action_window_draw_icon_faded(&shown, alpha);
+    }
+    if (shown.sprite != NULL && shown.timer > TEXT_DELAY) {
+        if (shown.width < shown.text_width * shown.sprite->scale_x) {
+            shown.width += WIDTH_STEP / 2;
+            if (shown.width >= shown.text_width * shown.sprite->scale_x) {
+                shown.width = shown.text_width * shown.sprite->scale_x;
+            }
+        } else {
+            shown.width = shown.text_width * shown.sprite->scale_x;
+        }
+        if (game_state.demo != DEMO_ON) {
+            action_window_draw_text(&shown);
+            action_window_draw_frame(&shown);
+        }
+    }
+    njTextureFilterMode(NJD_TEXTUREFILTER_BILINEAR);
+    njFogEnable();
+}
+#endif
 
 /* a new text takes two draws. the first frees the old text's sprite and
  * clears the timer. the second makes the new sprite. the text and its frame
@@ -714,6 +789,14 @@ static void action_window_draw(struct task *task)
     }
     for (; table->action != ACTION_END; table++) {
         if (table->action == current) {
+#ifdef NONMATCHING
+            /* a split frame's first picture keeps nothing
+             * (action_window_draw_first) */
+            if (present_first) {
+                action_window_draw_first(window, table->text);
+                return;
+            }
+#endif
             if (window->text != table->text && window->sprite != NULL) {
                 text_sprite_destroy(window->sprite);
                 window->sprite = NULL;
@@ -771,6 +854,12 @@ static void action_window_draw(struct task *task)
         }
     }
 reset:
+#ifdef NONMATCHING
+    /* the frame's own picture clears the window (action_window_draw_first) */
+    if (present_first) {
+        return;
+    }
+#endif
     window->timer = 0;
     window->width = 0;
 }

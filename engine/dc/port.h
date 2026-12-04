@@ -12,14 +12,14 @@
 /* the toggles. TOGGLE_READOUT is on while the readout shows a page */
 enum port_toggle { TOGGLE_READOUT, TOGGLE_WIDE, TOGGLE_FAST, TOGGLES };
 extern int port_toggles[TOGGLES];
-/* TRUE once the chord has set a toggle since boot. a save's load leaves such
- * a toggle as it stands */
-extern int port_chosen[TOGGLES];
 /* read the chord on the first pad: L and R held, with a fresh press of the
  * d-pad. up steps the readout through its pages, right flips 16:9 and down
  * flips 60 fps. from that press until L, R and the d-pad are all up, the
- * game sees none of them. frame_wait_step calls it after its serve of the
- * pads, and frame_begin for frame_wait's */
+ * game sees none of them, outside a movie. it reads each serve of the
+ * game's frame loops once, before the game scans it: frame_wait_step calls
+ * it after its serve, frame_begin for frame_wait's, and RUN_TASKS for its
+ * extra step's. it reads none of the serves njWaitVSync makes for
+ * fullscreen.c's movie loop, which reads only Start and the reset buttons */
 void port_pad(void);
 /* the save keeps 16:9 and 60 fps in SAVE_WIDE and SAVE_FAST of
  * save_data.status, whose other bits the game sets and these two it never
@@ -42,40 +42,97 @@ void port_load(Uint8 flags);
  * steps shows its one picture.
  *
  * the first picture changes nothing a step reads. its loop draws it as a
- * pause's frame draws, by the draw it gives present_step. Ninja's view goes
- * back as the last frame's draw left it: the screen, the clips and the
- * matrices, which a step may project by. rand()'s state goes back too, and
- * the game's timer stands still, so stage_run picks the next frame's steps
- * from the times it would read without the picture. two things do change.
- * the frame's second step reads the pads a blank later, since a blank
- * passes before it. and what a draw itself counts moves at each picture, as
- * it moves each blank in a one-player game.
+ * pause's frame draws, by the draw it gives present_step. what that draw
+ * leaves in Ninja goes back as the frame's first step left it: the screen,
+ * the clips, the matrix stack's top, depth and base, the view matrix and the
+ * matrix in XMTRX, which a step may project by. a matrix between the base
+ * and the top stays as the draw left it, since a step pops only what it
+ * pushed. rand()'s state goes back too. stage.c's draws put back the players'
+ * records and the places of the tasks they hold, which the players' draws
+ * write, scene.c's event_draw_step puts back cull_origin, which set_camera
+ * moves and scene_step's afterimages cull by, and the draws that present_first
+ * names skip the stores a step reads.
+ *
+ * the game's timer stands still from the first step's end to the middle
+ * blank, through the picture and its flip. so the frame time and the draw
+ * time that stage_run picks the next frame's steps from are a held frame's.
+ * its render time ends at the render that starts at the middle blank, so it
+ * holds the first step and that render, where a held frame's holds a blank
+ * and the render. the steps stage_run picks never rise for the picture.
+ *
+ * some things do change. the frame's second step reads the pads a blank
+ * later, since a blank passes before it. any other count a task's draw keeps
+ * moves at each of its draws: once a picture for each camera that draws it,
+ * as it moves once a blank in a one-player game. and the fog task of level
+ * 6, which each render's end steps, steps twice a frame, each time setting
+ * the fog the steps last chose.
  *
  * the split engages once ENGAGE_FRAMES held frames in a row would each have
- * fit both pictures with room to spare: each step with the frame's draw
- * inside a blank, which is a fifth longer under DISPLAY_PAL. a split frame
- * that runs late ends the split where another ran late within its last
- * SETTLE_FRAMES frames. the split then stays off for SETTLE_FRAMES frames,
- * and for twice as many at each end after, up to WAIT_MOST. a split that
- * lasts WAIT_MOST frames waits SETTLE_FRAMES again. so a scene the console
- * can't draw twice in a frame costs a late frame now and then, and otherwise
- * plays as shipped */
+ * fit both pictures with room to spare: each step with the frame's draw,
+ * and the bands and the readout frame_end drew over it, inside a blank,
+ * which is a fifth longer under DISPLAY_PAL, and the PVR's
+ * last TA and last render each inside a blank too, since Kamui starts both
+ * at a blank and flips only at one where neither runs. the split ends where
+ * LATE_LIMIT of its frames run late within SETTLE_FRAMES split frames, so a
+ * lone late frame leaves it on. the split then stays off for SETTLE_FRAMES
+ * frames, and for twice as many at each end after, up to WAIT_MOST. a split
+ * that lasts SETTLE_FRAMES frames waits SETTLE_FRAMES again when it next
+ * ends. so a scene the console can't draw twice in a frame costs a few late
+ * frames now and then, and otherwise plays as shipped. the rule counts held
+ * frames of SPLIT_STEPS steps alone: one of another count breaks no row, and
+ * counts toward no wait. a frame a loop refuses at any step, or whose render
+ * is off, breaks the row and ends the split */
 #define HELD_BLANKS 2
 #define SPLIT_STEPS 2
 #define ENGAGE_FRAMES 3
 #define SETTLE_FRAMES 30
+#define LATE_LIMIT 3
 #define WAIT_MOST 480
 /* a loop's call after each step of a frame it may split, with the steps the
- * frame has taken and the draw that makes its picture. a null draw says the
- * frame may not split. after the first of SPLIT_STEPS steps in a frame of
- * HELD_BLANKS blanks, where the split is engaged, it draws that picture
- * with the readout over it, renders it and flips to it at the next blank.
- * while frame_render_off is TRUE it shows none */
+ * frame has taken and the draw that makes its picture. a null draw refuses
+ * splitting: at step 1 it prevents the frame's first picture, and at a later
+ * step it ends engagement for subsequent frames. after the first of
+ * SPLIT_STEPS steps in a frame of HELD_BLANKS blanks, where the split is
+ * engaged, it draws that picture with pillarbox's bands and the readout over
+ * it, as frame_end does the frame's own, renders it and flips to it at the
+ * next blank. pillarbox then stands again. while frame_render_off is TRUE it
+ * shows none */
 void present_step(int done, void (*draw)(void));
+/* TRUE while present_step draws a split frame's first picture, and FALSE
+ * otherwise. a draw whose own store a step reads skips the store while it
+ * is TRUE, so that the frame's second step reads what the last frame's
+ * picture left: messenger_draw's SEEN, parked_car_draw's CAR_UNSEEN,
+ * parked_car_wreck_draw's count of draws out of view, the joints and muzzles
+ * chaos_record_nodes keeps, the muzzle ai_find_muzzle keeps, the head
+ * goal_ring_draw keeps for a goal Chao's tears, the exhaust ports a
+ * Beeton's capture_exhaust keeps, the flute's node flute_locate keeps, the
+ * pressed that the kart race's draw_layout gives the BOOST windows, and the
+ * points and the mode by which wave_draw closes a powder trail, whose copy
+ * it draws. action_window_draw and the dash panel's draws keep nothing
+ * while it is TRUE, so that their counts move in the frame's own picture
+ * alone, as shipped: the action window draws itself half a count short of
+ * that picture, and frees and makes its text's sprite on the heap in it
+ * alone. a draw that makes, keeps or frees as it goes does none of it while
+ * it is TRUE, so that the frame's own picture does, as shipped.
+ * enemy_light_queue_add makes no queue task: with none yet, it draws its
+ * glow at once. line_queue draws each line and point at once, as the
+ * camera's pass of the frame's own picture would show it, and the batches'
+ * draws leave their counts alone, so that no batch is made, filled or
+ * emptied. trail_draw, given a style, keeps no point, empties no trail and
+ * leaves the trail's step, so that the frame's own picture keeps a point
+ * for each of the frame's steps. burst_draw makes no trail, so that a
+ * half-rate event's burst pieces make their particles in the frame's own
+ * picture alone. draw_sprites hides no sprite of another scene, so that an
+ * event's second step finds the sprites' slots as its first left them.
+ * knuckles_draw and rouge_draw ease a glide's roll by half a step in each
+ * camera's pass while it is TRUE, since stage.c puts the roll back with the
+ * rest of the record and the frame's own picture eases it again */
+extern int present_first;
 /* frame_wait's call once its wait ends. wait is when that wait began, in
  * syTmrGetCount's counts, and late the blanks the frame ran past its own.
- * it engages or ends the split for the frames to come. over a frame that
- * renders it draws pillarbox's bands, the readout and the note. it then
+ * it engages or ends the split for the frames to come, and gives the frame
+ * to the readout, whatever it rendered. over a frame that renders it draws
+ * pillarbox's bands, the readout and the note. it then
  * applies the 16:9 the toggle asks, so that each frame draws at one
  * aspect */
 void frame_end(Uint32 wait, int late);
@@ -96,7 +153,13 @@ void port_blank(void);
 int port_blank_rate(void);
 
 /* the readout's pages, which the chord steps through in this order */
-enum readout_page { READOUT_OFF, READOUT_FPS, READOUT_TIMES, READOUTS };
+enum readout_page {
+    READOUT_OFF,
+    READOUT_FPS,
+    READOUT_TIMES,
+    READOUT_TASKS,
+    READOUTS
+};
 /* step the readout to its next page. it returns TRUE where a page then
  * shows */
 int readout_step(void);
@@ -105,15 +168,35 @@ int readout_step(void);
 void readout_note(int toggle);
 /* add a frame to the readout's half second, and age the note by the frame's
  * blanks. late is as frame_end takes it, and pictures the pictures the
- * frame showed. the rate is the pictures over the half second's blanks, at
- * port_blank_rate() blanks a second: 50 under DISPLAY_PAL where each blank
- * shows a picture, and 60 under any other display. a frame a second late or
- * more held a load or a movie, which the readout draws nothing over: the
- * half second starts again after it, and the rate shown stays until then */
+ * frame showed, 0 where its render was off. the rate is the pictures over
+ * the half second's blanks, at port_blank_rate() blanks a second: 50 under
+ * DISPLAY_PAL where each blank shows a picture, and 60 under any other
+ * display. a frame a second late or more held a load or a movie, which the
+ * readout draws nothing over: the half second starts again after it, and
+ * the rate shown stays until then. a shorter frame that showed no picture
+ * adds its blanks alone */
 void readout_frame(int late, int pictures);
 /* draw the readout's page and the note over the picture. they keep x under
  * 16:9, so a 16:9 screen shows them a third wider */
 void readout_draw(void);
+/* TRUE while the readout shows its tasks page. src/system/task.c's walks
+ * then time each task's step and draw on syTmrGetCount's clock and hand the
+ * time to readout_task_time. that adds some 80 instructions to each task's
+ * call, so the page can hold off the split that 60 fps would make */
+extern int readout_timing;
+/* add the counts since began, a reading of syTmrGetCount, to the tasks
+ * page's row of the task named name, in its draws where draw is TRUE and
+ * in its steps where it is FALSE. call, which ran, must be non-null. a
+ * task with a null name has the row of its call, which the page names by
+ * its address. the page sums each row over the readout's half second, and
+ * a row the tables have no room for sums into OTHER. a row keeps its name's
+ * text as it stands when its first call returns, so a name need last only
+ * until then. where an overlay loads over another within the half second,
+ * the other's rows keep their names, and a task whose name lies where one
+ * of the other's lay sums into that one's row */
+struct task;
+void readout_task_time(void (*call)(struct task *task), const char *name,
+                       Uint32 began, int draw);
 /* njPrintC's print of s at loc, in cells size pixels a side and the color c.
  * the print's own size and color stay as the game set them.
  * sdk/ninja/njDebug.c defines it */
@@ -150,13 +233,14 @@ void readout_print(Int loc, const char *s, Uint16 size, Uint32 c);
  * njDrawTextureMemList, njDrawPolygon, njDrawPolygon2D and
  * njDrawQuadTexture, and a movie's picture squeezes as they do. the debug
  * print keeps x, and so does njDrawQuadTextureEx, whose quads the particles
- * project themselves.
+ * project themselves. so does an outline njDrawPolygon2D draws of more than
+ * 32 corners, more than the copy it squeezes holds: a fill has at most 32.
  *
  * a draw that covers the screen keeps x, so that it still covers it: an
  * untextured polygon whose corners port_wide_covers finds at both edges, or
  * any 2D draw while port_wide_cover is TRUE. under pillarbox every 2D draw
- * squeezes about the screen's centre, whatever the anchor and the cover
- * say, and the bands cover what it leaves */
+ * but such an outline squeezes about the screen's centre, whatever the
+ * anchor and the cover say, and the bands cover what it leaves */
 #define WIDE_ASPECT 0.75F
 /* the pivots port_wide_anchor takes, in pixels from the screen's centre: the
  * centre itself, and the whole screen's left and right edges */
@@ -183,7 +267,7 @@ Float port_view_x(Float x);
  * scale a new aspect. frame_end calls it between frames, so that each frame
  * draws at one aspect and plays in one window */
 void wide_apply(void);
-/* end the frame that wide_apply's state drew. under pillarbox it draws the
+/* end a picture that wide_apply's state drew. under pillarbox it draws the
  * bands and ends pillarbox, so that the readout drawn after keeps x */
 void wide_end(void);
 /* x as a 2D draw squeezes it about its pivot, or x itself where the draws
