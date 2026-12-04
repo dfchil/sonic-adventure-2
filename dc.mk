@@ -6,17 +6,23 @@
 # where SH_ELF is tools/sh-elf, its default. SH4ZAM_FILES is the files
 # tools/SHA256SUMS lists under tools/sh4zam/, which make fetches. FETCHED
 # holds their lines as of the last fetch that finished. Where they aren't
-# the lines tools/SHA256SUMS gives now, every file of SH4ZAM's is UNFETCHED:
-# make fetches every file again, and removes any other file under
-# tools/sh4zam/, before GCC compiles any C, so that none stays from another
-# pin. For make dc and dc-check, DC_DOWNLOADS takes each of these files that
-# is missing or UNFETCHED
+# the lines tools/SHA256SUMS gives now, the fetch is STALE, and UNFETCHED is
+# each file that is missing or holds another hash than its line's. make
+# fetches those and leaves every other file as it is, date and all, so
+# another pin compiles again only what reads a file it changed. Then make
+# removes any other file under tools/sh4zam/, before GCC compiles any C, so
+# that none stays from another pin. sha256sum prints a line for each file it
+# can read, and a host without it prints none, so every file is UNFETCHED
+# there. For make dc and dc-check, DC_DOWNLOADS takes each of these files
+# that is missing or UNFETCHED
 PINNED_GCC := $(filter tools/sh-elf/bin/sh-elf-gcc,$(SH_ELF)/bin/sh-elf-gcc)
 sh4zam_sums = awk '$$2 ~ "^tools/sh4zam/"' tools/SHA256SUMS
 SH4ZAM_FILES := $(shell awk '$$2 ~ "^tools/sh4zam/" { print $$2 }' tools/SHA256SUMS)
 FETCHED    := tools/sh4zam/fetched.txt
 ifneq ($(strip $(file <$(FETCHED))),$(strip $(shell $(sh4zam_sums))))
-UNFETCHED  := $(SH4ZAM_FILES)
+STALE      := $(FETCHED)
+UNFETCHED  := $(filter-out $(if $(SH4ZAM_FILES),$(shell sha256sum $(SH4ZAM_FILES) 2> /dev/null | \
+	awk 'NR == FNR { line[$$1 " " $$2]; next } ($$1 " " $$2) in line { print $$2 }' tools/SHA256SUMS -)),$(SH4ZAM_FILES))
 endif
 DC_DOWNLOADS := $(filter-out $(wildcard $(PINNED_GCC) $(filter-out $(UNFETCHED),$(SH4ZAM_FILES))), \
 	$(if $(DC_GOALS),$(PINNED_GCC) $(SH4ZAM_FILES)))
@@ -175,6 +181,13 @@ SH4ZAM_SOURCES := $(filter tools/sh4zam/source/sh4/%,$(SH4ZAM_FILES))
 DC_SH4ZAM_OBJ := $(patsubst tools/sh4zam/source/%,build/dc/sh4zam/%.o,$(basename $(SH4ZAM_SOURCES)))
 DC_SH4ZAM_C_OBJ := $(patsubst tools/sh4zam/source/%.c,build/dc/sh4zam/%.o,$(filter %.c,$(SH4ZAM_SOURCES)))
 DC_SH4ZAM_LIB := build/dc/sh4zam/libsh4zam.a
+# engine/dc/divide.s wraps libgcc.a's divisions of 32-bit integers, which
+# GCC's code calls, so that a divisor of 0 gives 0, as SHC's runtime gives
+# it: each image's link wraps those config/gcc.mk's GCC_WRAPPED names. Its
+# archive goes to each link after SH4ZAM's and ahead of libgcc.a, and an
+# image that divides takes its one member
+DC_DIVIDE_OBJ := build/dc/engine/dc/divide.o
+DC_DIVIDE_LIB := build/dc/engine/dc/libdivide.a
 # The original translation unit owns its data, including private tables the
 # compiler can fold. Only the disc-free census compiles it with layout bodies.
 DC_BODY_OBJ := $(filter $(DC_C_OBJ) $(DC_INLINE_OBJ),$(BODY_C:%.c=build/dc/%.o))
@@ -182,7 +195,7 @@ dc_checked_objects = $(foreach obj,$1,$(if $(filter $(DC_BODY_OBJ),$(obj)),$(obj
 DC_BODY_CHECK := $(DC_BODY_OBJ:build/dc/%=build/dc/check/%)
 
 # DC_OBJ is every object make dc builds, from the lists DC_OBJ_LISTS names
-DC_OBJ_LISTS := DC_C_OBJ DC_INLINE_OBJ DC_ASM_OBJ DC_PAIRED_OBJ DC_SH4ZAM_OBJ
+DC_OBJ_LISTS := DC_C_OBJ DC_INLINE_OBJ DC_ASM_OBJ DC_PAIRED_OBJ DC_SH4ZAM_OBJ DC_DIVIDE_OBJ
 DC_OBJ := $(foreach l,$(DC_OBJ_LISTS),$($l))
 # Stop on an entry of DC_REPLACED that isn't P:C, P a source an image places
 # and C a C source, and on one of DC_ADDED that isn't IMAGE:C, IMAGE an image
@@ -215,24 +228,12 @@ $(error $(foreach o,$(TWICE),$o: two of make dc's rules build it, by $(strip $(f
 endif
 endif
 
-# DC_PLAY is the C sources tools/parts.py classes as play: those whose
-# floats a game step reads, which keep the console's bits under GCC
-# (PORTS.md#floats). FLOATS is the float pass, which each of their objects
-# runs, and the modules it imports
-ifneq ($(DC_GOALS),)
-DC_PLAY := $(shell $(python) -c 'import sys; sys.path[:0] = ["tools"]; import parts; found = parts.rows(); \
-	print(*(s for s in sys.argv[1:] if parts.part(found, s).bin == parts.PLAY))' $(C_SOURCES))
-ifneq ($(.SHELLSTATUS),0)
-$(error tools/parts.py: no bin for each C source of the routes)
-endif
-endif
-FLOATS := tools/floats.py $(wildcard tools/float_*.py) tools/csource.py tools/layout.py tools/inline.py \
-	tools/config.py
-
 # $(call gcc_flags,SOURCE,FLAGS) is GCC's flags for SOURCE: GCCFLAGS, its
-# level, -O0 where FLAGS, SHC's flags for it, hold -optimize=0, and
-# gcc_link_time's, with SOURCE's path for the seed of any intermediate code
-gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) $(if $(filter -optimize=0,$2),-O0) $(call gcc_link_time,$1) \
+# level, -O0 where FLAGS, SHC's flags for it, hold -optimize=0 and SOURCE
+# isn't one of GCC_DRAWN, and gcc_link_time's, with SOURCE's path for the
+# seed of any intermediate code
+gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) $(if $(filter -optimize=0,$2),$(if $(filter $(GCC_DRAWN),$1),,-O0)) \
+	$(call gcc_link_time,$1) \
 	-frandom-seed=$1
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in
 # the C locale with plain diagnostics, so its log reads the same on any
@@ -259,25 +260,6 @@ gcc = $(call compile,$(call gcc_flags,$<,$2) $(if $3,-iquote $(<D)) $(addprefix 
 # bytes' alignment, and follows the datum's definition, whose type it names
 # (dc_body). For any other source it is C
 unit = $(if $(dc_lists),-include $1 $(dc_lists),$1)
-# A play source's declarations follow its .i instead, once the float pass
-# has rewritten it: the pass leaves the lines of a file that -include names
-# as they are, so play preprocesses the source itself
-lists_follow = $(if $(dc_lists),&& cat $(dc_lists) >> $(@:.o=.i))
-# $(call play,INCLUDES,FLAGS,RELEASE[,C]) compiles a play source as gcc
-# does, through the float pass. GCC's preprocessor writes $@'s .i, which
-# tools/floats.py rewrites for RELEASE, the SHC that builds the source, and
-# the flags of FLAGS it reads, -fpu=single and -aggressive=2, so that GCC
-# fuses the products SHC fuses and no others. It leaves the lines of
-# SH4ZAM's headers, under SH4ZAM_INCLUDE, as they are. GCC then compiles
-# the .i under GCC_FUSING. The pass's and GCC's output both go to $@.log.
-# The .i goes once the .d file is in place, so it stays for a compile that
-# fails
-play_flags = $(call gcc_flags,$<,$2) $(if $4,-iquote $(<D)) $(addprefix -I,$(subst $(comma), ,$1) .)
-play = mkdir -p $(@D) && (LC_ALL=C $(SH_ELF)/bin/sh-elf-gcc $(play_flags) -fdiagnostics-plain-output -MD -MP -MT $@ \
-	-MF $(@:.o=.d).tmp -E -o $(@:.o=.i) $(or $4,$<) && python3 tools/floats.py $(strip --shc $(subst R,r,$3) \
-	$(filter -fpu=single -aggressive=2,$2)) --system $(SH4ZAM_INCLUDE) $(@:.o=.i) $(lists_follow) && LC_ALL=C \
-	$(SH_ELF)/bin/sh-elf-gcc $(play_flags) $(GCC_FUSING) -fdiagnostics-plain-output -c -o $@ $(@:.o=.i)) \
-	$(gcc_quiet) && mv $(@:.o=.d).tmp $(@:.o=.d) && rm -f $(@:.o=.i)
 
 # No SHC builds a source of DC_PAIRED_OBJ's, so it takes no route's flags.
 # DC_INC, the include directories it searches before the root, are the
@@ -313,27 +295,18 @@ split = $(abi) && python3 tools/split.py $< $(@:.o=.c) $(@:.o=_inline.src) && \
 	else rm -f $(@:.o=_inline.s); fi
 SPLIT_NEEDS := $(ABI_NEEDS) build/shckit
 # $2 is the output directory. $3 selects this route's objects, expressed
-# as their normal build/dc paths so the same inline and float rules apply.
+# as their normal build/dc paths so the same inline rules apply.
 dc_compile_at = $(patsubst build/dc/%,$1/%,$(filter $2,$(patsubst %.c,build/dc/%.o,$3)))
 define dc_route
-$(call dc_compile_at,$2,$(filter $3,$(DC_C_OBJ)),$(filter-out $(DC_PLAY),$($1.sources))): $2/%.o: %.c \
+$(call dc_compile_at,$2,$(filter $3,$(DC_C_OBJ)),$($1.sources)): $2/%.o: %.c \
 		build/dc/%.cmd $$(GCC_ID) | $$(FETCHED)
 	@$$(call status,gcc,$$<)
 	$$(Q)$$(call gcc,$$($1.includes)$$(dc_body_search),$$($1.flags))
-$(call dc_compile_at,$2,$(filter $3,$(DC_INLINE_OBJ)),$(filter-out $(DC_PLAY),$($1.sources))): $2/%.o: \
+$(call dc_compile_at,$2,$(filter $3,$(DC_INLINE_OBJ)),$($1.sources)): $2/%.o: \
 		%.c build/dc/%.cmd $$(SPLIT_NEEDS) $$(GCC_ID) | $$(FETCHED)
 	@$$(call status,gcc,$$< (split))
 	$$(Q)$$(split)
 	$$(Q)$$(call gcc,$$($1.includes)$$(dc_body_search),$$($1.flags),$$(@:.o=.c))
-$(call dc_compile_at,$2,$(filter $3,$(DC_C_OBJ)),$(filter $(DC_PLAY),$($1.sources))): $2/%.o: %.c \
-		build/dc/%.cmd $$(FLOATS) $$(GCC_ID) | $$(FETCHED)
-	@$$(call status,gcc,$$< (play))
-	$$(Q)$$(call play,$$($1.includes)$$(dc_body_search),$$($1.flags),$$($1.release))
-$(call dc_compile_at,$2,$(filter $3,$(DC_INLINE_OBJ)),$(filter $(DC_PLAY),$($1.sources))): $2/%.o: %.c \
-		build/dc/%.cmd $$(SPLIT_NEEDS) $$(FLOATS) $$(GCC_ID) | $$(FETCHED)
-	@$$(call status,gcc,$$< (split, play))
-	$$(Q)$$(split)
-	$$(Q)$$(call play,$$($1.includes)$$(dc_body_search),$$($1.flags),$$($1.release),$$(@:.o=.c))
 endef
 $(foreach r,$(ROUTES),$(eval $(call dc_route,$r,build/dc,%)))
 ifneq ($(DC_BODY_OBJ),)
@@ -351,14 +324,14 @@ $(foreach r,$(ROUTES),$(eval $(call dc_route,$r,build/dc/check,$(DC_BODY_OBJ))))
 # tools/polygon_lists.py writes a body source's declarations,
 # build/dc/SOURCE.lists.c: one for each datum that a chunk model's plist
 # points into, which gives it 4 bytes' alignment. Both of the source's
-# objects compile them after the source (unit, lists_follow). make dc-images then fails
+# objects compile them after the source (unit). make dc-images then fails
 # on a material chunk whose colors lie off 4 bytes (config/images.mk)
 POLYGON_LISTS := tools/polygon_lists.py $(BODY_TOOLS)
 define dc_body
 build/dc/$(1:.c=.o): private dc_body_search := $(comma)$(call body_root,$1,build/gen)
-build/dc/$(1:.c=.o): $(call body_includes,$1,build/gen) dc.mk
+build/dc/$(1:.c=.o): $(call body_includes,$1,build/gen)
 build/dc/check/$(1:.c=.o): private dc_body_search := $(comma)$(call body_root,$1,build/stub)
-build/dc/check/$(1:.c=.o): $(call body_includes,$1,build/stub) dc.mk
+build/dc/check/$(1:.c=.o): $(call body_includes,$1,build/stub)
 build/dc/$(1:.c=.o) build/dc/check/$(1:.c=.o): private dc_lists := build/dc/$(1:.c=.lists.c)
 build/dc/$(1:.c=.o) build/dc/check/$(1:.c=.o): build/dc/$(1:.c=.lists.c)
 build/dc/$(1:.c=.lists.c): $1 $(wildcard offsets/$(basename $1).txt) $(call body_binding_inputs,$1) \
@@ -391,25 +364,22 @@ $(DC_ASM_OBJ): build/dc/%.o: %.src build/dc/%.cmd $(ABI_NEEDS) build/shckit $(GC
 # a C source, its route's include directories and GCC's flags for it, and
 # for a .src file and SH4ZAM's sources, GNU as's or GCC's flags, each with
 # the text of the macros its rule runs, and for a source with assembly its
-# names in config/gcc.mk's CONTRACTS. make rewrites a .cmd file only where
-# that text changes, so an object builds again where what builds it
-# changes. DC_COMPILE names the macros a C object's rule runs, and
+# names in config/gcc.mk's CONTRACTS. A body source's holds too the text of
+# dc_body, which gives its objects their search path and their lists. make
+# rewrites a .cmd file only where that text changes, so an object builds
+# again where what builds it changes. No object depends on a makefile's
+# date, so an edit that changes no .cmd file, as a comment doesn't, builds
+# none again. DC_COMPILE names the macros a C object's rule runs, and
 # DC_ASSEMBLE an assembled one's. The files are written as make reads these
 # lines, so they follow each macro they hold: one not yet defined holds no
 # text
 DC_COMPILE  := gcc unit gcc_flags gcc_optimize gcc_link_time compile gcc_quiet
 DC_ASSEMBLE := dc_assemble abi
-# A play source's object runs play in gcc's place. Its .cmd file holds too
-# its route's release, the flags of its route the float pass reads,
-# -fpu=single and -aggressive=2, and GCC_FUSING, so that the object builds
-# again where its source moves to a route the pass reads otherwise
-DC_PLAY_COMPILE := play lists_follow play_flags gcc_flags gcc_optimize gcc_link_time gcc_quiet
 ifneq ($(DC_GOALS),)
 $(shell mkdir -p $(sort $(dir $(DC_OBJ) $(DC_BODY_CHECK))) build/dc/census build/dc/check)
 $(foreach r,$(ROUTES),$(foreach s,$($r.sources),$(if $(filter build/dc/$(s:.c=.o),$(DC_C_OBJ) $(DC_INLINE_OBJ)),$(call \
-	keep,build/dc/$(s:.c=.cmd),$($r.includes) $(call gcc_flags,$s,$($r.flags)) $(if $(filter $s,$(DC_PLAY)),$(filter \
-	-fpu=single -aggressive=2,$($r.flags)) $($r.release) $(GCC_FUSING) )$(call unexpanded,$(if $(filter \
-	$s,$(DC_PLAY)),$(DC_PLAY_COMPILE),$(DC_COMPILE)) $(if $(filter $s,$(INLINE)),split abi)) $(if $(filter \
+	keep,build/dc/$(s:.c=.cmd),$($r.includes) $(call gcc_flags,$s,$($r.flags)) $(call unexpanded,$(DC_COMPILE) $(if \
+	$(filter $s,$(INLINE)),split abi) $(if $(filter build/dc/$(s:.c=.o),$(DC_BODY_OBJ)),dc_body)) $(if $(filter \
 	$s,$(INLINE)),$(call contracts,$s))))))
 $(foreach o,$(DC_ASM_OBJ),$(call keep,$(o:.o=.cmd),$(GASFLAGS) $(call unexpanded,$(DC_ASSEMBLE)) $(call \
 	contracts,$(o:build/dc/%.o=%.src))))
@@ -446,9 +416,28 @@ $(DC_SH4ZAM_LIB): $(DC_SH4ZAM_OBJ) build/dc/sh4zam/members.txt $(LD_ID)
 	@$(call status,ar,$@)
 	$(Q)mkdir -p $(@D) && rm -f $@ && $(SH_ELF)/bin/sh-elf-ar rcsD $@ $(DC_SH4ZAM_OBJ)
 
+# GNU as assembles the division's wrappers as it does SH4ZAM's assembly, and
+# their archive holds their object alone, as SH4ZAM's holds its own. Each
+# .cmd file holds the text of the macro its rule runs, and the object's
+# GAS_CHECKS too, so either builds again where its command changes
+dc_divide_as = mkdir -p $(@D) && $(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
+dc_divide_ar = mkdir -p $(@D) && rm -f $@ && $(SH_ELF)/bin/sh-elf-ar rcsD $@ $(DC_DIVIDE_OBJ)
+ifneq ($(DC_GOALS),)
+$(call keep,$(DC_DIVIDE_OBJ:.o=.cmd),$(GAS_CHECKS) $(call unexpanded,dc_divide_as))
+$(call keep,$(DC_DIVIDE_LIB:.a=.cmd),$(call unexpanded,dc_divide_ar))
+endif
+$(DC_DIVIDE_OBJ): build/dc/%.o: %.s build/dc/%.cmd $(GCC_ID)
+	@$(call status,gas,$<)
+	$(Q)$(dc_divide_as)
+$(DC_DIVIDE_LIB): $(DC_DIVIDE_OBJ) $(DC_DIVIDE_LIB:.a=.cmd) $(LD_ID)
+	@$(call status,ar,$@)
+	$(Q)$(dc_divide_ar)
+
 # Each image's census. GCC's link-time compile reads the intermediate code
 # of the image's objects whole, as config/gcc.mk's GCC_LTO_LINK has it, with
-# the archive and libgcc.a, which give the objects the members they call. -r
+# the archives and libgcc.a, which give the objects the members they call:
+# SH4ZAM's, then the division's wrappers, which the link takes in place of
+# libgcc.a's routines that GCC_WRAPPED names, and which call those. -r
 # links what it compiles into one relocatable object, which no address
 # places and which may leave a name undefined, and -flinker-output=nolto-rel
 # has lto1 compile the code, where -r alone would join the intermediate
@@ -480,18 +469,22 @@ dc_image_data = config/$1/data.txt $(call content_layouts,$1) config/$1/splits.t
     $(foreach f,$(call content_filenames,$1),$(call dc_filename_inputs,$f))
 # tools/content.py and the tools it imports. build/dc/content/IMAGE.in is
 # the inventory of what its content reads, so that the content is generated
-# again once an optional table leaves, though every input left is older
+# again once an optional table leaves, though every input left is older.
+# IMAGE.cmd holds GAS_CHECKS and the text of dc_content_as, which assembles
+# the content, as an object's .cmd file holds what builds it
 CONTENT_TOOLS := tools/content.py tools/cart_data.py tools/cart_polygons.py tools/land_data.py \
                     tools/chunk_poses.py tools/ninja_motions.py tools/stage_paths.py tools/texture_data.py tools/config.py $(BODY_TOOLS)
+dc_content_as = $(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
 define dc_content
 $(eval dc_content_inputs.$1 := config/$(DC_MAIN)/symbols.txt $(CONTENT_TOOLS) \
     $(foreach image,$1 $(call dc_import_providers,$1),$(call dc_image_data,$(image))))
-$(if $(DC_GOALS),$(shell mkdir -p build/dc/content)$(call keep,build/dc/content/$1.in,$(dc_content_inputs.$1)))
+$(if $(DC_GOALS),$(shell mkdir -p build/dc/content)$(call keep,build/dc/content/$1.in,$(dc_content_inputs.$1))$(call \
+	keep,build/dc/content/$1.cmd,$(GAS_CHECKS) $(value dc_content_as)))
 build/dc/content/$1.s: $(call original,$2) build/dc/content/$1.in $(dc_content_inputs.$1)
 	$$(Q)python3 tools/content.py $1 $$< $$@
-build/dc/content/$1.o: build/dc/content/$1.s $(call original,$2) dc.mk config/gcc.mk $(GCC_ID)
+build/dc/content/$1.o: build/dc/content/$1.s $(call original,$2) build/dc/content/$1.cmd $(GCC_ID)
 	@$$(call status,as,$$@)
-	$$(Q)$(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $$@ $$<
+	$$(Q)$$(dc_content_as)
 endef
 $(foreach i,$(CONTENT_IMAGES),$(eval $(call dc_content,$i,$(patsubst $i:%,%,$(filter $i:%,$(IMAGES))))))
 dc_members = $(strip $(patsubst build/link/$1/%.bin,build/dc/%.o,$(filter build/link/$1/%,$(LINKS))) \
@@ -523,7 +516,7 @@ endif
 dc_lto = $(dc_lto_prefix)$(dc_lto_env) MAKE=$(call quoted,$(MAKE)) LC_ALL=C $(SH_ELF)/bin/sh-elf-gcc $(GCC_LTO_LINK)
 dc_census = $(dc_lto) $(DC_RELOCATABLE) \
 	$(addprefix -Wl$(comma)-T$(comma),$(DC_SCRIPT.$1)) -o $@ @$(@:.o=.in) \
-	$(DC_SH4ZAM_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
+	$(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
 # The public links use the original bodies. Only objects and links reached
 # by a body source need a second output path for the disc-free check.
 dc_image_obj = $(if $(dc_checking),$(call dc_checked_objects,$(call dc_members,$1)),$(call dc_members,$1))
@@ -539,6 +532,14 @@ DC_TERRAIN := $(if $(DC_TERRAIN_LAYOUT),$(filter stg% boss_% chaostgentrance cha
 # A change in the resident also affects reports for overlays whose own link
 # can still be shared. The report names the exports of its matching resident.
 dc_report = build/dc/$(if $(and $(dc_checking),$(filter $1 $(DC_MAIN),$(DC_BODY_IMAGES))),check/)census/$1.txt
+# $(call dc_rules,FILE) writes build/dc/rules/FILE.txt, which holds FILE's
+# text but its comment lines, and gives its path. make rewrites it only
+# where that text changes. A rule whose recipe FILE gives depends on it in
+# FILE's place, so it runs again where FILE's rules change, and for no
+# comment. Under make 4.3 keep can expand to blank lines, which strip keeps
+# out of the path
+dc_rules = $(strip $(if $(wildcard $(dir build/dc/rules/$1)),,$(shell mkdir -p $(dir build/dc/rules/$1)))$(call \
+	keep,build/dc/rules/$1.txt,$(shell awk '!/^[ \t]*\043/' $1)))build/dc/rules/$1.txt
 
 ifneq ($(DC_GOALS),)
 dc_scope := $(DC_IMAGES)
@@ -654,11 +655,11 @@ build/dc/addresses/gen.ok: build/dc/addresses/gen.txt $(ADDRESS_GEN) $(ADDRESS_N
 	@$(call status,addrs,config/addresses.txt)
 	$(Q)python3 tools/addresses.py --bodies $< $(CONTENT_IMAGES:%=build/dc/content/%.s) && touch $@
 
-# make dc builds every object, the archive and each image's census, and
+# make dc builds every object, the archives and each image's census, and
 # checks the Chao archives and the addresses
-dc: $(DC_OBJ) $(DC_SH4ZAM_LIB) $(DC_CENSUS) $(CHAO_CHECK) build/dc/addresses/gen.ok
+dc: $(DC_OBJ) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(DC_CENSUS) $(CHAO_CHECK) build/dc/addresses/gen.ok
 
-# The disc-free receipt covers each input object, the archive, and the actual
+# The disc-free receipt covers each input object, the archives, and the actual
 # terminal object, link command and symbol report of each image. The resident,
 # Chao areas and terrain have their own terminal layouts. Select them while
 # dc_checking still names the stub build above. The inventory file keeps the
@@ -678,9 +679,9 @@ dc_sum = case $1 in build/dc/census/*.o|build/dc/check/census/*.o) sha256sum $1;
 # A line whose path doesn't open with SH_ELF's stops the receipt. A stamp
 # holds such a line where the shell expanded a glob in SH_ELF, or where GNU
 # sha256sum escaped a name that holds a backslash
-build/dc/check.txt: build/dc/check/objects.txt $(DC_SUMMED) $(DC_SH4ZAM_LIB) $(GCC_ID) $(LD_ID)
+build/dc/check.txt: build/dc/check/objects.txt $(DC_SUMMED) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(GCC_ID) $(LD_ID)
 	@$(call status,sums,$@)
-	$(Q)for f in $$(cat $<) $(DC_SH4ZAM_LIB); do $(call dc_sum,$$f) || exit 1; done > $@.tmp
+	$(Q)for f in $$(cat $<) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB); do $(call dc_sum,$$f) || exit 1; done > $@.tmp
 	$(Q)awk -v root=$(call quoted,$(SH_ELF)/) '{ path = substr($$0,67) } index(path,root) != 1 { \
 		print FILENAME ":" FNR ": not a hash and a path under " root > "/dev/stderr"; exit 1 } \
 		{ print substr($$0,1,66) "sh-elf/" substr(path,length(root)+1) }' $(GCC_ID) $(LD_ID) >> $@.tmp
@@ -754,9 +755,15 @@ tools/sh-elf/bin/sh-elf-gcc:
 	$(Q)rm -rf tools/sh-elf && mv tools/sh-elf.part tools/sh-elf
 	$(Q)rm -rf tools/sh-elf.src build/toolchain
 
-# Pin upstream v0.11.0's headers, sources and license by their individual
-# hashes. SH4ZAM may name a local checkout. Fetch any file it cannot supply.
-SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/64f92d006918b5f99f231bda4264916bbff6b3e0
+# Pin upstream's headers, sources and license by their individual hashes,
+# and with them AGENTS.md, upstream's guide for coding agents, as the
+# commit below has them. That commit is three after v0.11.0's: two change
+# documents alone, and the third (#97) gives the second FIPR of
+# shz_vec3_dot3 the zero of its w lane in FR3. The guide is a document: the
+# library's objects come from source/sh4/ and GCC searches include/, so the
+# build reads no file at the pin's root. SH4ZAM may name a local checkout.
+# Fetch any file it cannot supply.
+SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/4fb8aa074384826069528b5c767720c008f88c80
 # $(call copied,FROM,PATH) copies FROM to PATH where FROM holds the hash of
 # PATH's one line in tools/SHA256SUMS, and fails, writing nothing, where it
 # doesn't
@@ -767,23 +774,31 @@ copied = { sum=$$(awk '$$2 == "$2" { n++; sum = $$1 } END { if (n == 1) print su
 # one fails, sh4zam_curl says that its fetch needs the curl the host lacks
 sh4zam_curl = { command -v curl > /dev/null || { echo '$@: SH4ZAM holds no copy that matches its line of \
 	tools/SHA256SUMS, and its fetch needs curl'; false; }; }
-$(SH4ZAM_FILES): $(if $(UNFETCHED),FORCE)
+# make fetches a file that is missing, and each of UNFETCHED though it is
+# in place. A file in place that is not UNFETCHED has no prerequisite, so
+# make leaves it and its date alone
+$(SH4ZAM_FILES):
 	@$(call status,fetch,$@)
 	$(Q)rm -f $(FETCHED) && mkdir -p $(@D) && $(if $(SH4ZAM),{ $(call copied,$(SH4ZAM)/$(@:tools/sh4zam/%=%),$@); } \
 		|| ){ $(sh4zam_curl) && $(call fetch,$(SH4ZAM_AT)/$(@:tools/sh4zam/%=%),$@); }
+$(UNFETCHED): FORCE
 # Each fetch removes FETCHED, which make writes only once every file is in
-# place. After a run of fetches cut short, make fetches every file again.
-# Once every file is in place, FETCHED's recipe checks each against its
-# line, since one edited after the last fetch is newer than FETCHED and is
-# no reason to write it. A file that fails leaves no FETCHED, so the next
-# make fetches every file again. Then the recipe removes each other file or
-# link under tools/sh4zam/, one an earlier pin listed, by its whole path,
-# and writes FETCHED. A manifest that names no file of SH4ZAM's, as one
-# that awk couldn't read gives, stops it before it removes any
-$(FETCHED): $(SH4ZAM_FILES)
+# place. After a run of fetches cut short, make fetches each file the run
+# left missing or with another hash than its line's, and no file it put in
+# place. Once every file is in place, FETCHED's recipe checks each against
+# its line, since one edited after the last fetch is newer than FETCHED and
+# is no reason to write it. A file that fails leaves no FETCHED, so the next
+# make fetches that file again. Then find removes each other file or link
+# under tools/sh4zam/, one an earlier pin listed. It hands rm each whole
+# path as one argument, a newline in a name and all, and the recipe writes
+# FETCHED only where find and rm pass. A STALE fetch forces the recipe,
+# since another pin can leave every file it lists as it was, and FETCHED
+# newer than each of them. A manifest that names no file of SH4ZAM's, as
+# one that awk couldn't read gives, stops it before it removes any
+$(FETCHED): $(SH4ZAM_FILES) $(if $(STALE),FORCE)
 	$(if $(SH4ZAM_FILES),,$(error tools/SHA256SUMS: no line for a file under tools/sh4zam/, so make removes none))
-	$(Q)rm -f $@ && { $(sh4zam_sums) | sha256sum -c --quiet - || \
-		{ echo 'tools/sh4zam: a file differs from its line of tools/SHA256SUMS; make fetches every file again'; false; }; }
-	$(Q)find tools/sh4zam ! -type d | awk 'NR == FNR { listed[$$2]; next } !($$0 in listed) && $$0 != "$@"' \
-		tools/SHA256SUMS - | while IFS= read -r f; do rm -f "$$f" || exit 1; done
+	$(Q)rm -f $@
+	$(Q)find tools/sh4zam ! -type d $(foreach f,$(SH4ZAM_FILES),! -path $(call quoted,$f)) -exec rm -f {} +
+	$(Q)$(sh4zam_sums) | sha256sum -c --quiet - || \
+		{ echo 'tools/sh4zam: a file differs from its line of tools/SHA256SUMS; make fetches it again'; false; }
 	$(Q)mkdir -p $(@D) && $(sh4zam_sums) > $@

@@ -7,6 +7,12 @@ $(foreach i,$(dc_scope),$(call keep,$(call dc_base,$i).in,$(call dc_image_obj,$i
 	keep,$(call dc_base,$i).cmd,DC_LTO_JOBS=$(DC_LTO_JOBS) $(GCC_LTO_LINK) $(DC_RELOCATABLE) $(DC_SCRIPT.$i) \
 	$(call unexpanded,dc_census dc_lto)))
 endif
+# Kindergarten's two links, each terrain link and each census report depend
+# on DC_LINK_RULES, which holds this file's text but its comments (dc.mk's
+# dc_rules): a change to one of their commands builds each again, and a
+# comment none. An image's own link takes its command from dc.mk, which its
+# .cmd file holds
+DC_LINK_RULES := $(call dc_rules,config/dc_links.mk)
 # Kindergarten resets the game's BSS and the SDK's BSG separately. The
 # whole-image LTO link still takes both groups, so GCC can report a C type
 # that differs across that boundary.
@@ -32,12 +38,14 @@ $(call keep,$(KINDER_LAYOUT:.o=.cmd),DC_LTO_JOBS=$(DC_LTO_JOBS) $(GCC_LTO_LINK) 
 
 area_bound.$(KINDER_CENSUS) := $(KINDER_LAYOUT)
 $(KINDER_SG): private DC_SH4ZAM_LIB :=
+$(KINDER_SG): private DC_DIVIDE_LIB :=
 $(KINDER_SG): private LIBGCC :=
-$(KINDER_SG): $(kinder_sg_objects) $(KINDER_SG:.o=.in) $(KINDER_CENSUS).cmd $(LD_ID)
+$(KINDER_SG): $(kinder_sg_objects) $(KINDER_SG:.o=.in) $(KINDER_CENSUS).cmd $(LD_ID) $(DC_LINK_RULES)
 	@$(call status,lto,$@)
 	$(Q)$(dc_census)
 $(KINDER_LAYOUT): private DC_RELOCATABLE += -Xlinker -T -Xlinker $(KINDER_BSS)
-$(KINDER_LAYOUT): $(KINDER_CENSUS).o $(KINDER_SG) $(KINDER_LAYOUT:.o=.in) $(KINDER_LAYOUT:.o=.cmd) $(KINDER_BSS)
+$(KINDER_LAYOUT): $(KINDER_CENSUS).o $(KINDER_SG) $(KINDER_LAYOUT:.o=.in) $(KINDER_LAYOUT:.o=.cmd) $(KINDER_BSS) \
+		$(DC_LINK_RULES)
 	@$(call status,ld,$@)
 	$(Q)$(dc_census)
 endif
@@ -55,7 +63,7 @@ endif
 # resident Chao garden supplies to its child. The ordinary LTO object remains
 # available with one section per function for type and reachability checks.
 define dc_terrain
-$(call dc_base,$1)-terrain.o: $(call dc_bound,$1) $(DC_TERRAIN_LAYOUT) $(LD_ID)
+$(call dc_base,$1)-terrain.o: $(call dc_bound,$1) $(DC_TERRAIN_LAYOUT) $(LD_ID) $(DC_LINK_RULES)
 	@$$(call status,ld,$$@)
 	$$(Q)$(SH_ELF)/bin/sh-elf-ld -EL -r -T $(DC_TERRAIN_LAYOUT) -o $$@ $$<
 endef
@@ -66,15 +74,19 @@ $(foreach i,$(filter $(dc_scope),$(DC_TERRAIN)),$(eval $(call dc_terrain,$i)))
 DC_TAKEN := $(call dc_bound,$(DC_MAIN)) config/$(DC_MAIN)/symbols.txt
 define dc_image
 $(call dc_base,$1).o: $(call dc_image_obj,$1) $(call dc_base,$1).in $(call dc_base,$1).cmd $(DC_SH4ZAM_LIB) \
-		$(LD_ID) $(DC_SCRIPT.$1)
+		$(DC_DIVIDE_LIB) $(LD_ID) $(DC_SCRIPT.$1)
 	@$$(call status,lto,$$@)
 	$$(Q)$$(call dc_census,$1)
 endef
 $(foreach i,$(dc_scope),$(eval $(call dc_image,$i)))
 
+# A disc-free report of an image's content reads what its content does, and
+# waits on build/dc/content/IMAGE.in too, the inventory of those inputs, which
+# changes where one of them leaves
 define dc_census_report
-$(call dc_report,$1): $(call dc_terminal,$1) \
-		tools/census.py tools/sh_elf.py tools/config.py $(if $(dc_checking),$(dc_content_inputs.$1)) \
+$(call dc_report,$1): $(call dc_terminal,$1) $(DC_LINK_RULES) \
+		tools/census.py tools/sh_elf.py tools/config.py \
+		$(if $(and $(dc_checking),$(dc_content_inputs.$1)),build/dc/content/$1.in $(dc_content_inputs.$1)) \
 		$(if $(filter-out $(DC_MAIN),$1),$(DC_TAKEN))
 	$$(Q)python3 tools/census.py $$< $$@$(if $(filter-out $(DC_MAIN),$1), --main $(word 1,$(DC_TAKEN)) --symbols \
 		$(word 2,$(DC_TAKEN)))$(if $(and $(dc_checking),$(filter $1,$(CONTENT_IMAGES))), --content $1)

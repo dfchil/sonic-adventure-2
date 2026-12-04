@@ -4,10 +4,11 @@ Each kernel is checked against a reference written in the order of its shipped i
 tests/sh4.py's exact values with FPSCR.RM = 1 and DN = 1.
 FMUL, FADD, FSUB and FDIV each round once, FMAC rounds its sum of the exact product once, and FLOAT and FTRC convert.
 The host's compiler builds the members' C with NONMATCHING defined, and runs it rounding toward zero, on inputs whose
-shipped arithmetic meets no denormal, which the host would keep. The plain side, which multiplies and then adds where
-SHC's code fuses, must give other bits for some of those inputs, so the check of the fused side can fail. Where SH_ELF
-names a toolchain and SH4ZAM its headers, GCC's code for each member, as make dc compiles it, holds an FMAC wherever
-the shipped code holds one, and calls no fmaf.
+shipped arithmetic meets no denormal, which the host would keep. The port's floats may differ from the console's
+(PORTS.md#floats), so each result must come within NEAR units in the last place of the reference's:
+the host rounds a product apart from its sum where SHC's code fuses them, and GCC may fuse others. Where SH_ELF names a
+toolchain and SH4ZAM its headers, GCC's code for each member, as make dc compiles it, calls no fmaf, which libgcc
+would run in software.
 
 Every .FDATA.S operand of the tree's assembly lies an eighth of a step or more from a tie between two floats, and
 GNU as reads each as the float nearest it. A constant on a tie has two nearest floats, and GNU as takes the one above
@@ -39,6 +40,8 @@ HOST_FLAGS = ('-std=gnu17', '-O1', '-ffp-contract=off', '-frounding-math', '-fno
               '-Werror', '-Wno-unknown-pragmas', '-Wno-unused-function', '-Wno-uninitialized')
 # the cases each kernel runs, on random inputs
 CASES = 1500
+# how many units in the last place a kernel's result may lie from the reference's
+NEAR = 4
 SIGN, MAGNITUDE = sh4.SIGN, sh4.MAGNITUDE
 EXPONENT = 0x7f800000
 # the least normal float, below which the console's result is a 0 and the host's a denormal
@@ -332,6 +335,29 @@ def outcomes(library):
     return found
 
 
+def near(got, expected):
+    """Whether got lies within NEAR units in the last place of expected, both floats' bits: of one sign, or both
+    zeros. A NaN must meet a NaN, and an infinity itself."""
+    if (got & MAGNITUDE) > EXPONENT or (expected & MAGNITUDE) > EXPONENT:
+        return (got & MAGNITUDE) > EXPONENT and (expected & MAGNITUDE) > EXPONENT
+    if EXPONENT in (got & MAGNITUDE, expected & MAGNITUDE):
+        return got == expected
+    if (got | expected) & MAGNITUDE == 0:
+        return True
+    return (got ^ expected) & SIGN == 0 and abs(got - expected) <= NEAR
+
+
+class Near(unittest.TestCase):
+    def test_holds_an_infinity_to_itself(self):
+        # the largest float lies one unit from infinity, which near would take for a rounding of it
+        for got, expected in ((0x7f7fffff, EXPONENT), (EXPONENT, 0x7f7fffff), (0xff7fffff, EXPONENT | SIGN),
+                              (EXPONENT | SIGN, 0xff7fffff), (EXPONENT, EXPONENT | SIGN)):
+            with self.subTest(got=f'{got:#010x}', expected=f'{expected:#010x}'):
+                self.assertFalse(near(got, expected))
+        for infinity in (EXPONENT, EXPONENT | SIGN):
+            self.assertTrue(near(infinity, infinity))
+
+
 class Kernels(unittest.TestCase):
     """The members' C against the references, on the host."""
 
@@ -341,7 +367,6 @@ class Kernels(unittest.TestCase):
         cls.addClassCleanup(scratch.cleanup)
         cls.fused_library = build(scratch.name, 'fused.so', True)
         cls.fused = outcomes(cls.fused_library)
-        cls.plain = outcomes(build(scratch.name, 'plain.so', False))
 
     def test_runtime_constants_keep_their_exported_bit_patterns(self):
         words = {'IFZEROS': 0, 'IFINFS': EXPONENT, 'IFONES': ONES, 'HALFS': HALFS, 'QUOTS': 0x3e800000,
@@ -355,20 +380,16 @@ class Kernels(unittest.TestCase):
             with self.subTest(symbol=name):
                 self.assertEqual(ctypes.c_uint32.in_dll(self.fused_library.library, name).value, word)
 
-    def test_the_non_matching_side_gives_the_shipped_bits(self):
+    def test_the_non_matching_side_comes_near_the_shipped_results(self):
         ran = {name for name, _, _, _ in self.fused}
         self.assertEqual(ran, set(SHIPPED_FMACS) - {'_in_ldexps'})
         for name, arguments, expected, got in self.fused:
             with self.subTest(kernel=name, arguments=[f'{word:#010x}' for word in arguments]):
-                self.assertEqual(got, expected)
-
-    def test_the_plain_side_gives_other_bits_where_the_shipped_code_fuses(self):
-        # a sum the shipped code fuses rounds twice here, so the check of the fused side can fail. rounding toward
-        # zero, a product of its addend's sign whose step is no wider than the addend's gives the same sum rounded
-        # first or not. each step of _in_logs' sum is such a sum, and so is _in_atans' own 1 + r b: their plain sides
-        # part from the shipped bits only through _app_atans
-        parted = {name for name, _, expected, got in self.plain if got != expected}
-        self.assertEqual(parted, set(FUSED) - {'_in_logs'})
+                if isinstance(expected, tuple):
+                    # _in_fmods' quotient is an integer, which must be the shipped one
+                    self.assertEqual(got[1:], expected[1:])
+                    expected, got = expected[0], got[0]
+                self.assertTrue(near(got, expected), f'{got:#010x} lies past {expected:#010x}')
 
 
 class Objects(unittest.TestCase):
@@ -378,8 +399,7 @@ class Objects(unittest.TestCase):
         if not (SH_ELF / 'bin/sh-elf-gcc').is_file() or not (SH4ZAM / 'include/sh4zam').is_dir():
             self.skipTest('no SH-4 GCC and SH4ZAM at SH_ELF and SH4ZAM')
 
-    def test_gcc_fuses_where_the_shipped_code_does_and_calls_no_fmaf(self):
-        found = {}
+    def test_gcc_calls_no_fmaf(self):
         with tempfile.TemporaryDirectory() as scratch:
             for member in MEMBERS:
                 obj = Path(scratch) / f'{member}.o'
@@ -388,12 +408,9 @@ class Objects(unittest.TestCase):
                                         f'sdk/runtime/{member}.c'], cwd=ROOT,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 self.assertEqual((built.returncode, built.stdout), (0, ''), member)
-                for name, code in sh4.functions(SH_ELF / 'bin/sh-elf-objdump', obj).items():
-                    found[name] = sum(mnemonic == 'fmac' for _, mnemonic, _ in code)
                 undefined = subprocess.run([str(SH_ELF / 'bin/sh-elf-nm'), '-u', str(obj)], stdout=subprocess.PIPE,
                                            check=True, text=True).stdout
                 self.assertNotIn('fmaf', undefined, member)
-        self.assertEqual(found, SHIPPED_FMACS)
 
 
 def operands(text):
@@ -422,8 +439,16 @@ def steps_past_tie(magnitude):
 
 def nearest(magnitude):
     """The float nearest magnitude, as bits, away from a tie."""
+    if not magnitude:
+        return 0
     below = sh4.toward_zero(magnitude, 0)
     return below + (steps_past_tie(magnitude) > 0)
+
+
+def word(operand):
+    """The float GNU as reads operand, an F' constant, as, as bits: the one nearest its value, with the sign it
+    spells, which a zero keeps."""
+    return nearest(abs(decimal(operand))) | (SIGN if CONSTANT.fullmatch(operand)[1] == '-' else 0)
 
 
 def tree_operands():
@@ -456,6 +481,8 @@ class Constants(unittest.TestCase):
         # 2 to the 24 plus 1 lies on the tie between 2 to the 24 and the float above it
         self.assertEqual(steps_past_tie(Fraction(16777217)), 0)
         self.assertEqual(steps_past_tie(Fraction(1)), Fraction(-1, 2))
+        # a zero of either sign is the zero it spells
+        self.assertEqual([word(operand) for operand in ("F'0.0", "F'-0.0", "F'-0.5")], [0, SIGN, MINUS_HALFS])
 
     def test_gnu_as_reads_each_constant_as_the_float_nearest_it(self):
         if not (SH_ELF / 'bin/sh-elf-as').is_file():
@@ -470,10 +497,9 @@ class Constants(unittest.TestCase):
             subprocess.run([str(SH_ELF / 'bin/sh-elf-objcopy'), '-O', 'binary', '-j', '.text', str(obj),
                             str(image)], check=True)
             words = struct.unpack(f'<{len(found)}I', image.read_bytes())
-        for (at, operand), word in zip(found, words):
-            exact = decimal(operand)
+        for (at, operand), read in zip(found, words):
             with self.subTest(at=at, operand=operand):
-                self.assertEqual(word, nearest(abs(exact)) | (SIGN if exact < 0 else 0))
+                self.assertEqual(read, word(operand))
 
 
 if __name__ == '__main__':

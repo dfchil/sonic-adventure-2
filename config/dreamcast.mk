@@ -25,6 +25,9 @@ DC_REPLACED += sdk/ninja/njTexMemCopy.src:engine/dc/texture_copy.c
 DC_ADDED := 1st_read:engine/dc/xmtrx.c 1st_read:engine/dc/turn.c
 DC_ADDED += 1st_read:engine/dc/prs_checked.c
 DC_ADDED += 1st_read:engine/dc/pvm.c
+# polygon_normal, compiled with each product rounded on its own
+# (config/gcc.mk's GCC_UNFUSED)
+DC_ADDED += 1st_read:engine/dc/unfused.c
 # The port's features: the toggles and their chord, each frame's end and
 # the split frame, the readout and 16:9 (engine/dc/port.h).
 DC_ADDED += 1st_read:engine/dc/port.c 1st_read:engine/dc/pace.c

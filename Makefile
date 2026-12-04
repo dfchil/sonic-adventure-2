@@ -75,9 +75,11 @@ endif
 # changes. A variable given on the command line overrides the makefiles' own
 # assignments of it, so any other could change what make builds with no
 # stamp of the change. A misspelt setting would change nothing, and make
-# would not say so
-SETTINGS := CC WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES V HUNG GRACE SOURCE FETCH_TIMEOUT
-UNLISTED := $(filter-out $(SETTINGS),$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
+# would not say so. The settings are spelt out in the check, not kept in a
+# variable a command line could widen, and override keeps a command line's
+# UNLISTED from emptying the check's, while it is named among the unlisted
+override UNLISTED := $(filter-out CC WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES V HUNG GRACE \
+	SOURCE FETCH_TIMEOUT,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
 ifneq ($(UNLISTED),)
 $(error $(UNLISTED): make takes no such setting; make help lists those it takes)
 endif
@@ -190,8 +192,12 @@ endif
 # SHC takes either only where it writes assembly text, so such a source
 # compiles to text, which R32's asmsh assembles
 INLINE   := $(shell grep -lE '^#pragma (inline_asm|asm)' $(C_SOURCES) /dev/null)
+# $(call found,ARGUMENTS) is what find lists for ARGUMENTS. A find that
+# fails, as on a directory it can't read, stops make, since its list would
+# pass for the whole tree's
+found = $(shell find $1)$(if $(filter-out 0,$(.SHELLSTATUS)),$(error find $1 failed))
 # The assembly sources, which R32's asmsh assembles as they stand
-ASM_SOURCES := $(shell find src sdk modules -name '*.src' 2>/dev/null)
+ASM_SOURCES := $(call found,src sdk modules -name '*.src')
 ASM_OBJ  := $(ASM_SOURCES:%.src=build/obj/%.obj)
 # Stop on a C source and an assembly source that would build one object
 SHARED_OBJ := $(filter $(ASM_OBJ),$(C_OBJ))
@@ -206,7 +212,7 @@ endif
 # it read C89 against the tree's own headers, and engine/'s C models and
 # tests/kernels/ include the host's C library
 LINTED   := src sdk modules $(wildcard engine tests/kernels)
-C_FILES  := $(shell find $(LINTED) -name '*.[ch]' 2>/dev/null)
+C_FILES  := $(call found,$(LINTED) -name '*.[ch]')
 # Only src, sdk and modules produce original compiler objects. The port and
 # host fixtures have their own inventories.
 UNROUTED := $(filter-out $(C_SOURCES) engine/% tests/%,$(filter %.c,$(C_FILES)))
@@ -217,7 +223,9 @@ FORMATTED := $(filter-out tests/kernels/sh4_fpu_approx.h,$(C_FILES))
 TIDIED   := $(patsubst %,build/lint/%.tidy,$(filter-out engine/% tests/%,$(filter %.c,$(C_FILES))))
 # clang-tidy takes a source's settings from the nearest .clang-tidy in its
 # directory or above
-TIDY_CONFIGS := .clang-tidy $(sort $(shell find src sdk modules -name .clang-tidy 2>/dev/null))
+TIDY_CONFIGS := .clang-tidy $(sort $(call found,src sdk modules -name .clang-tidy))
+# The tables tools/tags.py reads for the addresses a tag cites
+TAG_TABLES := $(wildcard config/*/splits.txt config/*/symbols.txt)
 
 # $(call from_config,ITEMS) gives each item of ITEMS, a Python iterable in
 # which config names tools/config.py, and stops make where the query fails. A
@@ -297,8 +305,10 @@ quoted = '$(subst ','\'',$1)'
 status = printf '  %-6s %s\n' '$1' $(call quoted,$2)
 # SHC under wibo now and then deadlocks. A tool still running after HUNG
 # seconds is taken for hung: timeout sends TERM to it and what it started, and
-# KILL if it still runs GRACE seconds on, so make can be run again.
-# tools/link.py stops the tools it runs by the same two
+# KILL to them if the tool still runs GRACE seconds on, so make can be run
+# again. A process the tool started that outlives it, timeout leaves running.
+# tools/link.py stops the tools it runs by the same two, but, once it has
+# sent TERM, sends KILL to what the tool started as soon as the tool ends
 ## HUNG=secs: send a tool under wibo TERM after this long, not 600
 HUNG  := 600
 ## GRACE=secs: send a tool under wibo KILL this long after TERM, not 10
@@ -423,7 +433,11 @@ offsets: $(MEASURED)
 		printf '  %-6s %s\n' offset $$table && mkdir -p $$(dirname $$table) && cp build/$$table $$table.part && mv -f $$table.part $$table; } || exit 1; done
 	$(Q)for table in $(ORPHAN_OFFSETS); do printf '  %-6s %s\n' remove $$table && rm -- $$table || exit 1; done
 
-# Needs neither the disc nor SHC
+# Needs neither the disc nor SHC. The tests run make as MAKE in their
+# environment names it, the make running this, which on a Mac is gmake while
+# its make is 3.81. A recipe that names $(MAKE) itself runs under make -n,
+# and one that names another variable doesn't
+running_make = $(MAKE)
 ## run the tests, and check the vendored tools' files
 test:
 ifneq ($(origin SH_ELF),file)
@@ -432,7 +446,8 @@ ifneq ($(origin SH_ELF),file)
 	$(Q)test -f $(call quoted,$(or $(SH4ZAM),tools/sh4zam))/include/sh4zam/shz_xmtrx.h || \
 		{ echo "make test needs SH4ZAM headers. Run make tools/sh4zam/fetched.txt or set SH4ZAM." >&2; exit 1; }
 endif
-	$(Q)PYTHONPATH=tools:tests python3 -m unittest discover -s tests $(if $(VERBOSE),-v,-q)
+	$(Q)MAKE=$(call quoted,$(running_make)) PYTHONPATH=tools:tests python3 -m unittest discover -s tests \
+		$(if $(VERBOSE),-v,-q)
 	$(Q)python3 tools/vendor.py --check
 
 # Lint what changed since the last run that passed: clang-format the files
@@ -573,9 +588,8 @@ $(eval $(assemble))
 # As make reads this file it rewrites a .cmd file only where that text
 # changes. So an object builds again where what builds it changes, and no
 # other edit here or in config/compilers.mk changes its .cmd file. Its other
-# prerequisites still build it: build/shckit builds again on any edit here,
-# and each patched object after it. A macro the rules come to run joins
-# COMPILE or ASSEMBLE
+# prerequisites still build it: a patched object builds again after
+# build/shckit does. A macro the rules come to run joins COMPILE or ASSEMBLE
 COMPILE  := route shc shc_tmp depend quiet warned wibo wibo_log
 ASSEMBLE := asmsh dos quiet wibo wibo_log
 # $(call unexpanded,MACROS) gives the text of each of MACROS as written
@@ -595,20 +609,31 @@ else
 keep_changed = $(file >$1,$2)
 endif
 keep = $(if $(wildcard $1),$(if $(subst x$(file <$1),,x$2)$(subst x$2,,x$(file <$1)),$(call keep_changed,$1,$2)),$(file >$1,$2))
+# $(call keep_new,FILE,TEXT) keeps TEXT in FILE as keep does, and dates the
+# epoch a FILE it writes for the first time
+keep_new = $(if $(wildcard $1),$(call keep,$1,$2),$(shell mkdir -p $(dir $1))$(file >$1,$2)$(shell \
+	TZ=UTC0 touch -t 197001010000 $1))
 # Optional pointer and text bindings can be added, removed or renamed.
 # Record their presence per source so only that source's includes regenerate.
+# BODY_CMD holds the text of the macros BODY_MACROS names, which write the
+# command that generates every body's includes. A tree without it is taken
+# to have generated its bodies with the command they write now, as one
+# without CC's stamp is taken to have been built with this CC
 ifneq ($(BINDING_IDS),)
 $(shell mkdir -p $(sort $(dir $(BINDING_IDS))))
 $(foreach s,$(BODY_C),$(call keep,build/body-inputs/$(basename $s).id,$(if $(wildcard offsets/$(basename $s).bindings),bindings,none)))
+$(call keep_new,$(BODY_CMD),$(call unexpanded,$(BODY_MACROS)))
 endif
 # A header's directory can supply clang-tidy settings too. Track config file
 # membership even when the removed or moved config never appears in a .d file.
-# The checks of the whole tree keep the names of the files they read, so a
-# file added with an old date, or removed, checks them again
+# The checks of the whole tree keep the names of the files they read, and
+# the tag check those of its tables, so a file added with an old date, or
+# removed, checks them again
 ifneq ($(filter lint build/lint/%,$(GOALS)),)
 $(shell mkdir -p build/lint)
 $(call keep,build/lint/tidy-configs.txt,$(TIDY_CONFIGS))
 $(call keep,build/lint/files.txt,$(sort $(C_FILES) $(ASM_SOURCES)))
+$(call keep,build/lint/tables.txt,$(sort $(TAG_TABLES)))
 endif
 ifneq ($(SHC_GOALS),)
 $(shell mkdir -p $(sort $(dir $(C_OBJ) $(ASM_OBJ))))
@@ -817,22 +842,26 @@ build/tools/vendored.ok: tools/SHA256SUMS $(VENDORED:%=tools/%) $(wildcard $(VEN
 # make writes the stamp for each goal that may build one of them. A tree
 # without the stamp is taken to have been built with this CC, so make dates
 # a new stamp the epoch, and its first write rebuilds nothing
-CC_ID := build/tools/cc.id
+CC_ID     := build/tools/cc.id
+# The vendored tools build with their repositories' flags, once the check
+# passes. HOST_CMD holds those flags and the text of host_cc, which builds
+# each tool, as an object's .cmd file holds what builds it: make rewrites
+# it only where that text changes, so a tool builds again where its command
+# changes, and on no other edit here. make writes it with CC's stamp, and
+# dates a new one the epoch as it does the stamp
+HOST_CMD  := build/tools/host.cmd
+HOSTFLAGS := -std=c99 -Wall -Wextra -Wpedantic -O2
+host_cc = $(CC) $(HOSTFLAGS) -o $@ tools/$*/$*.c $<
 ifneq ($(filter-out accept clean format help review stub-includes test,$(GOALS)),)
-ifneq ($(wildcard $(CC_ID)),)
-$(call keep,$(CC_ID),$(CC))
-else
-$(shell mkdir -p $(dir $(CC_ID)))$(file >$(CC_ID),$(CC))$(shell TZ=UTC0 touch -t 197001010000 $(CC_ID))
-endif
+$(call keep_new,$(CC_ID),$(CC))
+$(call keep_new,$(HOST_CMD),$(HOSTFLAGS) $(value host_cc))
 endif
 $(C_OBJ) $(STUB_OBJ) $(TIDIED): $(CC_ID)
 
-# The vendored tools build with their repositories' flags, once the check passes
-HOSTFLAGS := -std=c99 -Wall -Wextra -Wpedantic -O2
-$(VENDORED:%=build/%): build/%: tools/%/main.c $$(wildcard tools/$$*/*) Makefile $(CC_ID) | build/tools/vendored.ok
+$(VENDORED:%=build/%): build/%: tools/%/main.c $$(wildcard tools/$$*/*) $(HOST_CMD) $(CC_ID) | build/tools/vendored.ok
 	@$(call status,cc,$@)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(CC) $(HOSTFLAGS) -o $@ tools/$*/$*.c $<
+	$(Q)$(host_cc)
 
 # $(call refresh,NAME,FILES) writes sha256sum's lines for FILES to NAME's
 # stamp unless it holds them already, so an unchanged tool in the same place
@@ -967,8 +996,10 @@ build/lint/guards.ok: $(C_FILES) tools/guards.py tools/csource.py tools/inline.p
 	$(Q)python3 tools/guards.py $(C_FILES)
 	$(Q)mkdir -p $(@D) && touch $@
 
-# tools/tags.py reads every image's tables for the addresses a tag cites
-build/lint/tags.ok: $(C_FILES) $(ASM_SOURCES) $(wildcard config/*/splits.txt config/*/symbols.txt) \
+# tools/tags.py reads every image's tables for the addresses a tag cites. A
+# table that goes leaves none newer than tags.ok, so it depends on their
+# names too
+build/lint/tags.ok: $(C_FILES) $(ASM_SOURCES) $(TAG_TABLES) build/lint/tables.txt \
 		tools/tags.py tools/inline.py tools/split.py tools/csource.py tools/guards.py tools/config.py tools/layout.py
 	@$(call status,tags,$(words $(C_FILES) $(ASM_SOURCES)) files)
 	$(Q)python3 tools/tags.py $(C_FILES) $(ASM_SOURCES)
@@ -1036,9 +1067,17 @@ dc-files:
 dc-disc:
 
 # HEAD's commit, then a line for each path where the tree differs from it.
-# make's scans read untracked files too, so --untracked-files=normal lists
-# them even where git's configuration sets status.showUntrackedFiles=no
-ACCEPT_STATE = git rev-parse --verify HEAD && git status --porcelain --untracked-files=normal
+# git status lists the tracked files that differ, but neither it nor git
+# diff sees an edit to a file whose index entry is flagged skip-worktree or
+# assume-unchanged. So git ls-files -v lists each flagged entry, edited or
+# not, by its tag: S for skip-worktree, a lower-case tag for
+# assume-unchanged. make's scans read untracked files too, so git ls-files
+# lists them last, as ?? lines, whatever git's configuration and a person's
+# own excludes hide: it skips only what the tree's .gitignore files name
+ACCEPT_STATE = git rev-parse --verify HEAD && git status --porcelain --untracked-files=no && \
+	flagged=$$(git ls-files -v) && printf '%s\n' "$$flagged" | sed -n '/^H /!p' && \
+	untracked=$$(git ls-files --others --exclude-per-directory=.gitignore) && \
+	{ [ -z "$$untracked" ] || printf '%s\n' "$$untracked" | sed 's/^/?? /'; }
 # Each gate is a run of this make's executable with no flag but accept's -j.
 # make hands a recipe its flags in MAKEFLAGS and MFLAGS and its depth in
 # MAKELEVEL, and exports each variable its command line gives, so accept
@@ -1046,8 +1085,8 @@ ACCEPT_STATE = git rev-parse --verify HEAD && git status --porcelain --untracked
 # dc-check to dc-disc and test, takes SH_ELF on its command line. test runs
 # last, once the dc gates have built or found that toolchain and filled
 # tools/sh4zam with the files tools/SHA256SUMS pins. test also takes
-# SH4ZAM=tools/sh4zam: it checks no hash of the headers it reads, so the
-# environment's SH4ZAM could give it other headers than the dc gates used
+# SH4ZAM=tools/sh4zam, so its tests read the headers the dc gates staged at
+# the pins, not another copy the environment's SH4ZAM may name
 ACCEPT_MAKE = $(strip $(MAKE) $(filter -j%,$(MAKEFLAGS)))
 ACCEPT_GATES = lint all check $(foreach g,dc-check dc dc-images dc-files dc-disc,$(call quoted,$g SH_ELF=$(SH_ELF))) \
 	$(call quoted,test SH_ELF=$(SH_ELF) SH4ZAM=tools/sh4zam)
@@ -1057,15 +1096,20 @@ ACCEPT_UNSET = MAKEFLAGS MFLAGS MAKELEVEL $(foreach v,$(.VARIABLES),$(if $(filte
 ACCEPT_DISC = $(foreach v,GDI DISC_FILES,$(if $($v),$v=$(call quoted,$($v))))
 # What the record sums once the gates pass: the manifest, which holds the
 # hashes of each image's ELF, its decoded bytes and its packed file, and each
-# file of the port's disc
+# file of the port's disc. ACCEPT_WHOLE fails first, naming each file the
+# disc's receipt names that its directory lacks, and each it holds that the
+# receipt doesn't name, so the glob sums the receipt and its files alone
 ACCEPT_SUMS = build/dc/manifest.txt build/dc/disc/*
+ACCEPT_WHOLE = $(python) -c 'import sys; sys.argv[0] = "disc"; sys.path[:0] = ["tools"]; import disc; \
+	disc.published("build/dc/disc")'
 # accept writes its record to build/accept.txt: HEAD's commit, then each
 # gate's status and command as the gate ends. Once every gate has passed, it
 # adds sha256sum's line for each of ACCEPT_SUMS, then accepted. The record
 # says accepted only where HEAD was the commit it names and the tree matched
-# that commit, before the gates and after them. So sha256sum -c on the sum
-# lines ties the port's programs and its disc to a commit whose gates all
-# passed
+# that commit before the gates, and again once the sums are taken. So
+# sha256sum -c on the sum lines ties the port's programs and its disc to a
+# commit whose gates all passed. Two looks at the tree can't see an edit
+# made and undone between them
 ## run every gate, lint to dc-disc and test, at HEAD
 accept:
 	$(Q)rm -f build/accept.txt && mkdir -p build && state=$$($(ACCEPT_STATE)) || exit 1; \
@@ -1078,10 +1122,10 @@ accept:
 		echo "gate     $$status  $(ACCEPT_MAKE) $$gate" >> build/accept.txt || exit 1; \
 		[ $$status = 0 ] || exit $$status; \
 	done; \
+	$(ACCEPT_WHOLE) || exit 1; sums=$$(sha256sum $(ACCEPT_SUMS)) || exit 1; \
 	state=$$($(ACCEPT_STATE)) || exit 1; [ "$$state" = "$$commit" ] || \
-		{ echo 'changed  HEAD or the tree, as the gates ran' | tee -a build/accept.txt; exit 1; }; \
-	sums=$$(sha256sum $(ACCEPT_SUMS)) || exit 1; echo "$$sums" | sed 's/^/sum      /' >> build/accept.txt && \
-	echo accepted >> build/accept.txt && cat build/accept.txt
+		{ echo 'changed  HEAD or the tree, as accept ran' | tee -a build/accept.txt; exit 1; }; \
+	echo "$$sums" | sed 's/^/sum      /' >> build/accept.txt && echo accepted >> build/accept.txt && cat build/accept.txt
 
 .PHONY: all check relink shift offsets test progress lint format review stub-includes source clean help unpack dc dc-check dc-images dc-files dc-disc accept FORCE
 .DELETE_ON_ERROR:

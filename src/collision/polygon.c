@@ -219,6 +219,13 @@ static const Float size_reach2[WORLD_SIZE_CLASSES] = {
 static Bool find_model_heights_near(struct height_probe *probe,
                                     NJS_OBJECT *object, Uint32 flags);
 
+#ifdef NONMATCHING
+/* the tests here call polygon_normal, which engine/dc/unfused.c compiles
+ * with each product rounded on its own: inlined here, GCC would fuse one of
+ * each component's two products, and a flat face's normal would lose the
+ * exact 0 the shipped code gives it */
+#define triangle_normal polygon_normal
+#else
 /* polygon_normal's twin, which the tests here call */
 static void triangle_normal(const Float *v0, const Float *v1, const Float *v2,
                             Float *normal)
@@ -245,6 +252,7 @@ static void triangle_normal(const Float *v0, const Float *v1, const Float *v2,
     normal[1] = (ux * vz) - (uz * vx);
     normal[2] = (uy * vx) - (ux * vy);
 }
+#endif
 
 /* step to the meshset's next polygon or strip, and put its points through
  * the current matrix in strip->points. returns whether it is a strip whose

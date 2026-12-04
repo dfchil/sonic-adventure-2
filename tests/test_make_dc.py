@@ -9,6 +9,7 @@ import hashlib
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,7 +18,7 @@ from pathlib import Path
 import split
 from support import ROOT, SH_ELF as TOOLCHAIN
 from test_make import (COMMANDS, COMPILERS, LINUX, MACS, MOVED, PORT_GOALS, RAN, append, checkout, host,
-                       macos_sha256sum, make, replace, settle, stand_in)
+                       macos_sha256sum, make, replace, settle, stand_in, touch)
 
 # the toolchain's files make dc's stamps hash and its checks look for, by
 # their paths in SH_ELF
@@ -57,29 +58,41 @@ OBJCOPY = '#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\ncp "$1" "$2"\n'
 CENSUS = ('import sys\nfrom pathlib import Path\n'
           "lines = Path(sys.argv[1]).read_text().splitlines()\n"
           "Path(sys.argv[2]).write_text(''.join(line[2:] + '\\n' for line in lines if line.startswith('U ')))\n")
-# SH4ZAM's library as its fetch leaves it: a LICENSE, a header, and the SH-4
-# back end's C and assembly, which the build compiles, and the software back
-# end's C, which it leaves out. tools/SHA256SUMS gives each file its line,
-# and the fetch's record holds those lines
-LIBRARY = {f'tools/sh4zam/{path}': f'{path}\n' for path in ('LICENSE', 'include/sh4zam/a.h', 'source/sh4/a.c',
-                                                            'source/sh4/b.s', 'source/sw/c.c')}
-SUMS = ''.join(f'{hashlib.sha256(text.encode()).hexdigest()}  {path}\n' for path, text in LIBRARY.items())
+# SH4ZAM's library as its fetch leaves it: its guide for agents and its
+# LICENSE, documents the build neither compiles nor archives, a header, and
+# the SH-4 back end's C and assembly, which the build compiles, and the
+# software back end's C, which it leaves out. tools/SHA256SUMS gives each
+# file its line, and the fetch's record holds those lines
+LIBRARY = {f'tools/sh4zam/{path}': f'{path}\n' for path in ('AGENTS.md', 'LICENSE', 'include/sh4zam/a.h',
+                                                            'source/sh4/a.c', 'source/sh4/b.s', 'source/sw/c.c')}
+
+
+def pinned(library):
+    """tools/SHA256SUMS's line for each file of library, a pin of SH4ZAM's."""
+    return ''.join(f'{hashlib.sha256(text.encode()).hexdigest()}  {path}\n' for path, text in library.items())
+
+
+SUMS = pinned(LIBRARY)
+# engine/dc/divide.s's stand-in, which a stood-in GNU as copies to its object, and GNU as assembles to an object of
+# no symbol
+DIVIDE = '! the wrappers\n'
 # what make dc needs beyond a checkout(): the stood-in toolchain under
 # sh-elf/, build/shckit, which settle() dates after its sources, the census,
 # an empty config/imports.txt, which make dc-check reads, a
 # config/addresses.txt of no rows, which make dc and dc-check read, SH4ZAM's
-# files, and the repository's dc.mk and config/gcc.mk, which read the
-# toolchain through SH_ELF
+# files, the division's wrappers, a comment GNU as reads, which dc.mk
+# assembles and archives for every link, and the repository's dc.mk and
+# config/gcc.mk, which read the toolchain through SH_ELF
 NEEDS = {
     **{f'sh-elf/{path}': '' for path in SH_ELF_FILES}, f'sh-elf/{LIBGCC}': 'libgcc\n',
     'sh-elf/bin/sh-elf-gcc': GCC, 'sh-elf/bin/sh-elf-as': AS, 'sh-elf/bin/sh-elf-ar': AR,
     'sh-elf/bin/sh-elf-objcopy': OBJCOPY,
     'build/shckit': SHCKIT, 'build/tools/vendored.ok': '', 'tools/census.py': CENSUS, 'config/imports.txt': '',
     'config/addresses.txt': '# file  start  end  count  disposition, then the reason\n',
-    **LIBRARY, 'tools/SHA256SUMS': SUMS, 'tools/sh4zam/fetched.txt': SUMS,
+    **LIBRARY, 'tools/SHA256SUMS': SUMS, 'tools/sh4zam/fetched.txt': SUMS, 'engine/dc/divide.s': DIVIDE,
     'dc.mk': (ROOT / 'dc.mk').read_text(), 'config/gcc.mk': (ROOT / 'config/gcc.mk').read_text(),
     'config/dc_links.mk': (ROOT / 'config/dc_links.mk').read_text(),
-    'config/dreamcast.mk': 'DC_REPLACED :=\nDC_ADDED :=\n', 'config/parts.txt': 'src/ picture\nmodules/ picture\n',
+    'config/dreamcast.mk': 'DC_REPLACED :=\nDC_ADDED :=\n',
 }
 # make dc's settings in a test: the stood-in toolchain
 SH_ELF = 'SH_ELF=sh-elf'
@@ -92,6 +105,19 @@ SOURCES = {'src/main.c': 'main\n', 'modules/shared/a.c': 'a\n', 'modules/stg13/b
 SHCS = ('#ifdef NONMATCHING\nint twice(int x) { return x + x; }\n#else\n'
         '/* @asm open: a sum */\n#pragma inline_asm(twice)\nint twice(int x)\n{\n        RTS\n        ADD R4,R4\n}\n'
         '#endif\n')
+
+
+def retaining(root, wanted):
+    """Has the Makefile in root read the file at wanted back with its final
+    newline, as make 4.3 can a long file (Savannah #58497), whatever make
+    runs it: under --eval=MAKE_VERSION := 4.3, keep then takes the file's
+    text for changed, and batches it."""
+    source = root / 'Makefile'
+    before, line = source.read_text().split('keep = ', 1)
+    rule, after = line.split('\n', 1)
+    retained = '$(if $(filter ' + wanted + ',$1),$(retained_newline))'
+    source.write_text(before + 'define retained_newline\n\n\nendef\nkeep = '
+                      + rule.replace('$(file <$1)', '$(file <$1)' + retained) + '\n' + after)
 
 
 def stood_in(files=None):
@@ -120,6 +146,11 @@ def sums(root):
         digest, path = line.split('  ')
         result[path] = digest
     return result
+
+
+def fetches(output):
+    """The file of SH4ZAM's that each fetch make -n prints would write."""
+    return re.findall(r"'fetch' '(tools/sh4zam/[^']*)'", output)
 
 
 def commands(output):
@@ -198,6 +229,35 @@ class Host(unittest.TestCase):
             self.assertIn(run('1st_read'), output.splitlines())
             self.assertIn(run('stg13'), output.splitlines())
 
+    def test_holds_the_final_steps_to_config_images_mks_text_but_its_comments(self):
+        # build/dc/rules/config/images.mk.txt takes the makefile's place among each final step's prerequisites, as
+        # an ordinary one: make -p prints an order-only one after a |, and its date rebuilds nothing. make leaves it,
+        # date and all, for a comment, and rewrites it for a changed command
+        record = 'build/dc/rules/config/images.mk.txt'
+        targets = ('build/dc/images/1st_read.elf', 'build/dc/images/stg13.elf', 'build/dc/memory/stg13.txt',
+                   'build/dc/receipts/stg13.txt', 'build/dc/manifest.txt')
+        manifest = replace('config/images.mk', 'tools/dc_manifest.py $@', 'tools/dc_manifest.py -- $@')
+        with stood_in(IMAGES) as root:
+            status, rules = make(root, '-n', '-p', 'dc-images', SH_ELF)
+            self.assertEqual(status, 0, rules)
+            for target in targets:
+                lines = re.findall(rf'^{re.escape(target)}: (.*)$', rules, re.M)
+                self.assertTrue(lines, target)
+                needs = ' '.join(line.split('|')[0] for line in lines).split()
+                self.assertEqual((record in needs, 'config/images.mk' in needs), (True, False), target)
+            text = (root / record).read_text()
+            self.assertIn('$(DC_RESIDENT):', text)
+            self.assertNotIn('Final SH-4 programs', text)
+            for name, edit, kept in (('a comment', append('config/images.mk', '# a comment\n'), True),
+                                     ("the manifest's command", manifest, False)):
+                with self.subTest(name):
+                    before = ((root / record).stat().st_mtime_ns, (root / record).read_text())
+                    edit(root)
+                    status, output = make(root, '-n', 'dc-images', SH_ELF)
+                    self.assertEqual(status, 0, output)
+                    after = ((root / record).stat().st_mtime_ns, (root / record).read_text())
+                    self.assertEqual(after == before, kept, (before, after))
+
     def test_disc_asset_reaches_the_terrain_link_only_in_the_playable_build(self):
         files = {**SOURCES, 'config/stg13/symbols.txt': '0x8c500200 menu_cells\n',
                  'config/stg13/data.txt': '# layout comment\n0x8c500200 layout menu#cells\n',
@@ -209,6 +269,11 @@ class Host(unittest.TestCase):
             status, output = make(root, SH_ELF, '-n', 'dc-check')
             self.assertEqual(status, 0, output)
             self.assertIn('--content stg13', output)
+            # the report waits on the content's inventory, as the content does, so an input that leaves reaches it
+            status, rules = make(root, SH_ELF, '-n', '-p', 'dc-check')
+            self.assertEqual(status, 0, rules)
+            needs = ' '.join(re.findall(r'^build/dc/check/census/stg13\.txt: (.*)$', rules, re.M)).split()
+            self.assertIn('build/dc/content/stg13.in', needs)
             receipt = (root / 'build/dc/check/objects.txt').read_text().split()
             self.assertIn('build/dc/check/census/stg13-terrain.o', receipt)
             self.assertNotIn('build/dc/census/stg13-terrain.o', receipt)
@@ -229,6 +294,27 @@ class Host(unittest.TestCase):
             status, output = make(root, SH_ELF, '-n', 'build/dc/content/stg13.s')
             self.assertNotEqual(status, 0)
             self.assertIn('layouts/menu.txt', output)
+
+    def test_an_edit_to_the_link_rules_links_the_terrain_and_takes_the_census_again(self):
+        # config/dc_links.mk holds both recipes, and each depends on the file's text but its comment lines: a
+        # change to either command reaches both, and a comment neither
+        terrain, report = 'build/dc/census/stg13-terrain.o', 'build/dc/census/stg13.txt'
+        files = {**SOURCES, 'config/terrain.ld': '', 'sh-elf/bin/sh-elf-ld': AS,
+                 'config/dreamcast.mk': NEEDS['config/dreamcast.mk'] + 'DC_TERRAIN_LAYOUT := config/terrain.ld\n'}
+        linked = replace('config/dc_links.mk', '-EL -r -T $(DC_TERRAIN_LAYOUT)', '-EL -r -s -T $(DC_TERRAIN_LAYOUT)')
+        counted = replace('config/dc_links.mk', '$$(Q)python3 tools/census.py', '$$(Q)python3 -B tools/census.py')
+        edits = [('a comment', append('config/dc_links.mk', '# a comment\n'), False),
+                 ("the terrain's link", linked, True), ("the census's command", counted, True)]
+        for name, edit, runs in edits:
+            with self.subTest(name), stood_in(files) as root:
+                status, output = make(root, terrain, report, SH_ELF)
+                self.assertEqual(status, 0, output)
+                settle(root)
+                edit(root)
+                status, output = make(root, '-n', terrain, report, SH_ELF)
+                self.assertEqual(status, 0, output)
+                self.assertEqual(f'-o {terrain} build/dc/census/stg13.o' in output, runs, output)
+                self.assertEqual(f'tools/census.py {terrain} {report}' in output, runs, output)
 
     def test_check_checks_each_data_table_without_the_disc(self):
         files = {**SOURCES, 'config/stg13/symbols.txt': '0x8c500200 menu_cells\n',
@@ -308,6 +394,20 @@ class Compile(unittest.TestCase):
                          ['--isa=sh4', '--fatal-warnings', '--little', '--no-pad-sections', '-o',
                           'build/dc/modules/stg13/b.o', 'build/dc/modules/stg13/b.s'])
 
+    def test_compiles_a_drawing_source_of_an_unoptimized_route_at_its_level(self):
+        # main.c's route takes -optimize=0, and GCC_DRAWN keeps GCC's -O0 from a source that only draws, so that
+        # SH4ZAM's inline routines compile into it optimized
+        files = {'config/compilers.mk': COMPILERS + MOVED,
+                 'config/gcc.mk': NEEDS['config/gcc.mk'] + 'GCC_DRAWN := src/main.c\n'}
+        with stood_in(files) as root:
+            status, output = make(root, '-n', 'dc', SH_ELF)
+        self.assertEqual(status, 0, output)
+        self.assertEqual([word for word in commands(output)['build/dc/src/main.o'] if word.startswith('-O')],
+                         ['-Os'])
+        # the tree's own list names sources the tree holds
+        drawn = re.search(r'^GCC_DRAWN := (.*)$', (ROOT / 'config/gcc.mk').read_text(), re.M).group(1).split()
+        self.assertEqual([name for name in drawn if not (ROOT / name).is_file()], [])
+
     def test_compiles_each_hot_source_at_o2(self):
         hot = {'config/1st_read/splits.txt': ('file 1ST_READ.BIN\nP 0x8c010000 0x8c010200\n'
                                               'src/main.c P 0x8c010000 0x8c010040\n'
@@ -374,6 +474,20 @@ class Compile(unittest.TestCase):
         self.assertIn('python3 tools/tags.py --abi --contract twice:R8 src/main.c', output)
         self.assertIn('python3 tools/tags.py --abi --contract b:abi modules/stg13/b.src', output)
 
+    def test_compiles_a_source_its_images_data_list_gains_in_its_order_and_relinks_that_image_alone(self):
+        # a.c joins stg13's own list after a build: its object compiles again under GCC_DATA_FLAGS, which keep
+        # each datum of it, in its order, and stg13's census links again. main.c, on no list, builds nothing
+        with stood_in() as root:
+            status, output = make(root, 'dc', SH_ELF)
+            self.assertEqual(status, 0, output)
+            settle(root)
+            (root / 'config/stg13/data_sources.txt').write_text('modules/shared/a.c\n')
+            status, output = make(root, '-n', 'dc', SH_ELF)
+        self.assertEqual(status, 0, output)
+        built = commands(output)
+        self.assertEqual({path[len('build/dc/'):] for path in built}, {'modules/shared/a.o', 'census/stg13.o'}, output)
+        self.assertIn('-fno-toplevel-reorder', built['build/dc/modules/shared/a.o'])
+
     def test_fails_each_compile_and_each_census_link_on_a_warning(self):
         with stood_in() as root:
             status, output = make(root, '-n', 'dc', SH_ELF)
@@ -399,6 +513,8 @@ class Compile(unittest.TestCase):
             ('the warnings', replace('config/gcc.mk', '-Wno-switch ', ''), (),
              {'src/main.o', 'modules/shared/a.o', 'sh4zam/sh4/a.o', 'census/1st_read.o', 'census/stg13.o'}),
             ('a comment in config/gcc.mk', append('config/gcc.mk', '# a comment\n'), (), set()),
+            ('a comment in the Makefile', append('Makefile', '# a comment\n'), (), set()),
+            ('a comment in dc.mk', append('dc.mk', '# a comment\n'), (), set()),
         ]
         for name, edit, given, rebuilt in edits:
             with self.subTest(name), stood_in() as root:
@@ -411,74 +527,87 @@ class Compile(unittest.TestCase):
                 self.assertEqual({path[len('build/dc/'):] for path in commands(output)}, rebuilt, output)
 
 
-class Floats(unittest.TestCase):
-    # modules/shared/a.c, play's, and src/main.c, picture's
-    PARTS = {'config/parts.txt': 'src/ picture\nmodules/ play\n'}
+# GCC's flags that set how it takes floats
+FLOAT_FLAG = re.compile(r'-f(no-)?(fast-math|finite-math-only|fp-contract=.*|math-errno|trapping-math|rounding-math|'
+                        r'unsafe-math-optimizations|associative-math|reciprocal-math|signed-zeros|cx-limited-range)$'
+                        r'|-m(no-)?ieee$')
+# game C's float flags, in their order
+GAME_FLOATS = ['-ffast-math', '-ffp-contract=fast', '-mno-ieee']
 
-    def test_compiles_a_play_source_through_the_float_pass_under_contraction_and_any_other_as_before(self):
-        with stood_in(self.PARTS) as root:
+
+def link_time(words):
+    """Whether a compile's words put its object in the link-time compile: the last of -flto, -flto=COUNT or
+    -flto=MODE and -fno-lto decides, as it does for GCC. -flto-partition= and its kin choose how a link-time
+    compile is cut, and put no object in one."""
+    on = False
+    for word in words:
+        if word == '-flto' or word.startswith('-flto='):
+            on = True
+        elif word == '-fno-lto':
+            on = False
+    return on
+
+
+class Floats(unittest.TestCase):
+    def test_compiles_game_c_data_and_each_images_link_under_game_floats_and_sh4zam_under_its_own(self):
+        # game C's objects, a data source's, which stays out of the link-time compile, and the code that compile
+        # writes for each image take one set of float flags: -ffast-math -ffp-contract=fast -mno-ieee. SH4ZAM's
+        # archive takes -ffast-math alone, and none of game C's
+        with stood_in({'config/data_sources.txt': 'modules/shared/a.c\n'}) as root:
             status, output = make(root, '-n', 'dc', SH_ELF)
         self.assertEqual(status, 0, output)
         built = commands(output)
-        preprocessed, compiled = built['build/dc/modules/shared/a.i'], built['build/dc/modules/shared/a.o']
-        self.assertEqual((preprocessed[preprocessed.index('-E') + 1:], compiled[-1]),
-                         (['-o', 'build/dc/modules/shared/a.i', 'modules/shared/a.c'], 'build/dc/modules/shared/a.i)'))
-        self.assertIn('python3 tools/floats.py --shc r13 --system tools/sh4zam/include build/dc/modules/shared/a.i',
-                      output)
-        # GCC_FUSING after GCCFLAGS' -ffp-contract=off, in the compile alone
-        self.assertEqual([word for word in compiled if word.startswith('-ffp-contract')],
-                         ['-ffp-contract=off', '-ffp-contract=on'])
-        self.assertEqual([word for word in preprocessed if word.startswith('-ffp-contract')], ['-ffp-contract=off'])
-        main = built['build/dc/src/main.o']
-        self.assertEqual(([word for word in main if word.startswith('-ffp-contract')], main[-1]),
-                         (['-ffp-contract=off'], 'src/main.c'))
-        self.assertNotIn('build/dc/src/main.i', built)
+        for target in ('modules/shared/a.o', 'src/main.o', 'census/1st_read.o', 'census/stg13.o'):
+            self.assertEqual([word for word in built[f'build/dc/{target}'] if FLOAT_FLAG.match(word)], GAME_FLOATS,
+                             target)
+        self.assertEqual((link_time(built['build/dc/src/main.o']), link_time(built['build/dc/modules/shared/a.o'])),
+                         (True, False))
+        self.assertEqual([word for word in built['build/dc/sh4zam/sh4/a.o'] if FLOAT_FLAG.match(word)],
+                         ['-ffast-math'])
 
-    def test_runs_the_pass_and_keeps_no_preprocessed_c(self):
-        with stood_in(self.PARTS) as root:
-            status, output = make(root, 'dc', SH_ELF)
-            self.assertEqual(status, 0, output)
-            self.assertIn('  gcc    modules/shared/a.c (play)\n', output)
-            self.assertTrue((root / 'build/dc/modules/shared/a.o').exists())
-            self.assertFalse((root / 'build/dc/modules/shared/a.i').exists())
-
-    def test_builds_again_each_play_object_once_the_pass_changes_and_nothing_else(self):
-        # and the census of each image that places one
-        with stood_in(self.PARTS) as root:
-            status, output = make(root, 'dc', SH_ELF)
-            self.assertEqual(status, 0, output)
-            settle(root)
-            append('tools/float_fuse.py', '# more\n')(root)
+    def test_compiles_a_source_gcc_unfused_names_with_no_contraction_outside_the_link_time_compile(self):
+        # a producer whose products must round apart turns fast-math and contraction off after game C's set, and
+        # its object stays out of the link-time compile, which would inline it under its callers' contraction
+        files = {'engine/dc/apart.c': '',
+                 'config/dreamcast.mk': 'DC_REPLACED :=\nDC_ADDED := 1st_read:engine/dc/apart.c\n',
+                 'config/gcc.mk': NEEDS['config/gcc.mk'] + 'GCC_UNFUSED := engine/dc/apart.c\n'}
+        with stood_in(files) as root:
             status, output = make(root, '-n', 'dc', SH_ELF)
         self.assertEqual(status, 0, output)
-        self.assertEqual({path[len('build/dc/'):] for path in commands(output)},
-                         {'modules/shared/a.i', 'modules/shared/a.o', 'census/stg13.o'})
+        built = commands(output)
+        apart = built['build/dc/engine/dc/apart.o']
+        self.assertEqual([word for word in apart if FLOAT_FLAG.match(word)],
+                         [*GAME_FLOATS, '-fno-fast-math', '-ffp-contract=off'])
+        self.assertEqual((link_time(apart), link_time(built['build/dc/src/main.o'])), (False, True))
+        # the tree's own list names sources the tree holds
+        unfused = re.search(r'^GCC_UNFUSED := (.*)$', (ROOT / 'config/gcc.mk').read_text(), re.M).group(1).split()
+        self.assertEqual([name for name in unfused if not (ROOT / name).is_file()], [])
 
-    def test_builds_a_play_object_again_once_its_source_moves_to_a_route_the_pass_reads_otherwise(self):
-        # the aggressive route's release, includes and GCC flags are the game's, and only -aggressive=2, which the
-        # pass reads, tells them apart: a.c's object builds again under it, and its census, and the pass takes the
-        # flag
-        routes = {**self.PARTS, 'config/compilers.mk': COMPILERS + (
-            'aggressive.release  := R13\naggressive.flags    := -cpu=sh4 -speed -aggressive=2\n'
-            'aggressive.includes := sdk/include,src,modules\naggressive.sources  :=\n'
-            'game.sources := $(filter-out $(aggressive.sources),$(game.sources))\nROUTES += aggressive\n')}
-        with stood_in(routes) as root:
-            status, output = make(root, 'dc', SH_ELF)
-            self.assertEqual(status, 0, output)
-            settle(root)
-            replace('config/compilers.mk', 'aggressive.sources  :=', 'aggressive.sources  := modules/shared/a.c')(root)
-            status, output = make(root, '-n', 'dc', SH_ELF)
-        self.assertEqual(status, 0, output)
-        self.assertEqual({path[len('build/dc/'):] for path in commands(output)},
-                         {'modules/shared/a.i', 'modules/shared/a.o', 'census/stg13.o'})
-        self.assertIn('python3 tools/floats.py --shc r13 -aggressive=2 --system tools/sh4zam/include '
-                      'build/dc/modules/shared/a.i', output)
+    def test_reads_the_link_time_compile_as_gcc_does(self):
+        # the last of -flto, with or without a count or a mode, and -fno-lto decides. a partition option alone
+        # leaves an object out, so game C that lost -flto for one would fail the checks above
+        for words, taken in ((['-flto'], True), (['-flto=1'], True), (['-flto=auto'], True),
+                             (['-flto', '-fno-lto'], False), (['-fno-lto', '-flto=jobserver'], True),
+                             (['-flto-partition=one'], False), (['-flto-partition=one', '-flto'], True),
+                             (['-O2'], False)):
+            with self.subTest(words=words):
+                self.assertEqual(link_time(words), taken)
 
-    def test_stops_on_a_c_source_no_row_of_config_parts_txt_gives_a_bin(self):
-        with stood_in({'config/parts.txt': 'src/ picture\n'}) as root:
-            status, output = make(root, '-n', 'dc', SH_ELF)
-        self.assertNotEqual(status, 0, output)
-        self.assertIn('tools/parts.py: no bin for each C source of the routes', output)
+    def test_takes_an_object_into_the_link_time_compile_by_an_lto_option_with_a_count_or_a_mode(self):
+        # a data source's object or a GCC_UNFUSED source's that takes -flto with a count or a mode holds GCC's
+        # intermediate code, and joins the link-time compile as one that takes -flto alone does
+        for flag in ('-flto=1', '-flto=auto'):
+            files = {'engine/dc/apart.c': '', 'config/data_sources.txt': 'modules/shared/a.c\n',
+                     'config/dreamcast.mk': 'DC_REPLACED :=\nDC_ADDED := 1st_read:engine/dc/apart.c\n',
+                     'config/gcc.mk': NEEDS['config/gcc.mk'] + 'GCC_UNFUSED := engine/dc/apart.c\n'
+                     f'GCC_UNFUSED_FLAGS += {flag}\nGCC_DATA_FLAGS += {flag}\n'}
+            with self.subTest(flag=flag), stood_in(files) as root:
+                status, output = make(root, '-n', 'dc', SH_ELF)
+                self.assertEqual(status, 0, output)
+                built = commands(output)
+                for target in ('engine/dc/apart.o', 'modules/shared/a.o'):
+                    self.assertIn(flag, built[f'build/dc/{target}'], target)
+                    self.assertTrue(link_time(built[f'build/dc/{target}']), target)
 
 
 class Census(unittest.TestCase):
@@ -490,8 +619,8 @@ class Census(unittest.TestCase):
             self.assertEqual((census / '1st_read.in').read_text(), 'build/dc/src/main.o\n')
             self.assertEqual((census / 'stg13.in').read_text(),
                              'build/dc/modules/shared/a.o build/dc/modules/stg13/b.o\n')
-            # each image's link takes its objects, the archive and libgcc.a
-            archive = 'build/dc/sh4zam/sh4/a.o\nbuild/dc/sh4zam/sh4/b.o\n'
+            # each image's link takes its objects, SH4ZAM's archive, the division's and libgcc.a
+            archive = 'build/dc/sh4zam/sh4/a.o\nbuild/dc/sh4zam/sh4/b.o\nbuild/dc/engine/dc/divide.o\n'
             self.assertEqual((census / 'stg13.o').read_text(), f'a\nU stray\nb\n{archive}libgcc\n')
             self.assertEqual((census / '1st_read.o').read_text(), f'main\n{archive}libgcc\n')
             self.assertEqual((census / 'stg13.txt').read_text(), 'stray\n')
@@ -501,12 +630,43 @@ class Census(unittest.TestCase):
         self.assertIn('python3 tools/census.py build/dc/census/stg13.o build/dc/census/stg13.txt --main '
                       'build/dc/census/1st_read.o --symbols config/1st_read/symbols.txt\n', output)
         self.assertIn('python3 tools/census.py build/dc/census/1st_read.o build/dc/census/1st_read.txt\n', output)
+        # GCC_LTO_LINK ends with the wrap of each routine GCC_WRAPPED names, and the link takes the wrappers' archive
+        # between SH4ZAM's and libgcc.a
         link = commands(output)['build/dc/census/stg13.o']
-        self.assertEqual(link[link.index('-g0') + 1:], ['-r', '-nostdlib', '-flinker-output=nolto-rel', '-o',
+        self.assertEqual(link[link.index('-g0') + 1:], ['-Wl,--wrap=__sdivsi3_i4i', '-Wl,--wrap=__udivsi3_i4i', '-r',
+                                                       '-nostdlib', '-flinker-output=nolto-rel', '-o',
                                                        'build/dc/census/stg13.o', '@build/dc/census/stg13.in',
-                                                       'build/dc/sh4zam/libsh4zam.a', 'sh-elf/lib/gcc/sh-elf/*/libgcc.a'])
+                                                       'build/dc/sh4zam/libsh4zam.a', 'build/dc/engine/dc/libdivide.a',
+                                                       'sh-elf/lib/gcc/sh-elf/*/libgcc.a'])
         self.assertIn('-flto-partition=1to1', link)
 
+
+    def test_assembles_and_archives_the_wrappers_again_once_their_command_changes_and_on_no_other_edit(self):
+        # build/dc/engine/dc/divide.cmd holds GAS_CHECKS and the text of dc_divide_as, and libdivide.cmd the text of
+        # dc_divide_ar. A census links again once the archive does, and once GCC_WRAPPED, which GCC_LTO_LINK takes,
+        # names another routine
+        assembled, archive, linked = 'build/dc/engine/dc/divide.o', 'build/dc/engine/dc/libdivide.a', \
+            'build/dc/census/stg13.o'
+        edits = [('a comment in dc.mk', append('dc.mk', '# a comment\n'), False, False, False),
+                 ('a comment in config/gcc.mk', append('config/gcc.mk', '# a comment\n'), False, False, False),
+                 ("GNU as's checks", replace('config/gcc.mk', 'GAS_CHECKS := --isa=sh4 ', 'GAS_CHECKS := --isa=sh4a '),
+                  True, True, True),
+                 ("the archive's command", replace('dc.mk', 'rcsD $@ $(DC_DIVIDE_OBJ)', 'rcsDv $@ $(DC_DIVIDE_OBJ)'),
+                  False, True, True),
+                 ('the wrapped routines', replace('config/gcc.mk', 'GCC_WRAPPED := __sdivsi3_i4i __udivsi3_i4i',
+                                                  'GCC_WRAPPED := __sdivsi3_i4i'), False, False, True)]
+        for name, edit, assembles, archives, links in edits:
+            with self.subTest(name), stood_in(SOURCES) as root:
+                status, output = make(root, 'dc', SH_ELF)
+                self.assertEqual(status, 0, output)
+                settle(root)
+                edit(root)
+                status, output = make(root, '-n', 'dc', SH_ELF)
+                self.assertEqual(status, 0, output)
+                built = commands(output)
+                self.assertEqual(assembled in built, assembles, output)
+                self.assertEqual(bool(re.search(rf'sh-elf-ar \S+ {re.escape(archive)} ', output)), archives, output)
+                self.assertEqual(linked in built, links, output)
 
     def test_lto_budget_reaches_the_terminal_link(self):
         target = 'build/dc/census/stg13.o'
@@ -613,18 +773,37 @@ class Census(unittest.TestCase):
         self.assertEqual(status, 0, output)
         self.assertIn(content, output)
 
+    def test_assembles_the_content_again_once_its_command_changes_and_on_no_other_edit(self):
+        # build/dc/content/stg13.cmd holds GAS_CHECKS and the text of dc_content_as
+        provider = 'modules/shared/a'
+        decoded, assembled = 'build/orig/SONIC2/STG13.BIN', 'build/dc/content/stg13.o'
+        files = {**SOURCES, 'config/bodies.mk': (ROOT / 'config/bodies.mk').read_text(),
+                 f'{provider}.c': 'const char names[4];\n', f'offsets/{provider}.txt': 'datum names C 0x00000000 4\n',
+                 'config/stg13/data.txt': f'0x8c500200 names land_filenames {provider}.c 4\n',
+                 'config/stg13/symbols.txt': '0x8c500200 names\n', 'orig/SONIC2/STG13.PRS': ''}
+        edits = [('a comment in dc.mk', append('dc.mk', '# a comment\n'), False),
+                 ('a comment in config/gcc.mk', append('config/gcc.mk', '# a comment\n'), False),
+                 ("GNU as's checks", replace('config/gcc.mk', 'GAS_CHECKS := --isa=sh4 ', 'GAS_CHECKS := --isa=sh4a '),
+                  True)]
+        for name, edit, assembles in edits:
+            with self.subTest(name), stood_in(files) as root:
+                status, output = make(root, SH_ELF, '-n', '-o', decoded, assembled)
+                self.assertEqual(status, 0, output)
+                (root / 'build/dc/content/stg13.s').write_text('')
+                settle(root)
+                status, output = make(root, SH_ELF, '-o', decoded, assembled)
+                self.assertEqual(status, 0, output)
+                settle(root)
+                edit(root)
+                status, output = make(root, SH_ELF, '-n', '-o', decoded, assembled)
+                self.assertEqual(status, 0, output)
+                self.assertEqual(assembled in commands(output), assembles, output)
+
     def test_make_43_retained_newline_does_not_rewrite_a_census_command(self):
         with stood_in(SOURCES) as root:
             # Exercise the 4.3 read result without depending on the host allocator or make version.
-            source = root / 'Makefile'
-            text = source.read_text()
             wanted = 'build/dc/census/stg13.cmd'
-            start = 'keep = '
-            before, line = text.split(start, 1)
-            rule, after = line.split('\n', 1)
-            retained = '$(if $(filter ' + wanted + ',$1),$(retained_newline))'
-            source.write_text(before + 'define retained_newline\n\n\nendef\n' + start
-                              + rule.replace('$(file <$1)', '$(file <$1)' + retained) + '\n' + after)
+            retaining(root, wanted)
             settle(root)
             args = (SH_ELF, '--eval=MAKE_VERSION := 4.3', 'build/dc/census/stg13.txt')
             status, output = make(root, *args)
@@ -700,6 +879,29 @@ class Check(unittest.TestCase):
             for obj in (check_obj, real_obj):
                 self.assertEqual(built[obj][-3:], ['-include', f'{stage}.c', f'build/dc/{stage}.lists.c'])
 
+    def test_compiles_a_body_sources_object_again_once_dc_body_changes_and_on_no_other_edit_to_dc_mk(self):
+        # the object's .cmd file holds dc_body's text, which gives the object its search path. The object and the
+        # disc-free census that links it build again for a new search path, and for a comment nothing does
+        stage = 'modules/shared/a'
+        check_obj = f'build/dc/check/{stage}.o'
+        settings = (SH_ELF, f'--eval=override BODY_C := {stage}.c')
+        bodies = f'body_root = $2/modules\nbody_includes = $2/{stage}/values.inc\n'
+        lists = "import sys\nfrom pathlib import Path\nPath(sys.argv[2]).write_text('')\n"
+        searched = replace('dc.mk', '$(comma)$(call body_root,$1,build/stub)\n',
+                           '$(comma)$(call body_root,$1,build/stub),sdk/include\n')
+        edits = [('a comment', append('dc.mk', '# a comment\n'), set()),
+                 ('the search path', searched, {check_obj, 'build/dc/check/census/stg13.o'})]
+        for name, edit, rebuilt in edits:
+            with self.subTest(name), stood_in({**SOURCES, 'config/bodies.mk': bodies, 'tools/polygon_lists.py': lists,
+                                               f'build/stub/{stage}/values.inc': '0\n'}) as root:
+                status, output = make(root, 'dc-check', *settings)
+                self.assertEqual(status, 0, output)
+                settle(root)
+                edit(root)
+                status, output = make(root, '-n', 'dc-check', *settings)
+                self.assertEqual(status, 0, output)
+                self.assertEqual(set(commands(output)), rebuilt, output)
+
     def test_fails_on_a_number_for_ram_that_no_row_of_config_addresses_txt_explains(self):
         # a header and a stub body each hold one. make dc-check reads the stub body, and make dc the full build's.
         # The check reads the body's kind from a.c's declarations. make fails on a source that includes a body
@@ -738,7 +940,8 @@ class Check(unittest.TestCase):
         expected = [f'sh-elf/{name}' for name in [*tools, LIBGCC]]
         expected += [f'build/dc/census/{image}.{ext}' for image in ('1st_read', 'stg13') for ext in ('cmd', 'o', 'txt')]
         expected += ['build/dc/modules/shared/a.o', 'build/dc/modules/stg13/b.o', 'build/dc/sh4zam/libsh4zam.a',
-                     'build/dc/sh4zam/sh4/a.o', 'build/dc/sh4zam/sh4/b.o', 'build/dc/src/main.o']
+                     'build/dc/sh4zam/sh4/a.o', 'build/dc/sh4zam/sh4/b.o', 'build/dc/src/main.o',
+                     'build/dc/engine/dc/divide.o', 'build/dc/engine/dc/libdivide.a']
         self.assertEqual([line.split('  ')[1] for line in lines], sorted(expected))
 
     def test_fails_on_each_name_a_census_holds_that_no_row_of_its_image_expects(self):
@@ -874,24 +1077,107 @@ class Sh4zam(unittest.TestCase):
             self.assertEqual({path: (root / path).read_text() for path in LIBRARY}, LIBRARY)
             self.assertFalse((root / 'ran').exists())
 
-    def test_fetches_every_file_again_for_another_pin(self):
-        with stood_in({'tools/sh4zam/old.h': '', 'tools/sh4zam/fetched.txt': 'another pin\n'}) as root:
+    def test_fetches_for_another_pin_each_file_that_is_missing_or_holds_another_hash_and_no_other(self):
+        # the last fetch was another pin's: it left a.h other bytes and no b.s, and each other file as this pin has it
+        with stood_in({'tools/sh4zam/include/sh4zam/a.h': "another pin's\n",
+                       'tools/sh4zam/fetched.txt': 'another pin\n'}) as root:
+            (root / 'tools/sh4zam/source/sh4/b.s').unlink()
             status, output = make(root, '-n', 'dc', SH_ELF)
         self.assertEqual(status, 0, output)
-        self.assertEqual(output.count("'fetch' 'tools/sh4zam/"), len(LIBRARY), output)
+        self.assertEqual(sorted(fetches(output)), ['tools/sh4zam/include/sh4zam/a.h', 'tools/sh4zam/source/sh4/b.s'],
+                         output)
+
+    def test_fetches_every_file_for_another_pin_on_a_host_whose_sha256sum_hashes_none(self):
+        # make learns which files are in place from sha256sum's lines, so one that prints none leaves none in place
+        with stood_in({'tools/sh4zam/fetched.txt': 'another pin\n'}) as root:
+            stand_in(root, 'bin/sha256sum', '#!/bin/sh\nexit 1\n')
+            status, output = make(root, '-n', 'tools/sh4zam/fetched.txt', SH_ELF,
+                                  path=f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}')
+        self.assertEqual(status, 0, output)
+        self.assertEqual(sorted(fetches(output)), sorted(LIBRARY), output)
+
+    def test_leaves_a_file_another_pin_keeps_its_date_and_compiles_again_only_what_reads_a_file_it_changes(self):
+        # main.o reads a.h, as the .d file GCC writes for it says. A pin that changes the guide alone, or adds a
+        # document, compiles nothing. One that changes a.h compiles main.o again and what links it, and one that
+        # changes a source of the library its object. Each fetches the file it changes and leaves every other its date
+        header, guide = 'tools/sh4zam/include/sh4zam/a.h', 'tools/sh4zam/AGENTS.md'
+        pins = [
+            ('the guide', {**LIBRARY, guide: 'a later guide\n'}, [guide], set()),
+            ('a new document', {**LIBRARY, 'tools/sh4zam/NOTES.md': 'notes\n'}, ['tools/sh4zam/NOTES.md'], set()),
+            ('a header', {**LIBRARY, header: 'a later header\n'}, [header], {'src/main.o', 'census/1st_read.o'}),
+            ('a source', {**LIBRARY, 'tools/sh4zam/source/sh4/a.c': 'a later source\n'},
+             ['tools/sh4zam/source/sh4/a.c'], {'sh4zam/sh4/a.o', 'census/1st_read.o', 'census/stg13.o'}),
+        ]
+        for name, library, fetched, rebuilt in pins:
+            copy = {f'copy/{path[len("tools/sh4zam/"):]}': text for path, text in library.items()}
+            with self.subTest(name), stood_in(copy) as root:
+                status, output = make(root, 'dc', SH_ELF)
+                self.assertEqual(status, 0, output)
+                append('build/dc/src/main.d', f'build/dc/src/main.o: {header}\n')(root)
+                # make knows another pin by its lines, not by the date of tools/SHA256SUMS
+                (root / 'tools/SHA256SUMS').write_text(pinned(library))
+                settle(root)
+                dates = {path: (root / path).stat().st_mtime_ns for path in LIBRARY}
+                status, output = make(root, '-n', 'dc', SH_ELF, 'SH4ZAM=copy')
+                self.assertEqual(status, 0, output)
+                self.assertEqual(fetches(output), fetched, output)
+                self.assertEqual({path[len('build/dc/'):] for path in commands(output)}, rebuilt, output)
+                status, output = make(root, 'dc', SH_ELF, 'SH4ZAM=copy')
+                self.assertEqual(status, 0, output)
+                steps = [line.split() for line in output.splitlines()]
+                self.assertEqual([step for step in steps if step[0] == 'fetch'], [['fetch', path] for path in fetched])
+                if not rebuilt:
+                    # the fetch is the run's one step
+                    self.assertEqual(len(steps), len(fetched), output)
+                self.assertEqual({path: (root / path).read_text() for path in library}, library)
+                self.assertEqual({path: (root / path).stat().st_mtime_ns for path in LIBRARY if path not in fetched},
+                                 {path: date for path, date in dates.items() if path not in fetched})
+                self.assertEqual((root / 'tools/sh4zam/fetched.txt').read_text(), pinned(library))
+                self.assertEqual(make(root, 'dc', SH_ELF), (0, "make: Nothing to be done for 'dc'.\n"))
+
+    def test_fetches_after_a_run_cut_short_each_file_the_run_left_and_none_it_put_in_place(self):
+        # the copy's LICENSE holds another hash and curl fails, so the run stops there, after the guide
+        copy = {f'copy/{path[len("tools/sh4zam/"):]}': text for path, text in LIBRARY.items()}
+        with stood_in({**copy, 'copy/LICENSE': 'other\n'}) as root:
+            for path in LIBRARY:
+                (root / path).unlink()
+            stand_in(root, 'bin/curl', '#!/bin/sh\nexit 1\n')
+            status, output = make(root, 'dc', SH_ELF, 'SH4ZAM=copy',
+                                  path=f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}')
+            self.assertNotEqual(status, 0, output)
+            self.assertEqual((root / 'tools/sh4zam/AGENTS.md').read_text(), 'AGENTS.md\n')
+            self.assertFalse((root / 'tools/sh4zam/fetched.txt').exists())
+            status, output = make(root, '-n', 'dc', SH_ELF)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(sorted(fetches(output)), sorted(set(LIBRARY) - {'tools/sh4zam/AGENTS.md'}), output)
 
     def test_removes_each_file_and_link_the_pin_no_longer_lists_by_its_whole_path(self):
+        # a name with a newline in it is one path, not a second one in the checkout
         copy = {f'copy/{path[len("tools/sh4zam/"):]}': text for path, text in LIBRARY.items()}
-        with stood_in({**copy, 'tools/sh4zam/old notes.txt': '', 'notes.txt': 'kept\n', 'elsewhere.h': 'kept\n',
-                       'tools/sh4zam/fetched.txt': 'another pin\n'}) as root:
+        with stood_in({**copy, 'tools/sh4zam/old notes.txt': '', 'tools/sh4zam/old\nnotes.txt': '',
+                       'notes.txt': 'kept\n', 'elsewhere.h': 'kept\n', 'tools/sh4zam/fetched.txt': 'another pin\n'}) \
+                as root:
             (root / 'tools/sh4zam/include/old.h').symlink_to('../../../elsewhere.h')
             status, output = make(root, 'tools/sh4zam/fetched.txt', SH_ELF, 'SH4ZAM=copy')
             self.assertEqual(status, 0, output)
             self.assertFalse((root / 'tools/sh4zam/old notes.txt').exists())
+            self.assertFalse((root / 'tools/sh4zam/old\nnotes.txt').exists())
             self.assertFalse((root / 'tools/sh4zam/include/old.h').is_symlink())
             self.assertEqual([(root / path).read_text() for path in ('notes.txt', 'elsewhere.h')], ['kept\n'] * 2)
             self.assertEqual({path: (root / path).read_text() for path in LIBRARY}, LIBRARY)
             self.assertEqual((root / 'tools/sh4zam/fetched.txt').read_text(), SUMS)
+
+    def test_writes_no_record_of_the_fetch_where_find_fails_in_tools_sh4zam(self):
+        # as it does where a directory under tools/sh4zam/ can't be read
+        with stood_in({'tools/sh4zam/fetched.txt': 'another pin\n'}) as root:
+            stand_in(root, 'bin/find', '#!/bin/sh\n[ "$1" != tools/sh4zam ] || '
+                     '{ echo "find: tools/sh4zam/x: Permission denied" >&2; exit 1; }\n'
+                     f'exec {shlex.quote(shutil.which("find"))} "$@"\n')
+            status, output = make(root, 'tools/sh4zam/fetched.txt', SH_ELF,
+                                  path=f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}')
+            self.assertNotEqual(status, 0, output)
+            self.assertIn('tools/sh4zam/x: Permission denied', output)
+            self.assertFalse((root / 'tools/sh4zam/fetched.txt').exists())
 
     def test_removes_nothing_where_tools_sha256sums_names_no_file_of_sh4zams(self):
         for name, sums in (('missing', None), ('no line', '')):
@@ -911,12 +1197,34 @@ class Sh4zam(unittest.TestCase):
             (root / 'tools/sh4zam/include/sh4zam/a.h').write_text('edited\n')
             status, output = make(root, 'tools/sh4zam/fetched.txt', SH_ELF)
             self.assertNotEqual(status, 0, output)
-            self.assertIn('tools/sh4zam: a file differs from its line of tools/SHA256SUMS; make fetches every file '
-                          'again', output)
+            self.assertIn('tools/sh4zam: a file differs from its line of tools/SHA256SUMS; make fetches it again',
+                          output)
             self.assertFalse((root / 'tools/sh4zam/fetched.txt').exists())
             status, output = make(root, '-n', 'dc', SH_ELF)
         self.assertEqual(status, 0, output)
-        self.assertEqual(output.count("'fetch' 'tools/sh4zam/"), len(LIBRARY), output)
+        self.assertEqual(fetches(output), ['tools/sh4zam/include/sh4zam/a.h'], output)
+
+    def test_archives_again_without_the_member_of_a_source_another_pin_drops(self):
+        # ar r adds and replaces the members it names and keeps every other, as this archiver does. A pin that drops
+        # b.s leaves b.o in build/dc/, and the archive rewritten of a.o alone, as is each census that links it
+        keeping = ('#!/bin/sh\nshift\nout=$1\nshift\n'
+                   '{ [ ! -f "$out" ] || cat "$out"; printf "%s\\n" "$@"; } | sort -u > "$out.new" && '
+                   'mv "$out.new" "$out"\n')
+        archive = 'build/dc/sh4zam/libsh4zam.a'
+        with stood_in({'sh-elf/bin/sh-elf-ar': keeping}) as root:
+            status, output = make(root, 'dc', SH_ELF)
+            self.assertEqual(status, 0, output)
+            self.assertEqual((root / archive).read_text(), 'build/dc/sh4zam/sh4/a.o\nbuild/dc/sh4zam/sh4/b.o\n')
+            (root / 'tools/SHA256SUMS').write_text(pinned({path: text for path, text in LIBRARY.items()
+                                                           if path != 'tools/sh4zam/source/sh4/b.s'}))
+            settle(root)
+            status, output = make(root, 'dc', SH_ELF)
+            self.assertEqual(status, 0, output)
+            self.assertFalse((root / 'tools/sh4zam/source/sh4/b.s').exists())
+            self.assertTrue((root / 'build/dc/sh4zam/sh4/b.o').exists())
+            self.assertEqual((root / archive).read_text(), 'build/dc/sh4zam/sh4/a.o\n')
+            for image in ('1st_read', 'stg13'):
+                self.assertNotIn('sh4/b.o', (root / f'build/dc/census/{image}.o').read_text(), image)
 
     def test_assembles_a_pins_assembly_though_its_old_c_of_one_stem_is_still_in_place(self):
         with stood_in({'tools/sh4zam/source/sh4/b.c': 'b\n'}) as root:
@@ -978,6 +1286,32 @@ class Toolchain(unittest.TestCase):
         for source in ('binutils/binutils-2.47.tar.xz', 'gcc/gcc-16.2.0/gcc-16.2.0.tar.xz', 'mpc/mpc-1.3.1.tar.gz'):
             self.assertIn(f'https://ftp.gnu.org/gnu/{source}', output)
         self.assertIn('--enable-lto', output)
+
+    def test_unpacks_no_toolchain_source_until_each_holds_its_pins_bytes(self):
+        # curl writes the name the URL ends in, and each source's line of tools/SHA256SUMS pins those bytes. With
+        # each line right, the recipe reaches tar, which stops it. With one wrong, it stops at that source's fetch,
+        # leaves the source out of tools/sh-elf.src/, and unpacks none
+        sources = [line.split()[1] for line in (ROOT / 'tools/SHA256SUMS').read_text().splitlines()
+                   if ' tools/sh-elf.src/' in line]
+
+        def pins(wrong=None):
+            served = {path: Path(path).name + ('?' if path == wrong else '') + '\n' for path in sources}
+            return SUMS + pinned(served)
+
+        curl = '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done\necho "${1##*/}" > "$out"\n'
+        for wrong in (None, *sources):
+            with self.subTest(wrong=wrong), stood_in({'tools/SHA256SUMS': pins(wrong)}) as root:
+                stand_in(root, 'bin/curl', curl)
+                stand_in(root, 'bin/tar', '#!/bin/sh\ntouch unpacked\nexit 1\n')
+                status, output = make(root, 'tools/sh-elf/bin/sh-elf-gcc',
+                                      path=f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}')
+                self.assertNotEqual(status, 0, output)
+                self.assertEqual((root / 'unpacked').exists(), wrong is None, output)
+                if wrong:
+                    self.assertFalse((root / wrong).exists(), output)
+                else:
+                    self.assertEqual([path for path in sources if not (root / path).is_file()], [], output)
+                self.assertEqual(list((root / 'tools/sh-elf.src').glob('*.part')), [], output)
 
 
 class Composition(unittest.TestCase):
@@ -1042,6 +1376,28 @@ class Composition(unittest.TestCase):
                                    ('stg13', 'build/dc/modules/shared/a.o build/dc/modules/stg13/b.o')):
                 self.assertEqual((root / f'build/dc/census/{image}.in').read_text(), f'{objects} build/dc/engine/c.o\n')
 
+    def test_the_ports_composition_replaces_each_retail_kernel_that_cannot_run_beside_gccs_code(self):
+        # each of these files exports the names its C defines and carries no @asm abi tag, so neither make
+        # dc-check's census nor tools/tags.py --abi refuses it: only its row of config/dreamcast.mk, as make reads
+        # it, keeps it out of the port
+        required = {
+            # BSR to a C routine GCC may place out of its reach, and the D8 loop writes the caller's R8
+            'sdk/ninja/njDirectPointLoops.src': 'engine/dc/direct_points.c',
+            # BSR to a C routine GCC may place out of its reach
+            'sdk/ninja/njLine3DKernels.src': 'engine/dc/line.c',
+            # _quick_strcmp1 reads a long word at a time, through each terminator's long word
+            'sdk/runtime/__strcmp.src': 'engine/dc/strcmp.c',
+            # njTexMemCopy runs off the file's end into the branch SHC's njTexScalar.c opens with, and GCC's lacks
+            'sdk/ninja/njTexMemCopy.src': 'engine/dc/texture_copy.c',
+        }
+        with checkout({'config/dreamcast.mk': (ROOT / 'config/dreamcast.mk').read_text()}) as root:
+            status, output = make(root, '-f', 'config/dreamcast.mk', '--eval=pairs: ; @printf "%s\\n" $(DC_REPLACED)',
+                                  'pairs')
+        self.assertEqual(status, 0, output)
+        replaced = dict(line.split(':') for line in output.splitlines())
+        for source, c in required.items():
+            self.assertEqual(replaced.get(source), c, f'config/dreamcast.mk: DC_REPLACED must take {source} from {c}')
+
     def test_stops_on_an_added_c_that_compiles_to_a_sources_object(self):
         with stood_in({'config/dreamcast.mk': 'DC_REPLACED :=\nDC_ADDED := stg13:src/main.c\n'}) as root:
             status, output = make(root, '-n', 'dc', SH_ELF)
@@ -1066,9 +1422,9 @@ class Composition(unittest.TestCase):
 # two sources of C and SH4ZAM's library as make dc builds them with GCC, for
 # Checkouts: a function, a constant and an initialized datum, one of them
 # from a header, and the library's one C source and its assembly, empty
-COMPILED = {'src/main.c': ('#include <a.h>\nstatic const char name[] = "main";\n'
-                           'const char *main_name(void) { return name; }\nint main_count = A;\n'),
-            'sdk/include/a.h': '#define A 3\n',
+COMPILED = {'src/main.c': ('#include <a.h>\n#include <sh4zam/a.h>\nstatic const char name[] = "main";\n'
+                           'const char *main_name(void) { return name; }\nint main_count = A + SHZ_A;\n'),
+            'sdk/include/a.h': '#define A 3\n', 'tools/sh4zam/include/sh4zam/a.h': '#define SHZ_A 4\n',
             'modules/shared/a.c': 'int shared_value = 1;\nint shared(void) { return shared_value; }\n',
             'tools/sh4zam/source/sh4/a.c': 'int shz_a(void) { return 1; }\n', 'tools/sh4zam/source/sh4/b.s': ''}
 COMPILED_SUMS = ''.join(f'{hashlib.sha256(text.encode()).hexdigest()}  {path}\n'
@@ -1076,6 +1432,24 @@ COMPILED_SUMS = ''.join(f'{hashlib.sha256(text.encode()).hexdigest()}  {path}\n'
 
 
 class Checkouts(unittest.TestCase):
+    def test_compiles_again_what_reads_a_header_of_sh4zam_as_gcc_names_it(self):
+        # GCC's dependency file for main.o names the header it read from SH4ZAM's -isystem directory, so a change to
+        # that header compiles main.o again, and not the source that doesn't read it
+        if not (TOOLCHAIN / 'bin/sh-elf-gcc').is_file():
+            self.skipTest('no SH-4 GCC at SH_ELF')
+        header = 'tools/sh4zam/include/sh4zam/a.h'
+        tree = {**COMPILED, 'tools/census.py': (ROOT / 'tools/census.py').read_text(),
+                'tools/SHA256SUMS': COMPILED_SUMS, 'tools/sh4zam/fetched.txt': COMPILED_SUMS}
+        with stood_in(tree) as root:
+            status, output = make(root, 'dc-check', f'SH_ELF={TOOLCHAIN}')
+            self.assertEqual(status, 0, output)
+            self.assertIn(header, (root / 'build/dc/src/main.d').read_text().split())
+            status, output = make(root, '-n', '-W', header, 'dc-check', f'SH_ELF={TOOLCHAIN}')
+        self.assertEqual(status, 0, output)
+        compiled = {path for path in commands(output) if path.endswith('.o')}
+        self.assertIn('build/dc/src/main.o', compiled)
+        self.assertNotIn('build/dc/modules/shared/a.o', compiled)
+
     def test_two_checkouts_of_one_tree_at_two_paths_write_the_same_sums(self):
         # GCC writes each compile's working directory into an object's intermediate code, so the objects differ;
         # their sums, without it, don't
@@ -1196,20 +1570,61 @@ class ChaoArchives(unittest.TestCase):
 
 class ChaoResident(unittest.TestCase):
     def test_an_edit_to_the_areas_rules_builds_the_banks_the_placed_resident_and_its_archive_again(self):
-        # config/chao/areas.mk holds the recipes of all three, so a change to one of its commands reaches each
+        # config/chao/areas.mk holds the recipes of all three, and each depends on the file's text but its comment
+        # lines: a change to one of its commands reaches each, and the file's date or a comment none
         produced = ('build/dc/census/chao-bank-objects.ld', 'build/dc/census/chao-placed.o',
                     'build/dc/census/chao-members.a')
+        linked = replace('config/chao/areas.mk', '-T config/chao/resident.ld -o', '-T config/chao/resident.ld -s -o')
+        edits = [('the date', touch('config/chao/areas.mk'), False),
+                 ('a comment', append('config/chao/areas.mk', '# a comment\n'), False),
+                 ("the placed resident's link", linked, True)]
+        for name, edit, runs in edits:
+            with self.subTest(name), stood_in({**SOURCES, **CHAO, 'sh-elf/bin/sh-elf-ld': AS}) as root:
+                status, output = make(root, *produced, SH_ELF)
+                self.assertEqual(status, 0, output)
+                settle(root)
+                edit(root)
+                status, output = make(root, '-n', *produced, SH_ELF)
+                self.assertEqual(status, 0, output)
+                for command in ('python3 tools/chao_banks.py c build/dc/census/chao-bank-objects.c',
+                                'python3 tools/chao_banks.py ld build/dc/census/chao-bank-objects.ld',
+                                '-o build/dc/census/chao-placed.o build/dc/census/chao.o',
+                                'sh-elf/bin/sh-elf-ar rcsDP build/dc/census/chao-members.a'):
+                    self.assertEqual(command in output, runs, output)
+
+    def test_reads_the_areas_rules_record_through_make_4_3s_retained_newline(self):
+        # under make 4.3 keep batches the record it reads back changed, and expands to blank lines, which stay out
+        # of the record's path in the rules that name it. The record keeps its text, so nothing builds again
+        produced = ('build/dc/census/chao-bank-objects.ld', 'build/dc/census/chao-placed.o',
+                    'build/dc/census/chao-members.a')
+        record = 'build/dc/rules/config/chao/areas.mk.txt'
+        args = (*produced, SH_ELF, '--eval=MAKE_VERSION := 4.3')
         with stood_in({**SOURCES, **CHAO, 'sh-elf/bin/sh-elf-ld': AS}) as root:
-            status, output = make(root, *produced, SH_ELF)
+            status, output = make(root, *args)
             self.assertEqual(status, 0, output)
+            retaining(root, record)
             settle(root)
-            status, output = make(root, '-n', '-W', 'config/chao/areas.mk', *produced, SH_ELF)
-        self.assertEqual(status, 0, output)
-        for command in ('python3 tools/chao_banks.py c build/dc/census/chao-bank-objects.c',
-                        'python3 tools/chao_banks.py ld build/dc/census/chao-bank-objects.ld',
-                        '-o build/dc/census/chao-placed.o build/dc/census/chao.o',
-                        'sh-elf/bin/sh-elf-ar rcsDP build/dc/census/chao-members.a'):
-            self.assertIn(command, output)
+            kept = ((root / record).stat().st_mtime_ns, (root / record).read_bytes())
+            status, output = make(root, '-n', *args)
+            self.assertEqual(status, 0, output)
+            self.assertEqual(output, ''.join(f"make: '{path}' is up to date.\n" for path in produced))
+            self.assertEqual(((root / record).stat().st_mtime_ns, (root / record).read_bytes()), kept)
+            self.assertEqual(list(root.glob('build/.stamps.*')), [])
+
+    def test_compiles_the_banks_again_once_their_flags_change_and_on_no_other_edit_to_config_gcc_mk(self):
+        # the banks' object's .cmd file holds its flags, as each GCC object's does
+        banks = 'build/dc/census/chao-bank-objects.o'
+        edits = [('a comment', append('config/gcc.mk', '# a comment\n'), False),
+                 ('the warnings', replace('config/gcc.mk', '-Wno-switch ', ''), True)]
+        for name, edit, compiles in edits:
+            with self.subTest(name), stood_in({**SOURCES, **CHAO, 'sh-elf/bin/sh-elf-ld': AS}) as root:
+                status, output = make(root, banks, SH_ELF)
+                self.assertEqual(status, 0, output)
+                settle(root)
+                edit(root)
+                status, output = make(root, '-n', banks, SH_ELF)
+                self.assertEqual(status, 0, output)
+                self.assertEqual(banks in commands(output), compiles, output)
 
 
 # what make -n dc-images, dc-files and dc-disc need beyond NEEDS:
@@ -1266,8 +1681,9 @@ class Matching(unittest.TestCase):
 
 
 def unknown_gcc_pragmas(source):
-    # GCC applies pack and GCC diagnostic, ignores inline and section, and split.py removes inline_asm.
-    known = ('pack', 'GCC', 'inline', 'inline_asm', 'section')
+    # GCC applies pack and GCC diagnostic, and ignores inline and section. split.py removes inline_asm, so one that
+    # reaches GCC is one the split left, or one in a header, which no split reads
+    known = ('pack', 'GCC', 'inline', 'section')
     unknown = [(line, match[1]) for line, text in enumerate(source.split('\n'))
                if (match := re.match(r'^\s*#\s*pragma\s+(\w+)', text)) and match[1] not in known]
     if not unknown:
@@ -1290,8 +1706,9 @@ def gcc_pragmas(path):
 class Pragmas(unittest.TestCase):
     def test_only_a_proven_matching_guard_can_hide_an_unknown_pragma(self):
         guarded = '#ifdef NONMATCHING\n#pragma vendor_a\n#else\n#pragma asm\n#pragma endasm\n#endif\n'
-        self.assertEqual(unknown_gcc_pragmas(guarded + '#if VARIANT\n#pragma vendor_b\n#endif\n#pragma asm\n'),
-                         ['vendor_a', 'vendor_b', 'asm'])
+        self.assertEqual(unknown_gcc_pragmas(guarded + '#if VARIANT\n#pragma vendor_b\n#endif\n#pragma asm\n'
+                                                       '#pragma inline_asm(twice)\n'),
+                         ['vendor_a', 'vendor_b', 'asm', 'inline_asm'])
 
     def test_gcc_reads_no_pragma_but_those_it_knows_may_ignore_or_the_split_takes_away(self):
         found = [f'{path.relative_to(ROOT)}: #pragma {pragma}'

@@ -20,16 +20,28 @@ SH_ELF = Path(os.environ.get('SH_ELF', ROOT / 'tools/sh-elf')).resolve()
 SH4ZAM = Path(os.environ.get('SH4ZAM', ROOT / 'tools/sh4zam')).resolve()
 # the host's C compiler: CC, as a shell splits it, or cc
 CC = shlex.split(os.environ.get('CC', 'cc'))
+# the make the tests run: MAKE, which make test sets to the make running it, as gmake on a Mac whose make is 3.81, or
+# make
+MAKE = os.environ.get('MAKE') or 'make'
 # the link flag that drops each section no kept symbol reaches
 DISCARD = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
-# what make reads to give GCCFLAGS: config/gcc.mk, and the two of the
-# Makefile's macros it calls
-GCCFLAGS = """comma := ,
+# what make reads to give a variable of config/gcc.mk's, {name}: the file,
+# and the two of the Makefile's macros it calls
+GCC_VARIABLE = """comma := ,
 quoted = '$(subst ','\\'',$1)'
 include config/gcc.mk
 flags:
-	@printf '%s\\n' $(GCCFLAGS)
+	@printf '%s\\n' $({name})
 """
+# the line of a shell stand-in that ends its first run, which first_run() makes, before the stand-in does anything
+FIRST_RUN = '[ "${FIRST_RUN-}" ] && exit 0\n'
+
+
+def first_run(path):
+    """Run the stand-in at path once with FIRST_RUN set, which its FIRST_RUN line leaves on. A Mac checks a new
+    program the first time it runs, and on a loaded machine the check takes seconds. A test that times its stand-in
+    would count them as the tool's own, and stop the stand-in before its first line."""
+    subprocess.run([Path(path).resolve()], env={**os.environ, 'FIRST_RUN': '1'}, check=True)
 
 
 class TreeTest(unittest.TestCase):
@@ -65,32 +77,36 @@ class TreeTest(unittest.TestCase):
         return str(caught.exception.code)
 
 
-def gcc_flags(sh_elf):
-    """GCCFLAGS, make dc's GCC flags for the tree's C, as config/gcc.mk gives
-    them with SH_ELF naming the toolchain at sh_elf: one word to a flag, as a
-    shell hands them to GCC. A flag holds no level and no include directory
-    of a route's. make reads the file from the root, apart from any make
-    running this."""
-    env = {name: value for name, value in os.environ.items() if name not in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL')}
-    made = subprocess.run(['make', '-s', '--no-print-directory', '-f', '-', f'SH_ELF={sh_elf}', 'flags'],
-                          input=GCCFLAGS, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, check=False)
+def gcc_flags(sh_elf, name='GCCFLAGS'):
+    """GCCFLAGS, make dc's GCC flags for the tree's C, or config/gcc.mk's
+    variable name, as the file gives them with SH_ELF naming the toolchain at
+    sh_elf: one word to a flag, as a shell hands them to GCC. GCCFLAGS holds
+    no level and no include directory of a route's. make reads the file from
+    the root, apart from any make running this."""
+    env = {key: value for key, value in os.environ.items() if key not in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL')}
+    made = subprocess.run([MAKE, '-s', '--no-print-directory', '-f', '-', f'SH_ELF={sh_elf}', 'flags'],
+                          input=GCC_VARIABLE.format(name=name), cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, check=False)
     if made.returncode:
-        raise AssertionError(f'make: config/gcc.mk gives no GCCFLAGS:\n{made.stdout}')
+        raise AssertionError(f'make: config/gcc.mk gives no {name}:\n{made.stdout}')
     return made.stdout.splitlines()
 
 
 def compile_host(output, *args, nonmatching=True, sdk_first=False, shared=False):
     """Build the tree's C for the host by CC into the program at output, or with shared into a library ctypes can
     load. args are the sources and the test's own flags, and a relative path is the root's. The build defines
-    NONMATCHING unless nonmatching is False, and keeps assert's checks. It reads the SDK's headers after the host's,
-    or with sdk_first before them, as tests/fibers/server.c needs for the SDK's 38-word jmp_buf. sg_xpt.h's Uint32
-    and Sint32 have 32 bits, as on the SH-4, so a pointer kept in one keeps only its low 32 bits. Each function and
-    datum takes a section of its own, and the link drops those nothing reaches, so a source may hold functions whose
-    callees the program lacks. A build that fails raises AssertionError with the compiler's output."""
-    built = subprocess.run([*CC, '-UNDEBUG', *(['-DNONMATCHING'] if nonmatching else []), '-ffunction-sections',
-                            '-fdata-sections', *args, '-isystem' if sdk_first else '-idirafter', 'sdk/include',
-                            *(['-shared', '-fPIC'] if shared else []), DISCARD, '-o', output],
+    NONMATCHING unless nonmatching is False, and keeps assert's checks whatever args define. It reads the SDK's
+    headers after the host's, or with sdk_first before them, as tests/fibers/server.c needs for the SDK's 38-word
+    jmp_buf. sg_xpt.h's Uint32 and Sint32 have 32 bits, as on the SH-4, so a pointer kept in one keeps only its low
+    32 bits. Each function and datum takes a section of its own, and the link drops those nothing reaches, so a
+    source may hold functions whose callees the program lacks. A build that defines NONMATCHING includes
+    tests/kernels/zam_host.h first, for the SH4ZAM names a non-matching side spells. A build that fails raises
+    AssertionError with the compiler's output."""
+    forced = ['-DNONMATCHING', '-include', 'tests/kernels/zam_host.h'] if nonmatching else []
+    built = subprocess.run([*CC, *forced, '-ffunction-sections', '-fdata-sections', *args, '-UNDEBUG',
+                            '-isystem' if sdk_first else '-idirafter', 'sdk/include',
+                            *(['-shared', '-fPIC'] if shared else []), *([] if '-c' in args else [DISCARD]),
+                            '-o', output],
                            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if built.returncode:
         raise AssertionError(f'{output}: the build fails:\n{built.stdout}')
@@ -101,7 +117,8 @@ def original_image(path, directory):
     The image is the file itself, or for a .PRS, the file decoded to the same path under directory but ending .BIN.
     The first .PRS decoded in directory builds tools/prskit there. A file that has no line in SHA256SUMS, or whose
     SHA-256 differs from its line, raises AssertionError."""
-    path, directory = Path(path), Path(directory)
+    # a decoder named relative to the working directory would be sought on PATH
+    path, directory = Path(path), Path(directory).resolve()
     sums = {name: digest for digest, name in map(str.split, (ROOT / 'SHA256SUMS').read_text().splitlines())}
     if path.as_posix() not in sums:
         raise AssertionError(f'{path}: not in SHA256SUMS')

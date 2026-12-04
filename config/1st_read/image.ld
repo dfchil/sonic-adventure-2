@@ -25,3 +25,6 @@ ASSERT(_START_SYS == ADDR(.resident_header) && SIZEOF(.resident_header) == 128,
 ASSERT(SIZEOF(.unexpected) == 0, "unplaced resident storage")
 ASSERT(ADDR(.bss) + SIZEOF(.bss) <= 0x8c300000,
        "resident overlaps the loader workspace")
+/* startup clears the BSS up to the end of BSG32, startup.ld's last family */
+ASSERT(ADDR(.bss) + SIZEOF(.bss) == __endof_BSG32,
+       "resident BSS lies past the startup clear")

@@ -24,14 +24,24 @@ endif
 $(call keep,$(MAIN_CACHE:.o=.in),$(main_cache_members))
 $(call keep,$(MAIN_SDK:.o=.in),$(main_sdk_members))
 $(call keep,$(MAIN_STORAGE:.o=.in),$(main_program_members) $(MAIN_SDK) $(MAIN_CACHE))
+# The SDK's and the cache's links depend on MAIN_RULES, which holds this
+# file's text but its comments (dc.mk's dc_rules), so a comment here links
+# neither again
+MAIN_RULES := $(call dc_rules,config/1st_read/startup.mk)
 # override keeps these links' settings where the command line sets the variable.
 $(MAIN_CACHE) $(MAIN_SDK): private override DC_SH4ZAM_LIB :=
+$(MAIN_CACHE) $(MAIN_SDK): private override DC_DIVIDE_LIB :=
 $(MAIN_CACHE) $(MAIN_SDK): private override LIBGCC :=
 $(MAIN_CACHE): $(main_cache_members)
 $(MAIN_SDK): $(main_sdk_members)
-$(MAIN_CACHE) $(MAIN_SDK): %.o: %.in $(MAIN_CENSUS).cmd $(LD_ID) config/1st_read/startup.mk
+# each partial link's LTO may clone a function under a name the other's
+# clones take too, and the storage link would take the two for one, so each
+# keeps its clones local
+$(MAIN_CACHE) $(MAIN_SDK): %.o: %.in $(MAIN_CENSUS).cmd $(LD_ID) $(MAIN_RULES)
 	@$(call status,lto,$@)
 	$(Q)$(dc_census)
+	$(Q)$(SH_ELF)/bin/sh-elf-objcopy -w --localize-symbol='*.lto_priv.*' --localize-symbol='*.constprop.*' \
+		--localize-symbol='*.part.*' --localize-symbol='*.isra.*' $@
 $(MAIN_STORAGE): private override DC_RELOCATABLE += -Xlinker -T -Xlinker config/1st_read/storage.ld
 $(MAIN_STORAGE): $(MAIN_CENSUS).o $(MAIN_CACHE) $(MAIN_SDK) $(MAIN_STORAGE:.o=.in) config/1st_read/storage.ld
 	@$(call status,lto,$@)

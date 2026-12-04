@@ -96,6 +96,10 @@ class MainStartup(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError) as overlap:
                 run(ld, '-EL', '-T', CONFIG / 'image.ld', '-o', 'overlap.elf', 'layout.o', 'overlap.o')
             self.assertIn('resident overlaps the loader workspace', overlap.exception.output)
+            assemble('tail', '.section .bss.resident,"aw",@nobits\n.space 4\n')
+            with self.assertRaises(subprocess.CalledProcessError) as tail:
+                run(ld, '-EL', '-T', CONFIG / 'image.ld', '-o', 'tail.elf', 'layout.o', 'tail.o')
+            self.assertIn('resident BSS lies past the startup clear', tail.exception.output)
             assemble('orphan', '.section abandoned,"a"\n.long 1\n')
             with self.assertRaises(subprocess.CalledProcessError) as orphan:
                 run(ld, '-EL', '-T', CONFIG / 'image.ld', '-o', 'orphan.elf', 'layout.o', 'orphan.o')
