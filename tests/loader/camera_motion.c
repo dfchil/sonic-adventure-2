@@ -46,6 +46,10 @@ int main(void)
     NJS_MOTION keys = {0};
     struct camera_motion preset = {0};
     NJS_POINT3 origin = {11, -5, 7};
+    union {
+        Uint32 bits;
+        Float value;
+    } no_number;
 
     preset.motion = &keys;
     assert(camera_motion_start(0, &preset) == 0);
@@ -89,5 +93,14 @@ int main(void)
     motion_works[0]->motion.flags = 0;
     top = CAMERA_MOTION_SLOT + 1;
     assert(camera_motion_skip(0) == 0 && motion_works[0]->frame == 10.0F);
+    /* nor where a step can't move the frame, as 1 + 2^-26 rounds to 1, or
+     * at a speed that is no number */
+    top = CAMERA_MOTION_SLOT;
+    motion_works[0]->frame = 1.0F;
+    motion_works[0]->motion.speed = 1.0F / 67108864.0F;
+    assert(camera_motion_skip(0) == 0 && motion_works[0]->frame == 1.0F);
+    no_number.bits = 0x7fc00000U;
+    motion_works[0]->motion.speed = no_number.value;
+    assert(camera_motion_skip(0) == 0 && motion_works[0]->frame == 1.0F);
     return 0;
 }

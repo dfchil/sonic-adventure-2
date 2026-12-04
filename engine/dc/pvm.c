@@ -55,9 +55,10 @@
 #define FORMAT_UNUSED (~(Uint32)(NJD_TEXFMT_TYPE_MASK | NJD_TEXFMT_COLOR_MASK))
 
 /* a list texture_load_pvm_memory filled, named by its address. handles holds
- * the count texture records the load acquired for the list. a list can lie in
- * an overlay since replaced, or outlive a reset of texture memory. so a
- * release takes the handles from here, never from the list */
+ * the count texture records the load acquired for the list. a release frees
+ * these, not the handles the list shows, which a load of shared names may
+ * have written over. it then clears the list, which must still be live. a
+ * reset of texture memory drops every record without reading a list */
 struct pvm_owner {
     NJS_TEXLIST *target;
     struct pvm_owner *next;
@@ -289,8 +290,7 @@ static void clear_handles(NJS_TEXLIST *target)
 {
     Uint32 i;
 
-    if (target == NULL || target->textures == NULL ||
-        target->nbTexture > PVM_CAPACITY) {
+    if (target == NULL || target->textures == NULL) {
         return;
     }
     for (i = 0; i < target->nbTexture; i++) {
@@ -299,22 +299,27 @@ static void clear_handles(NJS_TEXLIST *target)
     }
 }
 
-Bool texture_release_owned(NJS_TEXLIST *target)
+Sint32 texture_release_owned(NJS_TEXLIST *target)
 {
     struct pvm_owner **slot = owner_of(target);
     struct pvm_owner *owner = *slot;
+    Sint32 result = 1;
     Uint32 i;
 
     if (owner == NULL) {
-        return FALSE;
+        return 0;
     }
     *slot = owner->next;
+    /* the load took handles[i] for the list's texture i */
     for (i = 0; i < owner->count; i++) {
-        njReleaseTextureLN(owner->handles[i]);
+        if (njReleaseTextureLN(owner->handles[i]) < 0) {
+            njGetTextureErrStat()->n = i;
+            result = -1;
+        }
     }
     syFree(owner);
     clear_handles(target);
-    return TRUE;
+    return result;
 }
 
 void texture_forget_all_pvms(void)
@@ -329,7 +334,7 @@ void texture_forget_all_pvms(void)
 
 void texture_discard_pvm(NJS_TEXLIST *target)
 {
-    if (!texture_release_owned(target)) {
+    if (texture_release_owned(target) == 0) {
         clear_handles(target);
     }
 }
@@ -410,12 +415,16 @@ Bool texture_load_pvm_buffer(void *buffer, Uint32 size, Uint32 capacity,
 {
     Uint32 upload_size;
 
+    /* an archive that passes its room passes the bytes the buffer holds */
+    if (size > capacity) {
+        texture_discard_pvm(target);
+        return FALSE;
+    }
     /* the heap may lack a whole archive's bytes: an event loads with some
      * 2.3 MB of it free, and the largest of the disc's archives that grow
      * takes 2.9 MB. so the archive grows in its room where the room holds
      * it */
-    if (size <= capacity &&
-        inspect_pvm(buffer, size, &upload_size, NULL) != 0 &&
+    if (inspect_pvm(buffer, size, &upload_size, NULL) != 0 &&
         upload_size != 0 && upload_size <= capacity) {
         grow_pvm(buffer, size, capacity);
         size = upload_size;

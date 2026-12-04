@@ -1,3 +1,9 @@
+/* Draw each walker's blast parts at full alpha, and check the mesh, the scale,
+ * the colors and the radius put back, where the original image gives the
+ * parts. Then draw a mesh of the test's own twice at an even alpha, the faint
+ * alpha a fading blast reaches: a vertex with BLAST_FULL_ALPHA keeps it, and
+ * the whole alpha, on the second draw too, as the port's repair gives, where
+ * the image's would clear it on the first and halve the alpha on the second. */
 #include <assert.h>
 #include <string.h>
 #include <ninja.h>
@@ -36,6 +42,33 @@ void njCnkEasyDrawModel(NJS_CNK_MODEL *model)
 {
     assert(depth == 1 && model == selected && model->r == 30.0F);
     draws++;
+}
+
+/* the test's mesh: a header word, the count of vertices, and three vertices
+ * of VERTEX_WORDS words. the first takes the whole alpha, the second half of
+ * it, and the third, of alpha 0, none */
+static Sint32 vertices[2 + 3 * VERTEX_WORDS] = {0, 3 << 16,
+                                                0, 0,
+                                                0, (Sint32)0xff123456,
+                                                0, 0,
+                                                0, (Sint32)0x80654321,
+                                                0, 0,
+                                                0, 0x00abcdef};
+static NJS_CNK_MODEL mesh = {vertices, NULL, {0.0F, 0.0F, 0.0F}, 15.0F};
+
+/* draw the test's mesh at the faint alpha, and check its colors */
+static void draw_faint(void)
+{
+    Uint32 *words = (Uint32 *)vertices;
+
+    lock_blast_draw_part(20.0F, 1.0F, 0, PLAYER_EGGMAN_MECH);
+    assert(!depth && mesh.r == 15.0F);
+    assert(words[5] ==
+           (0x00123456 | ((Uint32)BLAST_ALPHA_FAINT << ALPHA_SHIFT) |
+            BLAST_FULL_ALPHA));
+    assert(words[9] ==
+           (0x00654321 | ((Uint32)(BLAST_ALPHA_FAINT / 2) << ALPHA_SHIFT)));
+    assert(words[13] == 0x00abcdef);
 }
 
 int main(int argc, char **argv)
@@ -82,5 +115,14 @@ int main(int argc, char **argv)
             }
         }
     }
+    /* the faint alpha is even, so the image's blue bit would leave the first
+     * vertex unmarked after the first draw */
+    assert((BLAST_ALPHA_FAINT & 1) == 0);
+    walker_blast_parts[0] = &mesh;
+    selected = &mesh;
+    factor = 20.0F / 15.0F;
+    draw_faint();
+    draw_faint();
+    assert(draws == (available ? 10 : 2));
     return 0;
 }

@@ -1,15 +1,19 @@
 /* the Chao world's file on the drive card_save_drive gives. each call below
  * sets request->drive to that drive. it starts a task that works through
- * *request, which must outlive the task. a call returns 0 with request->state
- * GARDEN_FILE_BUSY, or -1 with it GARDEN_FILE_ERROR where the task can't
- * start */
+ * *request, which must outlive the task. the task reads the request's drive,
+ * data and size, and reads or fills the bytes at data, till it ends, so no
+ * call may start another task on a request whose state is still
+ * GARDEN_FILE_BUSY. a call returns 0 with request->state GARDEN_FILE_BUSY, or
+ * -1 with it GARDEN_FILE_ERROR where the task can't start */
 #ifndef CHAO_WORLD_CARD_H
 #define CHAO_WORLD_CARD_H
 #include <sg_xpt.h>
 
 /* state holds a garden_save.h garden_file_state. data is the save data's
  * buffer, and size its bytes. a read copies size bytes into data, however
- * many the file holds */
+ * many the file holds. the NONMATCHING build copies only a payload that
+ * garden_file_stage takes, of the bytes the file holds, and zeroes the rest
+ * of size */
 struct garden_card_request {
     Sint32 drive, state;
     Uint32 unk_08;

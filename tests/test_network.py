@@ -107,7 +107,7 @@ class AskLexicon(unittest.TestCase):
 
 
 class IcmpMaskReply(unittest.TestCase):
-    """Check the portable stack's ICMP mask reply: a short one is dropped, and a whole one is recorded."""
+    """Check the portable stack's ICMP mask reply: a short one or a failed checksum is dropped, a whole one kept."""
 
     def test_short_reply_is_dropped(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -117,12 +117,26 @@ class IcmpMaskReply(unittest.TestCase):
 
 
 class IpReceive(unittest.TestCase):
-    """Exercise IP_Recv's frees and the reassembly list with the portable stack."""
+    """Exercise IP_Recv's frees, the reassembly list and each fragment's pool loan with the portable stack."""
 
     def test_frees_and_reassembly_links(self):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / 'ip-receive'
             compile_host(program, '-std=c89', '-O2', '-Isdk/access', 'tests/access/ip_receive.c')
+            subprocess.run([program], check=True)
+
+
+class PppSend(unittest.TestCase):
+    """Send a datagram through the packet driver's send_frame and PPP's framing, with the room PP_pushdown finds."""
+
+    def test_datagram_reaches_the_wire(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'send-frame'
+            # ASan leaves a redzone after each object, so a descriptor outside its payload's record gets a wrong room
+            compile_host(program, '-std=c89', '-O2', '-fsanitize=address,bounds', '-fno-sanitize-recover=all',
+                         '-Isdk/network', 'tests/network/send_frame.c', 'sdk/network/ppp_driver.c',
+                         'sdk/network/ppp_framing.c', 'sdk/network/ppp_buffer.c', 'sdk/network/ppp_bytes.c',
+                         'sdk/network/ppp_fcs.c', 'sdk/network/ppp_global.c')
             subprocess.run([program], check=True)
 
 

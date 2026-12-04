@@ -319,8 +319,9 @@ struct near_target {
 /* the targets within 100 of player 0's task at the last checks, in the order
  * met. the _player1 lists hold player 1's. a near_rings list takes a target
  * whose work id is WORK_ID_RING, and a near_targets list any other. a
- * COLLISION_PLAYER record of neither player has no lists. a target near it
- * overwrites the first three words of its work, mode to ang.x */
+ * COLLISION_PLAYER record of neither player has no lists. in the original, a
+ * target near it overwrites the first three words of its work, mode to ang.x.
+ * in the portable build it writes nothing */
 extern struct near_target near_targets[NEAR_TARGETS + 1];
 extern struct near_target near_rings[NEAR_RINGS + 1];
 extern struct near_target near_targets_player1[NEAR_TARGETS + 1];

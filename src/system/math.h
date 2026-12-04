@@ -27,7 +27,9 @@ void direction_angles_xz(Float x, Float y, Float z, Angle *ax, Angle *az);
 
 /* the square of the distance from point to the segment that starts at line's
  * (px, py, pz) and runs the length of its vector. where nearest isn't null,
- * the segment's point nearest to point goes there */
+ * the segment's point nearest to point goes there. nearest must not be point:
+ * two arms of the shipped body read point after they write nearest, and the
+ * port's side reads it first */
 Float point_segment_distance2(const NJS_POINT3 *point, const NJS_LINE *line,
                               NJS_POINT3 *nearest);
 /* the distance from point to plane: positive on the side plane's vector

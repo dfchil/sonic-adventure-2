@@ -847,7 +847,8 @@ Uint32 *njCnkEasyMultiTextureClip(Sint16 *strips, NJS_CNK_EASYMULTI_BUF *buf,
  * NJD_CONTROL_3D_DISABLE_NEAR_CLIP it sends nothing and returns sq. it adds the
  * count of vertices it sends to _nj_draw_polygon_. one of v0, v1 and v2 must
  * have a z above 1. given none, it sends four vertices with unset words, but
- * adds 0 to _nj_draw_polygon_ */
+ * adds 0 to _nj_draw_polygon_. on the non-matching side it sends nothing and
+ * returns sq */
 Uint32 *njCnkEasyMultiPolygonNearClip(NJS_CNK_EASYMULTI_BUF *v0,
                                       NJS_CNK_EASYMULTI_BUF *v1,
                                       NJS_CNK_EASYMULTI_BUF *v2, Uint32 *sq,

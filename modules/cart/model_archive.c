@@ -10,11 +10,34 @@
 #include "system/relocate.h"
 
 #ifdef NONMATCHING
+#include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "cart/chunk_stream.h"
 #include "cart/download_format_impl.h"
 #include "system/texture.h"
+
+#ifdef DREAMCAST
+/* the relocation below writes Ninja's node, mesh and texture list records in
+ * place over the archive's, whose fields lie at the offsets the reads below
+ * take. on the console Ninja's types lie so too */
+_Static_assert(sizeof(NJS_CNK_OBJECT) == 52 &&
+                   offsetof(NJS_CNK_OBJECT, model) == 4 &&
+                   offsetof(NJS_CNK_OBJECT, child) == 44 &&
+                   offsetof(NJS_CNK_OBJECT, sibling) == 48,
+               "a node lies as an archive's does");
+_Static_assert(sizeof(NJS_CNK_MODEL) == 24 &&
+                   offsetof(NJS_CNK_MODEL, vlist) == 0 &&
+                   offsetof(NJS_CNK_MODEL, plist) == 4,
+               "a mesh lies as an archive's does");
+_Static_assert(sizeof(NJS_TEXLIST) == 8 &&
+                   offsetof(NJS_TEXLIST, textures) == 0 &&
+                   offsetof(NJS_TEXLIST, nbTexture) == 4 &&
+                   sizeof(NJS_TEXNAME) == 12 &&
+                   offsetof(NJS_TEXNAME, filename) == 0,
+               "a texture list lies as an archive's does");
+#endif
 
 /* what model_graph's records say of the model's bytes. a byte in no record
  * holds 0, and a byte inside one OCCUPIED. a record's first byte holds its
@@ -215,9 +238,13 @@ int cart_model_unpack(struct cart_model_request *request)
         part[i].offset = cart_word(bytes + i * 8);
         part[i].size = cart_word(bytes + i * 8 + 4);
     }
+    /* the PVM must start on a word. Ninja reads its texels where they lie,
+     * and kmiMemCopy4 copies them to video memory a long at a time */
     if (!cart_regions(part, PARTS, 24, request->archive_size) ||
         !part[MODEL_DATA].size ||
-        (!part[TEXLIST_DATA].size != !part[PVM_DATA].size)) {
+        (!part[TEXLIST_DATA].size != !part[PVM_DATA].size) ||
+        (part[PVM_DATA].size &&
+         ((uintptr_t)(bytes + part[PVM_DATA].offset) & 3))) {
         return FALSE;
     }
     if (part[TEXLIST_DATA].size) {

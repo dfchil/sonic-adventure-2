@@ -130,7 +130,9 @@ KMSTATUS kmRenderDirect(void);
  * ARGB1555, RGB565 or ARGB4444 texture of KM_BITDEPTH_16 that isn't twiddled.
  * a twiddled surface, or one of another BitDepth, returns
  * KMSTATUS_INVALID_TEXTURE_TYPE. a wait that times out returns one of the
- * timeout results above */
+ * timeout results above. the exception is kmiStartRenderTextureEntry's wait
+ * for the tile accelerator under KM_LATENCYMODEL_3V: its timeout returns
+ * KMSTATUS_SUCCESS, with no render started and render_busy still set */
 KMSTATUS kmRenderTexture(PKMSURFACEDESC surface);
 /* render into surface, as kmRenderTexture does, what the tile accelerator
  * already holds. a wait that times out returns the address of the timeout
@@ -851,7 +853,8 @@ KMSTATUS kmRenderTexture(PKMSURFACEDESC surface)
     direct_render = 0;
 #ifdef NONMATCHING
 #ifdef DREAMCAST
-    __asm__ volatile("mov r15,%0" : "=r"(stack));
+    /* GCC's builtin reads R15, the stack pointer, with no asm */
+    stack = __builtin_stack_address();
 #else
     stack = __builtin_frame_address(0);
 #endif

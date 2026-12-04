@@ -3238,11 +3238,18 @@ void garden_walk_menu_step(struct task *task)
         result = garden_select_walk_drive(drives, index);
         job->result = result;
         garden_walk_message(1);
+#ifdef NONMATCHING
+        /* this side tests the save's card only before the select. a card
+         * taken out since would send the menu to MENU_WAIT_CARD, and from
+         * there back here to select the slots this select has freed */
+        {
+#else
         /* @hack spelling: an else after the break, where the code after the
          * test would do */
         if (!wait_for_save_card()) {
             break;
         } else {
+#endif
             picked = job->work.drives;
             items = picked->items;
             switch (job->result) {

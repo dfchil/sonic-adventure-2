@@ -243,6 +243,10 @@ static void thunder_step(struct task *task)
             /* @bug logic: this return leaves on Ninja's stack the matrix
              * that the JSR at 0x8c0a30ee pushed. its BRA at 0x8c0a31f4 passes
              * over the step's pop, the JSR at 0x8c0a32de */
+#ifdef NONMATCHING
+            /* this side repairs the tag above: it pops the matrix first */
+            njPopMatrixEx();
+#endif
             return;
         }
     }

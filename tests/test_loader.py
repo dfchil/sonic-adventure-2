@@ -39,7 +39,7 @@ class CameraLoader(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / 'camera-motion'
             compile_host(exe, '-std=c89', '-O2', '-Isrc', '-Imodules', 'tests/loader/camera_motion.c')
-            subprocess.run([exe], check=True)
+            subprocess.run([exe], check=True, timeout=10)
 
 
 class DiscRead(unittest.TestCase):
@@ -74,6 +74,54 @@ class EventLoading(unittest.TestCase):
             compile_host(exe, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', '-I', d / 'modules',
                          'tests/event/loader.c')
             subprocess.run([exe], check=True, timeout=10)
+
+
+class ModelBurstTrail(unittest.TestCase):
+    """Draw an event burst's piece in a split frame's first picture and in an ordinary one."""
+
+    def test_first_picture_makes_no_trail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            program = d / 'model-burst-trail'
+            subprocess.run([sys.executable, ROOT / 'tools/body_data.py', 'event', 'modules/event/model_burst.c',
+                            d, '--stub'], cwd=ROOT, check=True, timeout=10)
+            compile_host(program, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', '-I', d / 'modules',
+                         'tests/events/model_burst_trail.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class SceneViewFirst(unittest.TestCase):
+    """Cull an event's still entity in a split frame's first picture, and leave the second step the cull before it."""
+
+    def test_first_picture_puts_the_cull_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            program = d / 'scene-view-first'
+            subprocess.run([sys.executable, ROOT / 'tools/body_data.py', 'event', 'modules/event/scene.c',
+                            d, '--stub'], cwd=ROOT, check=True, timeout=10)
+            compile_host(program, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', '-I', d / 'modules',
+                         'tests/events/scene_view_first.c', '-lm')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class EventSpritesFirst(unittest.TestCase):
+    """Draw an event's motion sprites in a split frame's first picture, across a change of scene."""
+
+    def test_first_picture_hides_no_sprite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'effect-sprites-first'
+            compile_host(program, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', 'tests/event/effect_sprites_first.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class EventEffectMotion(unittest.TestCase):
+    """Fire an event's effects at the scene's motions, at one past the last and at a null one."""
+
+    def test_an_effect_without_a_motion_places_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'effect-motion'
+            compile_host(program, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', 'tests/event/effect_motion.c')
+            subprocess.run([program], check=True, timeout=10)
 
 
 class MoviePlane(unittest.TestCase):

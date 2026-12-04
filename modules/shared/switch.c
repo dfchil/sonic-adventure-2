@@ -470,7 +470,13 @@ static int switch_push_cap(NJS_POINT3 *center, Float reach, NJS_POINT3 *pusher,
          * sends a distance2 of 0 to the division, and out.x and out.z are then
          * not a number. FCMP/EQ at 0x356 of the object's code makes the test,
          * and FDIV at 0x370 the division */
+#ifdef NONMATCHING
+        /* this side repairs the bug tagged above: a distance of 0 leaves out
+         * at (x, y, z) instead of dividing by 0 to NaNs */
+        if (distance2 >= reach2 || distance2 == 0.0F) {
+#else
         if (distance2 >= reach2 && distance2 != 0.0F) {
+#endif
             out->x = x;
             out->y = y;
             out->z = z;

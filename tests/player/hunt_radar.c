@@ -1,6 +1,9 @@
 /* the GCC game's radar over the hunt's own sound and draw: every piece not
- * taken beeps, speaks and shows its gauge, by the distance to it.
- * tests/test_hunt_radar.py takes the functions from src/player/knuckles.c */
+ * taken beeps, speaks and shows its gauge, by the distance to it. the beeps
+ * come each 64, 32 and 16 steps, on the steps those divide. the hunt's own
+ * taking of a piece clears every player's cues, and its hint stays the first
+ * piece's not taken. tests/test_hunt_radar.py takes the functions from
+ * src/player/knuckles.c */
 #include <assert.h>
 #include <math.h>
 #include <string.h>
@@ -10,6 +13,8 @@
 
 #include "camera/camera.h"
 #include "draw/color.h"
+#include "hud/hud.h"
+#include "player/action.h"
 #include "player/player.h"
 #include "sound/adx.h"
 #include "sound/sound.h"
@@ -23,7 +28,42 @@ struct hunt *hunt_current;
 struct player *player_records[PLAYER_SLOTS];
 struct task_work *player_work[PLAYER_SLOTS];
 int camera_current_index;
+struct player_hooks player_hooks;
 static NJS_TEXTURE_VTX radar_quads[8];
+static struct hunt_hint *hunt_hints;
+static Sint32 *hunt_hint_file;
+/* the takings' sounds, and their voices and icons */
+static int takings;
+static int taking_voices;
+static int icons;
+
+static void piece_icon_start(int player, int slot)
+{
+    icons++;
+}
+
+void score_add(int points)
+{
+}
+
+void technique_score_start(int score)
+{
+}
+
+int stage_current_id(void)
+{
+    return 0;
+}
+
+Bool stage_find_start(int player, NJS_POINT3 *pos, struct angles *ang)
+{
+    return FALSE;
+}
+
+void restart_point_keep(int player, NJS_POINT3 *pos, struct angles *ang,
+                        int unused)
+{
+}
 
 #include "hunt_radar.inc"
 
@@ -50,15 +90,23 @@ int stage_get_mode(void)
 
 Sint8 sound_play(int id, const void *key, Sint8 priority, Sint16 volume)
 {
-    assert(id == SOUND_BEEP && key == NULL && priority == 0 && volume == 0);
-    beeps++;
+    assert(id == SOUND_BEEP || id == SOUND_PIECE_TAKEN);
+    assert(key == NULL && priority == 0 && volume == 0);
+    if (id == SOUND_BEEP) {
+        beeps++;
+    } else {
+        takings++;
+    }
     return 0;
 }
 
 void voice_play_priority_2(int id)
 {
-    assert(id == VOICE_NEAR_KNUCKLES || id == VOICE_NEAR_ROUGE);
-    voices[id == VOICE_NEAR_ROUGE]++;
+    if (id == VOICE_NEAR_KNUCKLES || id == VOICE_NEAR_ROUGE) {
+        voices[id == VOICE_NEAR_ROUGE]++;
+    } else {
+        taking_voices++;
+    }
 }
 
 Float njDistanceP2P(NJS_POINT3 *p1, NJS_POINT3 *p2)
@@ -111,16 +159,32 @@ static void place(Float c, Float b, Float a)
     hunt.pieces[HUNT_SLOT_C].pos.x = c;
     hunt.pieces[HUNT_SLOT_B].pos.x = b;
     hunt.pieces[HUNT_SLOT_A].pos.x = a;
+    hunt.placed = HUNT_PIECES;
+}
+
+/* the beeps of steps first to first + count - 1 */
+static int beeps_from(int first, int count)
+{
+    beeps = 0;
+    for (game_state.steps = first; game_state.steps < first + count;
+         game_state.steps++) {
+        hunt_sound_radar(&hunt);
+    }
+    return beeps;
 }
 
 /* the beeps of steps 0 to count - 1 */
 static int beeps_over(int count)
 {
-    beeps = 0;
-    for (game_state.steps = 0; game_state.steps < count; game_state.steps++) {
-        hunt_sound_radar(&hunt);
-    }
-    return beeps;
+    return beeps_from(0, count);
+}
+
+/* check that the radar beeps each every steps, on the steps every divides */
+static void cadence(int every)
+{
+    assert(beeps_over(128) == 128 / every);
+    assert(beeps_from(0, 1) == 1 && beeps_from(1, every - 1) == 0);
+    assert(beeps_from(every, 1) == 1);
 }
 
 static void take(int slot, int player)
@@ -140,16 +204,17 @@ static void sound(void)
     /* the beep goes by the nearest piece, which SEGA's radar leaves dim
      * while C is not taken */
     place(600.0F, 200.0F, 50.0F);
-    assert(beeps_over(64) == 64 / BEEP_NEAR_STEPS);
+    cadence(16);
     /* the player near A has said its voice once, for A */
     assert(voices[0] == 1 && voices[1] == 0);
     assert(hunt.voices == HEARD_PIECE(0, HUNT_SLOT_A));
     take(HUNT_SLOT_A, 0);
-    assert(beeps_over(64) == 64 / BEEP_MIDDLE_STEPS && voices[0] == 1);
+    cadence(32);
+    assert(voices[0] == 1);
     take(HUNT_SLOT_B, 0);
     assert(beeps_over(64) == 0);
     hunt.pieces[HUNT_SLOT_C].pos.x = 400.0F;
-    assert(beeps_over(64) == 64 / BEEP_FAR_STEPS);
+    cadence(64);
 
     /* a one-player game neither beeps nor speaks outside play */
     place(600.0F, 200.0F, 50.0F);
@@ -180,7 +245,7 @@ static void sound(void)
     game_state.two_players = 1;
     works[1].pos.x = 150.0F;
     voices[0] = voices[1] = 0;
-    assert(beeps_over(64) == 64 / BEEP_NEAR_STEPS);
+    assert(beeps_over(64) == 4);
     assert(voices[0] == 0 && voices[1] == 1);
     assert(hunt.voices == HEARD_PIECE(1, HUNT_SLOT_B));
     mode = STAGE_FADE_IN;
@@ -189,6 +254,64 @@ static void sound(void)
     mode = STAGE_PLAY;
     game_state.two_players = 0;
     works[1].pos.x = 0.0F;
+
+    /* a one-player game's voice comes at 100 itself, as SEGA's does, and
+     * once, with the near beep. just past 100, the beep slows and no voice
+     * comes */
+    place(5000.0F, 5000.0F, 100.0F);
+    voices[0] = 0;
+    assert(beeps_over(64) == 4 && voices[0] == 1);
+    place(5000.0F, 5000.0F, 99.99F);
+    assert(beeps_over(64) == 4 && voices[0] == 2);
+    place(5000.0F, 5000.0F, 100.01F);
+    assert(beeps_over(64) == 2 && voices[0] == 2);
+    /* a two-player game's voice comes only short of 100, as SEGA's does */
+    game_state.two_players = 1;
+    works[1].pos.x = 20000.0F;
+    place(5000.0F, 5000.0F, 100.0F);
+    assert(beeps_over(64) == 4 && voices[0] == 2);
+    place(5000.0F, 5000.0F, 99.99F);
+    assert(beeps_over(64) == 4 && voices[0] == 3);
+    game_state.two_players = 0;
+    works[1].pos.x = 0.0F;
+}
+
+/* the hunt's own taking of a piece clears every player's cues, so a piece
+ * heard before is heard once again. the hint stays the first piece's not
+ * taken, C's, though A lies nearer */
+static void taking(void)
+{
+    /* a hint file, whose words 8 and 11 give the byte offsets of C's first
+     * message and A's */
+    static Sint32 file[64];
+    static struct hunt_hint hints[3] = {
+        {EMERALD_KIND_B_NORMAL, HUNT_SLOT_C, {8, 9, 10}},
+        {EMERALD_KIND_B_NORMAL, HUNT_SLOT_A, {11, 12, 13}},
+        {HUNT_HINT_END, 0, {0, 0, 0}}};
+
+    place(600.0F, 200.0F, 50.0F);
+    voices[0] = 0;
+    /* player 1's cue for A, the highest bit the cues take */
+    hunt.voices = HEARD_PIECE(1, HUNT_SLOT_A);
+    assert(beeps_over(16) == 1 && voices[0] == 1);
+    assert(hunt.voices ==
+           (HEARD_PIECE(0, HUNT_SLOT_A) | HEARD_PIECE(1, HUNT_SLOT_A)));
+    /* B, taken before C */
+    hunt_take_piece(EMERALD_KIND_B_NORMAL, HUNT_SLOT_B, 0, NULL);
+    assert(hunt.pieces[HUNT_SLOT_B].kind == HUNT_PIECE_TAKEN &&
+           hunt.pieces[HUNT_SLOT_B].id == 0 && hunt.placed == 2);
+    assert(takings == 1 && icons == 1 && taking_voices == 1);
+    assert(hunt.voices == 0);
+    /* still near A, the player hears it once again, and once only */
+    assert(beeps_over(32) == 2 && voices[0] == 2);
+    assert(beeps_over(32) == 2 && voices[0] == 2);
+    file[8] = 160;
+    file[11] = 200;
+    hunt_hint_file = file;
+    hunt_hints = hints;
+    assert(hunt_next_hint() == (char *)file + 160 && hunt.hints == 1);
+    hunt_hints = NULL;
+    hunt_hint_file = NULL;
 }
 
 static void gauges(void)
@@ -260,6 +383,7 @@ int main(void)
     player_work[0] = &works[0];
     player_work[1] = &works[1];
     sound();
+    taking();
     gauges();
     return 0;
 }

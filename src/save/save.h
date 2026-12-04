@@ -273,7 +273,8 @@ int save_write(void);
  * The port validates a temporary record and preserves save_data and the
  * derived game state on every failure. SAVE_READ_NOT_STARTED identifies a
  * missing file, SAVE_READ_FAILED a device or allocation failure, and
- * SAVE_READ_BAD_FORMAT an invalid outer image or record length.
+ * SAVE_READ_BAD_FORMAT an invalid outer image or record length, or a text
+ * or voice language outside the game's tables.
  *
  * In the original, a load that fails leaves save_data's old bytes, and the
  * decrypt garbles them. so does an image that buAnalyzeBackupFileImage finds
@@ -295,7 +296,8 @@ int save_read(int keep);
 #endif
 /* save_read's keep: each bit names a part of the game that a good read
  * leaves as it is. SAVE_KEEP_STATE is game_state's languages, save_date,
- * vibration, lives and theme */
+ * vibration, lives and theme, and in the NONMATCHING build the port's 16:9
+ * and 60 fps, as engine/dc/port.h's port_load takes them */
 #define SAVE_KEEP_STATE 1
 #define SAVE_KEEP_FLAGS 2 /* game_flags */
 #define SAVE_KEEP_BITS 4 /* game_bits */
@@ -480,11 +482,15 @@ int save_downloads_find(struct download_entry *entries, Uint32 kinds);
 /* load entry's file into file, up to DOWNLOAD_SIZE bytes, and wait for the
  * drive. it returns file->data, the pointer the loaded file holds. it returns
  * null where the load can't start, or where the drive reports that it failed.
- * The port rejects an invalid image or a data pointer outside the physical
- * payload and returns null. */
+ *
+ * the NONMATCHING build returns the place in file that file->data names, as
+ * a distributed file gives its pointers for DEMO_AREA wherever it loads. it
+ * returns null too for an image it refuses, or a pointer outside the loaded
+ * payload */
 #ifdef NONMATCHING
-/* Return the validated data pointer and the number of remaining bytes in
- * the loaded payload. Failure returns null and sets *size to zero. */
+/* save_download_load's load, which also sets *size to the bytes from the
+ * pointer it returns to the payload's end. a failure returns null and sets
+ * *size to 0 */
 void *save_download_load_sized(struct download_entry *entry,
                                struct download_file *file, Uint32 *size);
 #endif

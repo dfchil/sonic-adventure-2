@@ -1783,6 +1783,11 @@ static void hotshot_down(struct task *task)
 
             njPushMatrix(&_nj_unit_matrix_);
             njRotateY(NULL, work->ang.y + QUARTER_TURN);
+#ifdef NONMATCHING
+            /* GCC can't see that every path sets off. the switch's index,
+             * rand() * (5.0F * RAND_SCALE), is 0 to 4 */
+            off.x = off.y = off.z = 0.0F;
+#endif
             switch ((Sint8)(rand() * (5.0F * RAND_SCALE))) {
             case 0:
                 pos = hotshot_body_pos;

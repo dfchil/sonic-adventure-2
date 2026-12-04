@@ -320,9 +320,20 @@ void *syMalloc_default_realloc(void *ptr, Uint32 size)
                 return NULL;
             }
 #endif
+#ifdef NONMATCHING
+            /* this side repairs the bug tagged below: a block at the heap's
+             * end fails the search, as any other outside the heap does */
+            if (!(((char *)block >= heap_first &&
+                   (char *)block < heap_first + heap_size) ||
+                  block == &sygMallocBase)) {
+#else
+            /* @bug logic: takes a free block at the heap's end, past its last
+             * byte, for one inside it, and goes on to read that block's header
+             * (CMP/HS R4,R2 at 0x8c1103de, with the heap's end in R2) */
             if (!(((char *)block >= heap_first &&
                    heap_first + heap_size >= (char *)block) ||
                   block == &sygMallocBase)) {
+#endif
                 set_imask(mask);
                 return NULL;
             }

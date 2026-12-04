@@ -24,6 +24,10 @@ void PP_trim_mbuf(struct ppp_buffer **cursor, short length);
  * more than *cursor holds: a packet is one frame. cursor and *cursor may be
  * NULL, which takes none */
 short PP_pullup(struct ppp_buffer **cursor, Uint8 *destination, Uint16 length);
+/* length more bytes ahead of packet's data, out of the room between the end of
+ * *packet and data, so packet must head the frame that holds data. it returns
+ * packet, or NULL where packet is NULL or its room is short, which leaves
+ * packet as it was */
 struct ppp_buffer *PP_pushdown(struct ppp_buffer *packet, short length);
 /* a copy of length bytes from source, in the one short frame each call
  * reuses. length must be PPP_SHORT_FRAME_BYTES or less, which only the GCC

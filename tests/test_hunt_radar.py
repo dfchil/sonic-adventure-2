@@ -1,4 +1,5 @@
-"""Run the GCC game's radar, which follows every piece of the hunt not taken."""
+"""Run the GCC game's radar, which follows every piece of the hunt not taken, with the hunt's own taking of a piece
+and its hints."""
 
 import subprocess
 import tempfile
@@ -8,9 +9,12 @@ from pathlib import Path
 from csource import GCC, code, parse
 from support import ROOT, compile_host
 
-FUNCS = ('hunt_sound_radar', 'hunt_draw_gauge', 'hunt_draw')
+FUNCS = ('hunt_sound_radar', 'hunt_draw_gauge', 'hunt_draw', 'hunt_award_bonus', 'hunt_take_piece',
+         'hunt_next_hint')
 DEFINES = ('#define BEEP_', '#define SOUND_BEEP ', '#define HEARD_', '#define VOICE_NEAR_',
-           '#define RADAR_', '#define TEX_FLASH ', '#define GAUGE_', '#define RING_')
+           '#define RADAR_', '#define TEX_FLASH ', '#define GAUGE_', '#define RING_', '#define STEPS_PER_MINUTE ',
+           '#define HINTS_MAX ', '#define SIGN_PIECE_', '#define SOUND_PIECE_TAKEN ', '#define VOICE_FIRST_PIECE_',
+           '#define VOICE_SECOND_PIECE_', '#define VOICE_AHEAD_', '#define VOICE_LEVEL_')
 
 
 class HuntRadar(unittest.TestCase):

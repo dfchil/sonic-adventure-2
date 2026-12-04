@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 from csource import GCC, code, parse
-from support import ROOT, compile_host
+from support import ROOT, SH4ZAM, compile_host
+from test_kernels import HOST_FLAGS
 
 
 class LandClip(unittest.TestCase):
@@ -76,11 +77,20 @@ class StackedPlatform(unittest.TestCase):
                     subprocess.run([executable], check=True)
 
 
-def run_object(scratch, stage, source, harness, emptied):
+def run_object(scratch, stage, source, harness, emptied, included=False, turned=False):
     """Build source, from stage's image, with harness and tests/stages/object_world.c into a program, and run it.
     The bodies of the functions emptied names are left empty: the draws and steps the harness never calls, whose
-    callees it would otherwise need."""
+    callees it would otherwise need. With included, the harness includes the source as SOURCE, to call its static
+    functions, and the source isn't built on its own. With turned, the source's non-matching side calls a kernel of
+    engine/dc/turn.h where the harness runs it, and the program links engine/dc/turn.c as test_kernels builds it, on
+    SH4ZAM's own headers; without them the test skips."""
     source = Path(source)
+    kernels = []
+    if turned:
+        if not (SH4ZAM / 'include/sh4zam').is_dir():
+            raise unittest.SkipTest(f'no SH4ZAM headers under {SH4ZAM}')
+        kernels = [scratch / 'turn.o']
+        compile_host(kernels[0], '-c', *HOST_FLAGS, 'engine/dc/turn.c')
     subprocess.run([sys.executable, 'tools/body_data.py', '--stub', stage, source, scratch], cwd=ROOT, check=True)
     text = (ROOT / source).read_text()
     blocks = [block for block in parse(text).blocks if block.name in emptied]
@@ -91,9 +101,10 @@ def run_object(scratch, stage, source, harness, emptied):
     local.parent.mkdir(parents=True, exist_ok=True)
     local.write_text(text)
     program = scratch / source.stem
+    built = [f'-DSOURCE="{local}"'] if included else [local]
     compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I', scratch / 'modules',
-                 '-I', scratch / 'variants' / source.with_suffix(''), '-I.', '-Isrc', '-Imodules', local, harness,
-                 'tests/stages/object_world.c', 'src/system/task.c', '-lm')
+                 '-I', scratch / 'variants' / source.with_suffix(''), '-I.', '-Isrc', '-Imodules', *built, harness,
+                 'tests/stages/object_world.c', 'src/system/task.c', *kernels, '-lm')
     subprocess.run([program], check=True)
 
 
@@ -143,6 +154,16 @@ class StageRecords(unittest.TestCase):
     def test_car_without_record(self):
         run_object(self.scratch, 'stg13', 'modules/stg13/car.c', 'tests/stages/car_record.c', {'car_step', 'car_draw'})
 
+    def test_wreck_without_record(self):
+        run_object(self.scratch, 'stg17', 'modules/shared/parked_car.c', 'tests/stages/car_wreck.c',
+                   {'parked_car_step', 'parked_car_draw', 'parked_car_wreck_step', 'parked_car_wreck_draw',
+                    'parked_car_wreck_find_floor'}, included=True)
+
+    def test_messenger_without_collider_record_or_body(self):
+        # the init picks a goal by zam_vec3_place_y
+        run_object(self.scratch, 'boss_bigbogy', 'modules/shared/messenger.c', 'tests/stages/messenger_records.c',
+                   {'messenger_step', 'messenger_draw'}, turned=True)
+
     def test_pillar_without_world_object(self):
         run_object(self.scratch, 'stg21', 'modules/stg21/pillar.c', 'tests/stages/pillar_shaft.c',
                    {'pillar_step', 'pillar_draw', 'shaft_step', 'shaft_draw'})
@@ -154,6 +175,27 @@ class StageRecords(unittest.TestCase):
 
     def test_reactor_manager_without_player(self):
         run_object(self.scratch, 'stg24', 'modules/stg24/eternal_engine.c', 'tests/stages/reactor_voice.c', set())
+
+
+class FirstPictureStores(unittest.TestCase):
+    """Draw stage objects whose draws keep what their steps read, in a split frame's first picture and in an ordinary
+    one: the first picture leaves each store as the frame's first step left it, and the ordinary one makes it."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.scratch = Path(directory.name)
+
+    def test_parked_car_and_wreck(self):
+        # the shadow's body is emptied: it copies its volume to WORK_AREA, a console address
+        run_object(self.scratch, 'stg17', 'modules/shared/parked_car.c', 'tests/stages/car_first.c',
+                   {'parked_car_step', 'parked_car_wreck_step', 'parked_car_wreck_find_floor',
+                    'parked_car_draw_shadow'}, included=True)
+
+    def test_messenger(self):
+        # the init picks a goal by zam_vec3_place_y
+        run_object(self.scratch, 'boss_bigbogy', 'modules/shared/messenger.c', 'tests/stages/messenger_first.c',
+                   {'messenger_step'}, included=True, turned=True)
 
 
 class StageTextureDraw(unittest.TestCase):

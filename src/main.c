@@ -364,10 +364,10 @@ int game_mode_step(void)
     case GAME_MODE_STAGE:
         frame_render_off = 1;
 #ifdef NONMATCHING
-        /* this side starts no stage without set 0's textures, and leaves the
-         * mode as it was */
+        /* this side starts no stage without set 0's textures. it stops the
+         * game, as loader_stop says */
         if (!texture_load_set(0)) {
-            break;
+            loader_stop_as("NO TEXTURES", "SET 0");
         }
 #else
         texture_load_set(0);
@@ -377,11 +377,10 @@ int game_mode_step(void)
         state->round_winner = NO_ROUND_WINNER;
         state->relay = 0;
 #ifdef NONMATCHING
-        /* this side releases set 0 and starts nothing where stage_start fails.
-         * stage_start fails without the language files, as stage.h says */
+        /* stage_start fails without the language files, as stage.h says.
+         * this side then stops the game, as loader_stop says */
         if (!stage_start()) {
-            texture_release_set();
-            break;
+            loader_stop_as("NO TEXT", NULL);
         }
 #else
         stage_start();
@@ -456,20 +455,19 @@ int game_mode_step(void)
     case GAME_MODE_STAGE_AGAIN:
         frame_render_off = 1;
 #ifdef NONMATCHING
-        /* this side starts no stage without set 0's textures, and leaves the
-         * mode as it was */
+        /* this side starts no stage without set 0's textures. it stops the
+         * game, as loader_stop says */
         if (!texture_load_set(0)) {
-            break;
+            loader_stop_as("NO TEXTURES", "SET 0");
         }
 #else
         texture_load_set(0);
 #endif
 #ifdef NONMATCHING
-        /* this side releases set 0 and starts nothing where stage_start fails.
-         * stage_start fails without the language files, as stage.h says */
+        /* stage_start fails without the language files, as stage.h says.
+         * this side then stops the game, as loader_stop says */
         if (!stage_start()) {
-            texture_release_set();
-            break;
+            loader_stop_as("NO TEXT", NULL);
         }
 #else
         stage_start();
@@ -660,10 +658,10 @@ int game_mode_step(void)
     case GAME_MODE_DEMO:
         frame_render_off = 1;
 #ifdef NONMATCHING
-        /* this side starts no stage without set 0's textures, and leaves the
-         * mode as it was */
+        /* this side starts no stage without set 0's textures. it stops the
+         * game, as loader_stop says */
         if (!texture_load_set(0)) {
-            break;
+            loader_stop_as("NO TEXTURES", "SET 0");
         }
 #else
         texture_load_set(0);
@@ -673,11 +671,10 @@ int game_mode_step(void)
         state->round_winner = NO_ROUND_WINNER;
         state->mission = MISSION_FIRST;
 #ifdef NONMATCHING
-        /* this side releases set 0 and starts nothing where stage_start fails.
-         * stage_start fails without the language files, as stage.h says */
+        /* stage_start fails without the language files, as stage.h says.
+         * this side then stops the game, as loader_stop says */
         if (!stage_start()) {
-            texture_release_set();
-            break;
+            loader_stop_as("NO TEXT", NULL);
         }
 #else
         stage_start();

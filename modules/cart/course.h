@@ -104,10 +104,17 @@ void cart_release_model_textures(void);
  * textureless model and leaves every output untouched on failure. The
  * original uses these output slots as its allocation scratch space. */
 int cart_model_unpack(struct cart_model_request *request);
+/* read the pack of the download download_chosen names. the parts that
+ * cart_download_course and cart_download_model return, and that the copies
+ * below read, lie in one buffer, which the next pack it takes replaces */
 int cart_download_load(void);
 #ifdef NONMATCHING
-/* this side replaces the download model from an archive of the given size. it
- * bounds each copy by its destination's capacity */
+/* this side replaces the download model from an archive of the given size,
+ * and keeps the slot's model where the archive fails. cart_download_load
+ * calls it before it takes the pack, and takes none of a pack whose model
+ * fails. a replacement frees the model a racer draws, so cart_init makes it
+ * before any racer starts. each copy copies its whole part, or nothing where
+ * the part is larger than capacity */
 Bool cart_replace_download_model(const void *archive, Uint32 size);
 Uint32 cart_download_model_size(void);
 void cart_download_copy_set(void *to, Uint32 capacity);
@@ -118,6 +125,11 @@ void cart_download_copy_layout(void *to);
 #endif
 struct cart_archive *cart_download_model(void);
 struct cart_course *cart_download_course(void);
+/* lay out count sections of pieces, each an index in cart_pieces, and place
+ * their pieces' gates in cart_gates in driving order. cart_gate_count then
+ * holds the sum of the pieces' gate counts, which must not pass CART_GATES.
+ * the port's download.c checks a download's layout for that, and for more
+ * gates than CART_RACERS, before it takes the pack. it returns 0 */
 int cart_build_course(const Sint8 *pieces, int count);
 void cart_start_course_draw(void);
 void cart_start_course_collision(void);

@@ -62,6 +62,12 @@ static NJS_POINT3 fdog_laser_pos;
 static NJS_POINT3 fdog_gun_pos;
 static NJS_MATRIX fdog_view_to_world;
 static NJS_MATRIX fdog_view_to_body;
+#ifdef NONMATCHING
+/* the busy word of a beam's shots, where the image hands them the sight's
+ * lock. a shot's bomb clears the word as the bomb ends, which can come after
+ * the beam has freed the sight */
+static Sint32 beam_busy;
+#endif
 
 /* the Flying Dog's modes, in its work's mode */
 enum fdog_mode {
@@ -1788,6 +1794,16 @@ static void fdog_beam(struct task *task)
     struct mover *mover = task->motion.p;
     struct fdog_parts *parts = record->own;
 
+#ifdef NONMATCHING
+    /* this side holds the sight still from a shot until the shot's bomb ends,
+     * as the image's lock does. each beam starts beam_busy at 0, as each new
+     * sight's lock starts: a shot killed with its gun leaves the word at 1 */
+    if (work->submode == 0) {
+        beam_busy = 0;
+    } else {
+        *mech_boss_sight_lock(parts->sight) = beam_busy;
+    }
+#endif
     switch (work->submode) {
     case 0:
         if (record->power > 1.0F) {
@@ -1841,8 +1857,17 @@ static void fdog_beam(struct task *task)
         }
         break;
     case 2:
+#ifdef NONMATCHING
+        /* this side hands the shot beam_busy, which its bomb clears even after
+         * the sight is freed. the lock takes the fire's 1 at once, as the
+         * image's does */
+        mech_boss_beam_gun_fire(parts->beam_gun, &parts->sight->work->pos,
+                                &beam_busy);
+        *mech_boss_sight_lock(parts->sight) = beam_busy;
+#else
         mech_boss_beam_gun_fire(parts->beam_gun, &parts->sight->work->pos,
                                 mech_boss_sight_lock(parts->sight));
+#endif
         ++work->submode;
         break;
     case 3:
@@ -1861,6 +1886,13 @@ static void fdog_beam(struct task *task)
         if (--work->timer == 0) {
             task_kill(parts->beam_gun);
             parts->beam_gun = NULL;
+            /* @bug memory: ends the sight while the last shot's bomb may
+             * still write its lock. the task_kill at 0x8c502da8 ends the
+             * sight 31 steps after the shot. the bomb clears the lock as it
+             * ends, at 0x8c5422fa, 58 steps after it starts: it grows for 8,
+             * holds its size for 30 and fades for 20. so where the last shot
+             * sets off a bomb, the bomb writes into the freed sight. fdog_hit
+             * and fdog_step end the sight without waiting for the bomb */
             task_kill(parts->sight);
             parts->sight = NULL;
             if (work->flags & FDOG_GLIDE_VIEW) {

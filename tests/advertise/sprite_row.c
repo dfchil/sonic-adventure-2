@@ -2,7 +2,7 @@
  * options' and the story select's titles do. the image reads the width of
  * the cell after the row's last, past the cells' end, and the non-matching
  * side reads no cell past the last. the cells here end where a page begins
- * that the host lets nothing read, so the matching side faults there */
+ * that the host lets nothing read, so a read past the last cell faults */
 #include <assert.h>
 #include <sys/mman.h>
 #include <unistd.h>

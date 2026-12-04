@@ -111,7 +111,7 @@ static void open_chapters(int story)
 
 int main(int argc, char **argv)
 {
-    int story, chapter, count;
+    int story, chapter, count, presses;
     int populated;
 
     assert(argc == 2);
@@ -120,27 +120,33 @@ int main(int argc, char **argv)
         open_chapters(story);
         count = story_select_work.panels[story].chapters;
         assert(count > 0);
+        if (!populated) {
+            /* the list leaves for the title as it opens, with no press */
+            assert(!step(0));
+            assert(title_starts == 1 && menu_control.mode == MENU_MODE_TITLE);
+            assert(!sequence_starts && !sequence_handoffs);
+            continue;
+        }
         for (chapter = 0; chapter < count; chapter++) {
             open_chapters(story);
-            story_select_work.panels[story].chapter = chapter;
-            assert(!step(pad_choose_buttons));
-            if (populated) {
-                assert(!title_starts && sequence_starts == 1);
-                assert(selected_story == SEQUENCE_HERO + story);
-                assert(selected_step == chapter * (story + 2));
-                assert(step(0) && sequence_handoffs == 1);
-            } else {
-                assert(title_starts == 1 &&
-                       menu_control.mode == MENU_MODE_TITLE);
-                assert(!sequence_starts && !sequence_handoffs);
+            /* down to the chapter, and once past the last, where it stays */
+            for (presses = 0; presses < chapter + (chapter == count - 1);
+                 presses++) {
+                assert(!step(PDD_DGT_KD));
             }
-        }
-        if (populated) {
-            open_chapters(story);
-            story_select_work.panels[story].chapter = count;
+            assert(story_select_work.panels[story].chapter == chapter);
             assert(!step(pad_choose_buttons));
-            assert(title_starts == 1 && !sequence_starts && !sequence_handoffs);
+            assert(!title_starts && sequence_starts == 1);
+            assert(selected_story == SEQUENCE_HERO + story);
+            assert(selected_step == chapter * (story + 2));
+            assert(step(0) && sequence_handoffs == 1);
         }
+        /* a cursor past the list, which no press reaches, leaves for the
+         * title */
+        open_chapters(story);
+        story_select_work.panels[story].chapter = count;
+        assert(!step(pad_choose_buttons));
+        assert(title_starts == 1 && !sequence_starts && !sequence_handoffs);
     }
     return 0;
 }

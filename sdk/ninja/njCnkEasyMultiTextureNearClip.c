@@ -111,9 +111,21 @@ Uint32 *njCnkEasyMultiTextureNearClip(NJS_CNK_EASYMULTI_BUF *v0,
     dist_x = _nj_screen_.dist * _nj_scr_aspect_x_;
     dist_y = _nj_screen_.dist * _nj_scr_aspect_y_;
     cx = _nj_screen_.cx;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's reciprocal in place of FDIV, FSRRA of the square
+     * with the divisor's sign. njSetScreen's dist, and so the projection's
+     * scale, may be negative */
+    inv_dist_x = shz_invf(dist_x);
+#else
     inv_dist_x = 1.0F / dist_x;
+#endif
     cy = _nj_screen_.cy;
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's FSRRA, as for x */
+    inv_dist_y = shz_invf(dist_y);
+#else
     inv_dist_y = 1.0F / dist_y;
+#endif
     tri[0].entry = v0;
     tri[0].x = (v0->x - cx) * v0->z * inv_dist_x;
     tri[0].y = (v0->y - cy) * v0->z * inv_dist_y;
@@ -182,6 +194,14 @@ Uint32 *njCnkEasyMultiTextureNearClip(NJS_CNK_EASYMULTI_BUF *v0,
             n++;
         }
     }
+#ifdef NONMATCHING
+    /* this side repairs the uninitialized bug that njCnkEasyMultiTextureClip's
+     * tag names: it hands this function a triangle with no corner beyond
+     * CNK_NEAR_Z, whose strip holds no vertex. such a strip sends nothing */
+    if (n == 0) {
+        return sq;
+    }
+#endif
     /* flat shading needs a color only at strip[2] and strip[3], where the
      * strip's triangles end */
     if (_nj_flat_model_flag_) {

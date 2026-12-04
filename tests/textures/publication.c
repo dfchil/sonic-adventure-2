@@ -16,12 +16,16 @@
 #define DIRECTORY_SIZE 24
 #define HANDLE_BASE 0x43210000UL
 #define GLOBAL_BASE 0x2710UL
+/* one texture past the most an archive can hold */
+#define MANY 513
 
 Uint8 texture_workspace[8192];
 static Uint8 archive[sizeof(texture_workspace)];
 static Uint32 archive_size;
 static int fail_allocation;
 static int fail_ordinal = -1;
+/* the slot of the handle whose release fails, where it isn't -1 */
+static int fail_release = -1;
 static int live_blocks;
 static int uploads;
 static int reads;
@@ -208,6 +212,9 @@ Sint32 njReleaseTextureLN(Uint32 handle)
     assert(handle >= HANDLE_BASE && handle < HANDLE_BASE + SLOTS);
     i = handle - HANDLE_BASE;
     assert(references[i] > 0);
+    if ((int)i == fail_release) {
+        return -1;
+    }
     references[i]--;
     return 1;
 }
@@ -257,6 +264,8 @@ static void upload(void)
 {
     NJS_TEXNAME names[SLOTS] = {{"first", 63, 400}, {"second", 15, 401}};
     NJS_TEXLIST target = {names, SLOTS};
+    static NJS_TEXNAME many_names[MANY];
+    NJS_TEXLIST many = {many_names, MANY};
     int failure, repetition;
     assert(texture_load_pvm_memory(archive, archive_size, &target));
     assert(target.nbTexture == SLOTS && target.textures == names);
@@ -281,11 +290,32 @@ static void upload(void)
     assert(!texture_load_pvm_memory(archive, archive_size, &target));
     cleared(&target);
     assert(names[1].texaddr == 123);
+    /* the failure clears a target of more textures than an archive holds */
+    for (failure = 0; failure < MANY; failure++) {
+        many_names[failure].texaddr = 124;
+        many_names[failure].attr = 125;
+    }
+    assert(!texture_load_pvm_memory(archive, archive_size, &many));
+    cleared(&many);
     target.nbTexture = SLOTS;
     assert(texture_load_pvm_memory(archive, archive_size, &target));
     assert(njReleaseTexture(&target) == 1);
     cleared(&target);
     texture_discard_pvm(&target);
+    /* a texture that fails to release fails the call, which names its slot
+     * and releases the other once. the record goes with the call, so a
+     * second finds nothing to release */
+    assert(texture_load_pvm_memory(archive, archive_size, &target));
+    fail_release = 1;
+    _nj_texerr_.n = 99;
+    assert(njReleaseTexture(&target) == -1);
+    assert(_nj_texerr_.n == 1);
+    cleared(&target);
+    assert(references[0] == 0 && references[1] == 1);
+    fail_release = -1;
+    assert(njReleaseTexture(&target) == 1);
+    assert(references[0] == 0 && references[1] == 1);
+    references[1] = 0;
 }
 
 static void ownership(void)
@@ -450,8 +480,30 @@ static void grows_in_room(Uint32 first, Uint32 second)
     expected_size = 0;
 }
 
+/* an archive a byte longer than its room fails before Ninja reads it. the
+ * load relinquishes the target's earlier textures and leaves the room as it
+ * was */
+static void past_room(void)
+{
+    NJS_TEXNAME names[SLOTS] = {{0}};
+    NJS_TEXLIST target = {names, SLOTS};
+    int before;
+
+    assert(texture_load_pvm_memory(archive, archive_size, &target));
+    balanced(1, 1);
+    memcpy(texture_workspace, archive, archive_size);
+    before = uploads;
+    assert(!texture_load_pvm_buffer(texture_workspace, archive_size,
+                                    archive_size - 1, &target));
+    assert(uploads == before);
+    assert(memcmp(texture_workspace, archive, archive_size) == 0);
+    cleared(&target);
+    balanced(0, 0);
+}
+
 static void room(void)
 {
+    past_room();
     /* the second chunk alone is short, as in the events' archives, and
      * nothing moves. then the first alone, and both: the second moves up */
     grows_in_room(NJD_TEXFMT_TWIDDLED, NJD_TEXFMT_VQ);

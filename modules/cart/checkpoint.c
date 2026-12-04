@@ -110,7 +110,17 @@ void cart_checkpoint_step(struct task *task)
         }
         task->draw = checkpoint_draw;
         task->destructor = checkpoint_destroy;
+#ifdef NONMATCHING
+        /* this side kills the task where the heap has no collision record,
+         * which the step reads from the next frame on */
+        if (!collision_init(task, checkpoint_shape, 1,
+                            COLLISION_OBJECT_MUTUAL)) {
+            task_kill(task);
+            return;
+        }
+#else
         collision_init(task, checkpoint_shape, 1, COLLISION_OBJECT_MUTUAL);
+#endif
         land = syCalloc(1, sizeof(*land));
 #ifdef NONMATCHING
         /* this side kills the task where the heap has no land. the matching

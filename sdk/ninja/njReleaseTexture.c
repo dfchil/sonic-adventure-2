@@ -14,13 +14,16 @@ Sint32 njReleaseTexture(NJS_TEXLIST *texlist)
 
 #ifdef NONMATCHING
     /* this side refuses a null list, and releases a list the PVM loader filled
-     * through its record of the handles the list took */
+     * through its record of the handles the list took. that release gives
+     * the call's result */
     if (texlist == NULL) {
         return -1;
     }
-    if (texture_release_owned(texlist)) {
-        return 1;
+    result = texture_release_owned(texlist);
+    if (result != 0) {
+        return result;
     }
+    result = 1;
 #endif
 
     for (i = 0; i < texlist->nbTexture; i++) {

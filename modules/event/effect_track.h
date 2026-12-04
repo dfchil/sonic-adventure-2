@@ -6,7 +6,8 @@
 /* an effect of the script, at the root of the current scene's
  * motions[motion]. it fires on the step that takes event_frame from below
  * frame to or past it. a kind that event_particles holds makes that particle,
- * which takes speed and scale */
+ * which takes speed and scale. the port fires only the two offs where motion
+ * lies outside the scene's motion_count or the motion is null */
 struct event_effect {
     Sint32 frame;
     Sint8 kind, motion;

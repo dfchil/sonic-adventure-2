@@ -67,6 +67,10 @@ void texture_anim_apply(NJS_CNK_MODEL *model, struct texture_anim *anim,
     }
     keys = anim->uvs != NULL ? anim->uvs[1] : anim->textures[1];
     if (!(flags & TEXTURE_ANIM_SCROLL)) {
+        /* the port divides here as the image does, not by a reciprocal. a key
+         * starts where phase times the keys is whole, and a bounce shows its
+         * last key only at its peak, a phase of 1. a step times a reciprocal
+         * of length can fall short of either, and then shows the key before */
         if (flags & TEXTURE_ANIM_BOUNCE) {
             /* @hack spelling: step set and doubled in statements of their
              * own, where frame % (frames * 2) would do */
@@ -152,7 +156,12 @@ Uint32 texture_anim_key(NJS_CNK_MODEL *model, struct texture_anim *anim,
         end = src + size - UV_SHORTS;
         data += keys * size;
         while (end > src) {
+#ifdef NONMATCHING
+            /* SH4ZAM's PREF, which lets GCC move loads and stores past it */
+            SHZ_PREFETCH(src + UV_SHORTS);
+#else
             prefetch(src + UV_SHORTS);
+#endif
             dst++;
             *dst++ = *src++;
             *dst++ = *src++;
@@ -208,7 +217,12 @@ Uint32 texture_anim_blend(NJS_CNK_MODEL *model, struct texture_anim *anim,
         end -= UV_SHORTS;
         data += keys * size;
         while (end > src) {
+#ifdef NONMATCHING
+            /* SH4ZAM's PREF, which lets GCC move loads and stores past it */
+            SHZ_PREFETCH(src + UV_SHORTS);
+#else
             prefetch(src + UV_SHORTS);
+#endif
             dst++;
             *dst++ = (*src++ * rest) + (*next++ * fraction);
             *dst++ = (*src++ * rest) + (*next++ * fraction);
@@ -290,7 +304,12 @@ static Uint32 texture_anim_blend_lengths(NJS_CNK_MODEL *model,
         end -= UV_SHORTS;
         data += keys * size;
         while (end > src) {
+#ifdef NONMATCHING
+            /* SH4ZAM's PREF, which lets GCC move loads and stores past it */
+            SHZ_PREFETCH(src + UV_SHORTS);
+#else
             prefetch(src + UV_SHORTS);
+#endif
             dst++;
             *dst++ = (*src++ * rest) + (*next++ * fraction);
             *dst++ = (*src++ * rest) + (*next++ * fraction);
@@ -353,7 +372,12 @@ void texture_anim_scroll(NJS_CNK_MODEL *model, struct texture_anim *anim,
         end = src + size - UV_SHORTS;
         data += keys * size;
         while (end > src) {
+#ifdef NONMATCHING
+            /* SH4ZAM's PREF, which lets GCC move loads and stores past it */
+            SHZ_PREFETCH(src + UV_SHORTS);
+#else
             prefetch(src + UV_SHORTS);
+#endif
             dst++;
             *dst++ = *src++ + du;
             *dst++ = *src++ + dv;

@@ -1,5 +1,6 @@
 /* Exercise ICMP_Recv's mask reply on the non-matching side: a reply too short
- * to hold a mask is dropped, and a whole one is recorded. */
+ * to hold a mask, or whose checksum fails, is dropped, and a whole one is
+ * recorded. */
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,14 +49,17 @@ void OS_Vmemcpy(AT_Vptr *destination, AT_Vptr *source, Uint16 size)
     memcpy(local_address(destination), local_address(source), size);
 }
 
-/* every message's checksum passes */
+/* UDP_Chksum's result for every message: 0, a checksum that passes, unless a
+ * case sets another */
+static Uint16 checksum;
+
 Uint16 UDP_Chksum(struct tcp_pseudo *pseudo, AT_MaxBuffs *buffers,
                   Sint32 reverse)
 {
     (void)pseudo;
     (void)buffers;
     (void)reverse;
-    return 0;
+    return checksum;
 }
 
 AT_MaxBuffs *OS_AllocBuffs(void)
@@ -136,8 +140,15 @@ static Sint32 receive(Sint32 length)
 
 int main(void)
 {
-    assert(receive(ICMP_HEADER_BYTES) == -1);
+    Sint32 length;
+    for (length = ICMP_HEADER_BYTES; length < ICMP_MASK_BYTES; length++) {
+        assert(receive(length) == -1);
+        assert(mask_reply.id == 0);
+    }
+    checksum = 1;
+    assert(receive(ICMP_MASK_BYTES) == -1);
     assert(mask_reply.id == 0);
+    checksum = 0;
     assert(receive(ICMP_MASK_BYTES) == 0);
     assert(mask_reply.id == MASK_REPLY_ID && mask_reply.seq == MASK_REPLY_SEQ);
     assert(mask_reply.mask == SUBNET_MASK);

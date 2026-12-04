@@ -1084,7 +1084,13 @@ static Bool emerald_path_advance(struct task_work *work, Sint32 *segment,
                      * 0.025. a travel below 0 passes such a segment, whose
                      * room is 0. the division is FDIV FR5,FR14 at 0x1750 of
                      * the object's code */
+#ifdef NONMATCHING
+                    /* this side repairs the bug tagged above: a segment of
+                     * length 0 takes weight 0 instead of 0 / 0 */
+                    weight_next = length > 0.0F ? room / length : 0.0F;
+#else
                     weight_next = room / length;
+#endif
                     weight_here = 1.0F - weight_next;
                     if (weight_here < 0.0F) {
                         weight_next = 1.0F;

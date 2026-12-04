@@ -9,11 +9,13 @@
 Sint32 prs_decompress(const void *from, void *to);
 
 #ifdef NONMATCHING
-/* Validate a complete stream before decoding it. A null destination measures
- * its decoded size within capacity. The consumed input ends at the PRS end
- * marker and may be shorter than input_size. When decoding, the consumed
- * input and produced output must be disjoint. Optional, separate size outputs
- * receive zero on failure. */
+/* validate a complete stream before decoding it. a null destination measures
+ * its decoded size within capacity. the consumed input ends at the PRS end
+ * marker, and may be shorter than input_size. when decoding, the consumed
+ * input and the produced output must not share RAM. the call fails where
+ * their addresses overlap, but RAM has a P0 and a P1 address, so an output
+ * in one view over input in the other passes. optional, separate size
+ * outputs receive zero on failure */
 Bool prs_decompress_checked(const void *from, Uint32 input_size, void *to,
                             Uint32 capacity, Uint32 *consumed, Uint32 *written);
 

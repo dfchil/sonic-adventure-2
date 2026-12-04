@@ -55,6 +55,15 @@ void cart_ring_create(NJS_POINT3 *pos)
 {
     struct task *task =
         task_create(TASK_WORK, 2, cart_ring_step, "CartRingExec");
+#ifdef NONMATCHING
+    /* this side makes no ring where the heap has no task. a ring group places
+     * as many rings as its set entry's ang.x says, and a download's entry may
+     * say 32767, more than the heap holds. the matching side writes the ring's
+     * position through null */
+    if (task == NULL) {
+        return;
+    }
+#endif
     task->work->pos = *pos;
     task->work->mode = MODE_INIT;
 }

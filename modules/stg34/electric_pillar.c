@@ -71,9 +71,13 @@ static void electric_pillar_draw(struct task *task)
     /* the draw changes a copy of the model and of its polygon list. the model
      * stays as it is. the list's one strip holds VERTICES vertices from
      * FIRST_VERTEX on, past ARC_HEAD shorts and the strip's length. each vertex
-     * takes STRIDE shorts: an index, u and v. NJD_CE ends the list */
+     * takes STRIDE shorts: an index, u and v. NJD_CE ends the list. the copy
+     * lies on 4 bytes, as the list does: njCnkSetMaterial reads the list's
+     * colors by 32-bit loads, and the SH-4 faults on one off 4 (PORTS.md's
+     * image layout) */
     enum { FIRST_VERTEX = ARC_HEAD + 1, VERTICES = 4, STRIDE = 3 };
-    Sint16 polygon[FIRST_VERTEX + VERTICES * STRIDE + 1];
+    Sint16 polygon[FIRST_VERTEX + VERTICES * STRIDE + 1]
+        __attribute__((aligned(4)));
     NJS_CNK_MODEL arc = *electric_arc_model;
     int i;
 

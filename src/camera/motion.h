@@ -58,7 +58,8 @@ void camera_motion_end(int camera);
  * next step is then its last, and ends it as that step does. it returns 0
  * and moves nothing where the motion has no step to pass: where its next
  * step is its last already, or under HOLD or LOOP, or where camera's top
- * isn't the motion */
+ * isn't the motion. so it does where the motion's speed isn't a positive
+ * float short of infinity, or is too small to move its frame */
 int camera_motion_skip(int camera);
 #endif
 

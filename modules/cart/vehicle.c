@@ -372,6 +372,13 @@ struct task *cart_create_racer(struct cart_start *start)
     struct task *task;
     struct cart_vehicle *kart;
     task = task_create(TASK_WORK, 2, racer_step, racer_name);
+#ifdef NONMATCHING
+    /* this side stops the game where the heap has no task, as it does below
+     * where it has no kart. the matching side writes the draw through null */
+    if (task == NULL) {
+        port_stop("HEAP", racer_name, 0);
+    }
+#endif
     task->draw = racer_draw;
     task->destructor = racer_destroy;
     kart = task->motion.p = syCalloc(1, sizeof(struct cart_vehicle));
@@ -390,7 +397,17 @@ struct task *cart_create_racer(struct cart_start *start)
     kart->start = *start;
     init_racer(task);
     player_work[0] = task->work;
+#ifdef NONMATCHING
+    /* this side stops the game where the heap has no collision record too.
+     * the checkpoints, the rings, the balloons, the ramps and the traffic
+     * touch a racer only through its record, so a racer without one would
+     * pass through them all */
+    if (!collision_init(task, racer_shape, 1, COLLISION_ENEMY)) {
+        port_stop("HEAP", racer_name, 0);
+    }
+#else
     collision_init(task, racer_shape, 1, COLLISION_ENEMY);
+#endif
     return task;
 }
 

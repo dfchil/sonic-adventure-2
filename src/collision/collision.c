@@ -15,7 +15,8 @@
 
 #ifdef NONMATCHING
 /* this side turns a vector by zam_vec3_turn_y and zam_vec3_turn_z. for a
- * finite vector they give the shipped bits, as turn.h says */
+ * vector shorter than 10^38 they come near the shipped floats, as turn.h
+ * says */
 #include "engine/dc/turn.h"
 #endif
 
@@ -458,11 +459,6 @@ static void near_add(struct task_work *work, struct task_work *other,
          * leaves the stores below, at 0x8c018da6 to 0x8c018dae, writing
          * through the register that held work, over the first three words of
          * that player's own work */
-#ifdef NONMATCHING
-        /* this side keeps the result of the tag above: entry starts at work,
-         * so it makes the stores the tag describes */
-        entry = (struct near_target *)work;
-#endif
         if (work == player_work[0]) {
             if (other->id == WORK_ID_RING) {
                 if (near_ring_count >= NEAR_RINGS) {
@@ -492,6 +488,13 @@ static void near_add(struct task_work *work, struct task_work *other,
                 near_target_count_player1++;
             }
         }
+#ifdef NONMATCHING
+        /* this side repairs the tag above: a player's record of neither
+         * player lists nothing, and writes nothing */
+        else {
+            return;
+        }
+#endif
         entry->work = other;
         entry->distance = distance;
         entry++;
@@ -2251,9 +2254,12 @@ static Float collide_standing_axis_box(struct task *task,
     overhang = shape->size_z;
     axis = collision_up_axis;
 #ifdef NONMATCHING
-    /* GCC can't see that every path sets sign. the up axis is one of the six
-     * the switch has cases for, as collision.h requires */
+    /* GCC can't see that every path sets sign, local and last_local. the up
+     * axis is one of the six the switch has cases for, as collision.h
+     * requires */
     sign = -1;
+    local.x = local.y = local.z = 0.0F;
+    last_local = local;
 #endif
     /* @hack redundant: a label nothing jumps to */
 first_switch: /* NOLINT(clang-diagnostic-unused-label) */

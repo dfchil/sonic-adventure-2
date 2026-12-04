@@ -42,16 +42,17 @@ static struct pd_handle handles[PD_HANDLES];
 static struct pd_statistics statistics[PD_HANDLES];
 /* @hack type: an array of one, where a char would do */
 static char receive_mode[1];
-static struct ppp_buffer send_packet;
 #ifdef NONMATCHING
-/* this side keeps the headroom and the payload in one record, so the headers
- * PP_pushdown puts ahead of the payload stay inside one object. GCC promises no
- * array's place beside another */
+/* this side keeps the descriptor, the headroom and the payload in one record,
+ * as the work frames do. PP_pushdown measures the room from the end of the
+ * descriptor, and GCC promises no object's place beside another */
 static struct {
+    struct ppp_buffer packet;
     Uint8 headroom[PPP_HEADROOM], payload[PPP_FRAME_DATA_BYTES];
 } outgoing;
 #define SEND_PAYLOAD outgoing.payload
 #else
+static struct ppp_buffer send_packet;
 /* the room ahead of send_payload where PP_pushdown puts PPP's headers. it
  * measures the room from send_packet */
 static Uint8 header_space[PPP_HEADROOM];
@@ -430,7 +431,12 @@ Sint32 DPD_get_statistics(struct pd_statistics *output)
 }
 static short send_frame(const char *frame, short length)
 {
+#ifdef NONMATCHING
+    /* this side's descriptor heads the record that holds the payload */
+    struct ppp_buffer *packet = &outgoing.packet;
+#else
     struct ppp_buffer *packet = &send_packet;
+#endif
     PP_OS_CriticalLock();
     if (PPP_ConnectionStatus == AvepppConnectEstablished) {
         packet->data = SEND_PAYLOAD;

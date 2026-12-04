@@ -67,7 +67,17 @@ void cart_jump_step(struct task *task)
         land->pos[1] = work->pos.y;
         land->pos[2] = work->pos.z;
         world_add(WORLD_SIZE_CLASS(1) | WORLD_SOLID, task, land);
+#ifdef NONMATCHING
+        /* this side kills the task where the heap has no collision record,
+         * which launch_contacts reads from the next frame on. ramp_destroy
+         * then takes the land back out of the world */
+        if (!collision_init(task, ramp_shape, 1, COLLISION_OBJECT)) {
+            task_kill(task);
+            return;
+        }
+#else
         collision_init(task, ramp_shape, 1, COLLISION_OBJECT);
+#endif
         work->scl.z = 0.0F;
     } else {
         launch_contacts(work);

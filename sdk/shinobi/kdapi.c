@@ -561,10 +561,9 @@ void kdExitSystem(void)
      * a chain number, and kdVbInHandler stays chained. MOV.L @(16,R14),R4 at
      * 0x8c1364e6 reads that word, and no load reads kdgChID[0] */
 #ifdef NONMATCHING
-    /* this side keeps the result of the bug tagged above: it passes
-     * kdgHandler[0], the word the image reads, as a chain number. GCC need not
-     * place kdgHandler right after kdgChID */
-    syChainDeleteHandler((SYCHAIN)kdgHandler[0]);
+    /* this side repairs the bug tagged above: it deletes kdgChID[0], so that
+     * no vblank runs kdVbInHandler once Kaede has exited */
+    syChainDeleteHandler(kdgChID[0]);
 #else
     syChainDeleteHandler(
         kdgChID[4]); /* NOLINT(clang-diagnostic-array-bounds) */

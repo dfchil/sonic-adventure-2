@@ -1,9 +1,8 @@
 /* the collision world: the land, which it draws too, the objects tasks put
  * in it, and gravity */
 #ifdef NONMATCHING
-/* FLT_MAX and INT_MAX, by which this side's world_load_block_grid bounds a
- * cell's size and the bitmap's */
-#include <float.h>
+/* INT_MAX, by which this side's world_load_block_grid bounds the bitmap's
+ * size */
 #include <limits.h>
 #endif
 #include <mathf.h>
@@ -389,6 +388,23 @@ static Bool grid_indices_fit(const Uint8 *pixels, Uint32 size, Uint32 bits,
     return TRUE;
 }
 
+/* whether a cell's size is a positive normal float short of infinity, which
+ * world_blocks_at may divide by. the FPSCR's DN bit takes a subnormal as 0.
+ * this reads the bits, which hold under any of GCC's float flags, where a
+ * compare with FLT_MAX holds only where GCC takes a float as maybe infinite:
+ * a positive float's sign bit is clear, a subnormal's exponent field is 0,
+ * and an infinity's or a NaN's is all ones */
+static Bool cell_size_fits(Float size)
+{
+    union {
+        Float value;
+        Sint32 bits;
+    } word;
+
+    word.value = size;
+    return word.bits >= 0x00800000 && word.bits < 0x7f800000;
+}
+
 /* Pass the palette extent separately at the compiled entry point. Stage
  * callers use the array-sized declaration in world.h. */
 #undef world_load_block_grid
@@ -418,8 +434,7 @@ int world_load_block_grid(const char *name,
     Sint32 length;
 
     if (colors == NULL || color_count == 0 || origin == NULL || cell == NULL ||
-        !(cell->x > 0.0F && cell->x <= FLT_MAX && cell->z > 0.0F &&
-          cell->z <= FLT_MAX)) {
+        !cell_size_fits(cell->x) || !cell_size_fits(cell->z)) {
         return 0;
     }
     length = read_block_bitmap(name);

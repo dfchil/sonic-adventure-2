@@ -16,6 +16,9 @@ static struct event_tracks tracks;
 static struct message line_message;
 static struct message_list messages = {0, &line_message, 1};
 static struct text_sprite sprites[64];
+/* whether each sprite made is still live, so that one destroyed twice
+ * fails, and destroyed == created then means each died once */
+static Bool live[64];
 static int created;
 static int destroyed;
 static int drawn;
@@ -24,12 +27,15 @@ static int keys;
 struct text_sprite *text_sprite_create(const char *text, int language)
 {
     assert(created < 64 && language == game_state.text_language);
+    live[created] = TRUE;
     return &sprites[created++];
 }
 
 void text_sprite_destroy(struct text_sprite *sprite)
 {
     assert(sprite >= sprites && sprite < sprites + created);
+    assert(live[sprite - sprites]);
+    live[sprite - sprites] = FALSE;
     destroyed++;
 }
 

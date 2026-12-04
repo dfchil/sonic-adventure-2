@@ -166,6 +166,10 @@ void event_effects_reset(void)
 void event_effect_fire(struct event_effect *effect)
 {
     NJS_POINT3 position;
+#ifdef NONMATCHING
+    /* the motion that places the effect, for the repair below */
+    NJS_MOTION *motion = NULL;
+#endif
 
 #ifdef NONMATCHING
     /* this side repairs the bug tagged below: a negative kind fires nothing */
@@ -178,9 +182,32 @@ void event_effect_fire(struct event_effect *effect)
     if (effect->kind == 0 || effect->kind >= EVENT_PARTICLES) {
         return;
     }
+    /* @bug uninitialized: where the scene's motion at effect->motion is null,
+     * event_motion_position at 0x8c506a50 leaves position unset, and
+     * 0x8c506aac passes it to the particle that 0x8c506aaa makes. e0100's
+     * dust in its scenes 2 and 3 finds such a motion, past the scene's
+     * motion_count of 0. so do e0106's motion sprites in its scene 5, which
+     * draw_sprites places by its call at 0x8c506cd0, unset too, for the
+     * draw at 0x8c506d54 */
+#ifdef NONMATCHING
+    /* this side repairs the bug tagged above. an effect whose motion lies
+     * outside the scene's motion_count, or is null, makes no particle, puts no
+     * flare on and starts no sprite. the offs still act, as they place
+     * nothing */
+    if (effect->motion >= 0 &&
+        effect->motion < event_scenes[event_scene_index].motion_count) {
+        motion = event_scenes[event_scene_index].motions[effect->motion];
+    }
+    if (motion == NULL && effect->kind != EVENT_FLARE_OFF &&
+        effect->kind != EVENT_MOTION_SPRITE_OFF) {
+        return;
+    }
+    event_motion_position(motion, event_scene_frame, &position);
+#else
     event_motion_position(
         event_scenes[event_scene_index].motions[effect->motion],
         event_scene_frame, &position);
+#endif
     switch (effect->kind) {
     case EVENT_FLARE_ON:
         event_flare_on();

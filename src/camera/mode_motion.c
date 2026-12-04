@@ -129,25 +129,43 @@ void camera_mode_motion(struct camera_stack *stack, struct camera_slot *slot)
 int camera_motion_skip(int camera)
 {
     struct motion_work *work = motion_works[camera];
+    union {
+        Float value;
+        Sint32 bits;
+    } speed;
     Float last;
+    Float frame;
     Float next;
     int steps;
 
     if (work == NULL || camera_top(camera) != CAMERA_MOTION_SLOT ||
-        (work->motion.flags & (CAMERA_MOTION_HOLD | CAMERA_MOTION_LOOP)) ||
-        work->motion.speed <= 0.0F) {
+        (work->motion.flags & (CAMERA_MOTION_HOLD | CAMERA_MOTION_LOOP))) {
         return 0;
     }
-    /* take camera_mode_motion's steps, up to the one that would end the
-     * motion */
+    /* the speed must be a positive float short of infinity. this reads the
+     * bits, which hold under any of GCC's float flags: as a Sint32, a
+     * positive float's are above 0, and those of +infinity and of a NaN
+     * whose sign bit is clear are 0x7f800000 or more */
+    speed.value = work->motion.speed;
+    if (speed.bits <= 0 || speed.bits >= 0x7f800000) {
+        return 0;
+    }
+    /* take camera_mode_motion's steps on a copy of the frame, up to the one
+     * that would end the motion. a step too small to move the frame never
+     * reaches that one, and the skip then moves nothing */
     last = (Float)(work->motion.motion->nbFrame - 1);
+    frame = work->frame;
     for (steps = 0;; steps++) {
-        next = work->frame + work->motion.speed;
-        if (next + work->motion.speed > last) {
+        next = frame + speed.value;
+        if (next + speed.value > last) {
             break;
         }
-        work->frame = next;
+        if (next == frame) {
+            return 0;
+        }
+        frame = next;
     }
+    work->frame = frame;
     return steps;
 }
 #endif

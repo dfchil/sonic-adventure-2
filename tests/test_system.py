@@ -48,13 +48,38 @@ class GameBoundaries(unittest.TestCase):
 
 
 class MeshPoolOut(unittest.TestCase):
-    """Update the collision meshes where the pool has no mesh left."""
+    """Update the collision meshes where the pool runs out of meshes partway."""
 
     def test_pool_out(self):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / 'mesh-pool-out'
+            # polygon.c's non-matching side calls polygon_normal, which engine/dc/unfused.c defines, as make dc links it
             compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-fsanitize=address,bounds',
                          '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules', 'tests/collision/mesh_pool_out.c',
+                         'engine/dc/unfused.c', '-lm')
+            subprocess.run([program], check=True)
+
+
+class FullCollisionLists(unittest.TestCase):
+    """Fill polygon_contacts in a sweep, and polygon_collect_near's list before its last mesh."""
+
+    def test_full_lists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'full-lists'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-fsanitize=address,bounds',
+                         '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules', 'tests/collision/full_lists.c',
+                         'src/collision/sweep_statistics.c', 'engine/dc/unfused.c', '-lm')
+            subprocess.run([program], check=True)
+
+
+class NearLists(unittest.TestCase):
+    """List a target near each player's record, and nothing near a player's record of neither player."""
+
+    def test_near_lists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'near-lists'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-fsanitize=address,bounds',
+                         '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules', 'tests/collision/near_lists.c',
                          '-lm')
             subprocess.run([program], check=True)
 

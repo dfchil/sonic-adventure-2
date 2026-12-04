@@ -84,7 +84,9 @@ static Bool valid_layout(const Uint8 *pieces, Uint32 size)
         }
     }
     /* a CPU kart first heads for the gate after its slot in cart_racers. a
-     * layout thus needs more gates than racers */
+     * layout thus needs more gates than racers. that many also covers a fallen
+     * kart's return of vehicle.c's RESPAWN_GATES, 5, which wraps once past
+     * gate 0. cart_build_course places these same pieces' gates */
     return gates > CART_RACERS;
 }
 
@@ -120,13 +122,19 @@ int cart_download_load(void)
     const void *compressed;
     Uint32 stored, decoded;
     Uint8 *candidate = WORK_AREA_FILE;
+    /* the pack decodes into the work area up to WORK_AREA_END, and buffer
+     * then takes a copy. it must fit both */
+    Uint32 room = (Uint32)(WORK_AREA_END - candidate);
     struct cart_region part[PARTS];
 
+    if (room > sizeof(buffer.bytes)) {
+        room = sizeof(buffer.bytes);
+    }
     compressed = save_download_load_sized(
         &download_chosen, (struct download_file *)WORK_AREA, &stored);
     if (!compressed ||
-        !prs_decompress_checked(compressed, stored, candidate,
-                                sizeof(buffer.bytes), NULL, &decoded) ||
+        !prs_decompress_checked(compressed, stored, candidate, room, NULL,
+                                &decoded) ||
         !read_parts(candidate, decoded, part) ||
         !cart_replace_download_model(candidate + part[MODEL].offset,
                                      part[MODEL].size)) {

@@ -1700,7 +1700,21 @@ static void volley_draw(struct task *task)
 {
     struct task_work *work = task->work;
     struct homing *shot = task->extra.p;
+#ifdef NONMATCHING
+    /* this side draws nothing for a shot whose victim's slot holds no task,
+     * whose record would be read through null. special_1_fire makes the shot
+     * a child of a level 1 task during level 3's steps, so the shot draws
+     * before its first step, and a step that kills it leaves its draw to run
+     * once more */
+    struct player *record;
+
+    if (player_tasks[shot->victim] == NULL) {
+        return;
+    }
+    record = player_tasks[shot->victim]->extra.p;
+#else
     struct player *record = player_tasks[shot->victim]->extra.p;
+#endif
 
     njFogDisable();
     if (record->by_character.mech.effects_texlist != NULL) {
@@ -1751,11 +1765,10 @@ static void volley_step(struct task *task)
     }
 #ifdef NONMATCHING
     /* this side repairs the two tags at the step's end: a shot whose
-     * victim's slot is empty ends here, and loses its draw, which reads the
-     * victim's record too */
+     * victim's slot is empty ends here. volley_draw tests the slot for
+     * itself */
     if (player_tasks[shot->victim] == NULL) {
         task_kill(task);
-        task->draw = NULL;
         return;
     }
 #endif
@@ -2505,21 +2518,20 @@ static void ricochet_draw(struct task *task)
     struct task_work *work = task->work;
     int cell;
 
-    njFogDisable();
     /* @bug memory: reads the record through null (MOV.L at 0x8c09b208),
      * though ricochet_step tests it for null (TST at 0x8c09b2ac). that step's
      * task_kill destroys the task only at its next step, so the draw still
      * runs on the null record */
 #ifdef NONMATCHING
     /* this side repairs the tag above: a ricochet whose player's slot holds
-     * no task draws nothing. the record is null only there, since every task
-     * in a slot holds its player's record */
+     * no task draws nothing, and leaves fog as it was. the record is null
+     * only there, since every task in a slot holds its player's record */
     if (player_tasks[ricochet->player] == NULL) {
-        njFogEnable();
         return;
     }
     record = player_tasks[ricochet->player]->extra.p;
 #endif
+    njFogDisable();
     if (record->by_character.mech.effects_texlist != NULL) {
         njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
         njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_ONE);

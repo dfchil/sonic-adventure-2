@@ -68,10 +68,11 @@ void loader_note_error(void *obj, Sint32 err);
 #ifdef NONMATCHING
 /* stop the game after a load it can't go on without has failed. call it once
  * loader_read_file_checked, loader_read_prs_checked, loader_read_prs_buffer,
- * loader_read_prs_or_file or loader_start_program has failed, with name the
- * file that load was given, or null. each of them records how it failed, and
- * port_stop shows name with that record: the words loader.c lists, and the
- * GD-ROM's error for a read, else 0. it doesn't return.
+ * loader_read_prs_or_file or loader_start_program has failed, before another
+ * load, with name the file that load was given, or null. each of them records
+ * how it failed, and port_stop shows name with that record: the words
+ * loader.c lists, and the GD-ROM's error for a read, else 0. the next load
+ * that fails records over it. it doesn't return.
  *
  * every read fails while the drive's tray is open, and a read fails with
  * GDD_ERR_UNITATTENT after the disc changes. so where the tray is open, or
@@ -79,6 +80,10 @@ void loader_note_error(void *obj, Sint32 err);
  * vertical blank's loader_poll_drive, which leaves for the boot ROM once no
  * card save is running */
 void loader_stop(const char *name) __attribute__((noreturn));
+/* stop the game as loader_stop does, after a failure that no load recorded.
+ * port_stop shows what as its words, with name and an error of 0 */
+void loader_stop_as(const char *what, const char *name)
+    __attribute__((noreturn));
 /* read the current stage's files, and admit its overlay in STAGE_SLOT before
  * any of the overlay's code runs. the files are loader_read_stage_overlay's,
  * and the Chao world's model and motion archives. a demo's file is read before
@@ -90,7 +95,19 @@ void loader_prepare_stage(void);
  * leaves the overlay no step inside it stops the game, as loader_stop says,
  * as NO STEP with no name. the screen's SLOT names the overlay */
 void loader_start_stage(void);
+/* read the program overlay name into STAGE_SLOT, admit it by its head, and
+ * run its init. the head must hold the eight bytes of tag. its init and exit,
+ * where it has them, and its step must lie inside the program, but ADVERTIZ's
+ * init may set its step. it returns FALSE, with how it failed recorded for
+ * loader_stop, where the load or the head fails, or where the init leaves no
+ * step inside the program, after running its exit. STAGE_SLOT may then hold
+ * the file, but no overlay is installed: overlay_run_init and
+ * overlay_run_exit do nothing */
 Bool loader_start_program(const char *name, const char *tag);
+/* decode the Chao area name into slot, within capacity bytes, and admit it by
+ * its head: the eight bytes of tag, and a step inside the area. it returns
+ * FALSE where either fails. the slot may then hold the file, so nothing may
+ * call into what the slot held before */
 Bool loader_install_chao_area(const char *name, const char *tag, void *slot,
                               Uint32 capacity);
 #else
@@ -108,11 +125,12 @@ void loader_read_stage_overlay(void);
 /* Read whole sectors into capacity bytes. Return the file length on success
  * or -1 on failure. A failed transfer can leave a partial sector in dest. */
 Sint32 loader_read_file_checked(const char *name, void *dest, Uint32 capacity);
-/* Return the decoded length, or -1 on failure. The checked form uses
- * WORK_AREA as input. The buffer form reads into the end of the supplied
- * buffer, then decodes into its beginning. It decodes from a heap copy of
- * the input only where decoding in place would write over input before
- * reading it. */
+/* return the decoded length, or -1 on failure. the checked form reads the
+ * file into WORK_AREA and decodes it into dest, which must share no RAM with
+ * WORK_AREA, through either view. the buffer form reads into the end of the
+ * supplied buffer, then decodes into its beginning. it decodes from a heap
+ * copy of the input only where decoding in place would write over input
+ * before reading it */
 Sint32 loader_read_prs_checked(const char *name, void *dest, Uint32 capacity);
 Sint32 loader_read_prs_buffer(const char *name, void *buffer, Uint32 capacity);
 #endif
@@ -157,14 +175,16 @@ Sint32 loader_file_size(const char *name);
 Sint32 loader_read_prs_or_file(const char *name);
 /* the head every overlay of STAGE_SLOT opens with, up to its step. it holds the
  * name's eight bytes, then three words. head.c in the overlay's directory under
- * modules/ defines it. the game reads only the head's functions.
+ * modules/ defines it. the shipped game reads only the head's functions.
  * overlay_run_init and overlay_run_exit call init and exit, and program_overlay
- * and stage_overlay add the step */
+ * and stage_overlay add the step. the port's loader reads name and unk_08 too,
+ * to admit the overlay */
 struct overlay_head {
-    /* the overlay's name in capitals, padded with spaces, with no NUL.
-     * nothing reads it */
+    /* the overlay's name in capitals, padded with spaces, with no NUL. the
+     * port's loader admits an overlay by it */
     char name[8];
-    /* nothing reads it. a stage's head holds 0, and a program's 1 to 5 */
+    /* a stage's head holds 0, and a program's 1 to 5. the port's loader
+     * admits a program or a stage by it */
     Sint32 unk_08;
     void (*init)(void);
     void (*exit)(void);

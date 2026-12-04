@@ -26,15 +26,20 @@ Float njDistanceP2P(NJS_POINT3 *p1, NJS_POINT3 *p2)
 }
 
 /* tables 1 and 3 lie end to end in one heap block, as CAMLIN_AREA_0 and
- * CAMLIN_AREA_1 do. past is the entry after table 1's whole entries, and
- * table 3's first bytes complete it. it lies at pos and is marked used, so a
- * walk that takes it finds it. table 3's past entry runs out of the block,
- * so a walk that reads it fails under the sanitizers */
+ * CAMLIN_AREA_1 do, and tables 2 and 4 hold no bytes. past is the entry after
+ * table 1's whole entries, and table 3's first bytes complete it. it lies at
+ * pos and is marked used, so a walk that takes it finds it. table 3's past
+ * entry runs out of the block, so a walk that reads it fails under the
+ * sanitizers. each table's last whole entry lies 1 from pos, so a walk finds
+ * it where it takes no past entry */
 static void check_tables(void)
 {
     Uint8 *area = calloc(2, TABLE_BYTES);
     struct camlin_node *past;
+    struct camlin_node *last;
     NJS_POINT3 pos = {1.0F, 2.0F, 3.0F};
+    NJS_POINT3 nearby = {2.0F, 2.0F, 3.0F};
+    int table;
 
     assert(area != NULL);
     camlin_tables[1] = (struct camlin_node *)area;
@@ -50,6 +55,17 @@ static void check_tables(void)
     assert(camlin_nearest_camera(1, &pos) == NULL);
     assert(camlin_nearest(3, &pos) == NULL);
     assert(camlin_nearest_camera(3, &pos) == NULL);
+    for (table = 1; table <= 3; table += 2) {
+        last = &camlin_tables[table][TABLE_ENTRIES - 1];
+        last->player_pos = nearby;
+        last->camera_pos = nearby;
+        last->used = TRUE;
+        assert(camlin_nearest(table, &pos) == last);
+        assert(camlin_found == TABLE_ENTRIES - 1);
+        assert(camlin_nearest_camera(table, &pos) == last);
+    }
+    assert(camlin_nearest(2, &pos) == NULL);
+    assert(camlin_nearest_camera(4, &pos) == NULL);
     free(area);
 }
 

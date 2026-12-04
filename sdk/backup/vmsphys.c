@@ -3544,9 +3544,11 @@ Sint32 vmsfs_load_file_ex(Sint32 drive, const char *name, void *buffer,
         return result;
     }
 #ifdef NONMATCHING
-    /* A queued read can open a different file than the caller sized.
-     * fread1 returns zero at EOF even when no block was copied. */
-    if (first_block > (Uint32)file->remaining_blocks ||
+    /* a queued read can open another file than the one the caller sized,
+     * and fread1 returns zero at the file's end without copying a block.
+     * as in vmsfs_load_file, a negative length reads nothing */
+    if (file->remaining_blocks < 0 ||
+        first_block > (Uint32)file->remaining_blocks ||
         block_count > (Uint32)file->remaining_blocks - first_block) {
         result = BUD_ERR_INVALID_PARAM;
         goto close_file;

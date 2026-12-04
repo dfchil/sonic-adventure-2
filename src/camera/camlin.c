@@ -136,14 +136,19 @@ struct camlin_node *camlin_nearest(int table, NJS_POINT3 *pos)
     Float least;
     Float distance;
     int i;
+#ifdef NONMATCHING
+    /* the table's bytes from nodes[i] on */
+    Sint32 left;
+#endif
 
     nodes = camlin_tables[table];
     least = CAMERA_NEAREST_REACH;
     nearest = NULL;
 #ifdef NONMATCHING
     /* this side repairs the tag on camlin_tables: the walk takes only the
-     * entries that end by the table's bound */
-    for (i = 0; &nodes[i + 1] <= camlin_tables[table + 1]; i++) {
+     * table's whole entries, and forms no address past the table */
+    left = (Uint8 *)camlin_tables[table + 1] - (Uint8 *)nodes;
+    for (i = 0; left >= (Sint32)sizeof(*nodes); i++, left -= sizeof(*nodes)) {
 #else
     for (i = 0; &nodes[i] < camlin_tables[table + 1]; i++) {
 #endif
@@ -166,13 +171,18 @@ struct camlin_node *camlin_nearest_camera(int table, NJS_POINT3 *pos)
     Float least;
     Float distance;
     int i;
+#ifdef NONMATCHING
+    /* the table's bytes from nodes[i] on */
+    Sint32 left;
+#endif
 
     nodes = camlin_tables[table];
     least = CAMERA_NEAREST_REACH;
     nearest = NULL;
 #ifdef NONMATCHING
     /* this side repairs the tag on camlin_tables, as camlin_nearest does */
-    for (i = 0; &nodes[i + 1] <= camlin_tables[table + 1]; i++) {
+    left = (Uint8 *)camlin_tables[table + 1] - (Uint8 *)nodes;
+    for (i = 0; left >= (Sint32)sizeof(*nodes); i++, left -= sizeof(*nodes)) {
 #else
     for (i = 0; &nodes[i] < camlin_tables[table + 1]; i++) {
 #endif

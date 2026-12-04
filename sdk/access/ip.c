@@ -264,9 +264,10 @@ Sint32 IP_Send(AT_MaxBuffs *buffers, Uint32 destination, Uint8 raw, Uint8 ttl,
     Sint32 segment;
 
 #ifdef NONMATCHING
-    /* this side refuses a list with no buffer or more than AT_MAX_BUFFERS. the
-     * code below reads the buffer at bufnum - 1 */
-    if (buffers->bufnum <= 0 || buffers->bufnum > AT_MAX_BUFFERS) {
+    /* this side refuses a list with no buffer, or with no room for the IP
+     * header's buffer, which the code below appends at bufnum. it reads the
+     * buffer at bufnum - 1 */
+    if (buffers->bufnum <= 0 || buffers->bufnum >= AT_MAX_BUFFERS) {
         return -1;
     }
 #endif
@@ -724,7 +725,13 @@ Sint32 IP_Recv(Uint8 *data, Sint32 size, Uint16 offset, Sint32 ifno)
                 reply->bufnum++;
                 reply->total_len += header_size;
                 reply->buffers[1].len = header_size;
+#ifdef NONMATCHING
+                /* this side quotes the header in the frame, options and all.
+                 * header's copy holds the fixed header alone */
+                OS_SetVptrLocal(&reply->buffers[1].vptr, payload - header_size);
+#else
                 OS_SetVptrLocal(&reply->buffers[1].vptr, header);
+#endif
                 if (ICMP_Send(ICMP_UNREACH, ICMP_UNREACH_PORT, src, reply) ==
                     -1) {
                     if (reassembled == 1) {
@@ -796,7 +803,13 @@ Sint32 IP_Recv(Uint8 *data, Sint32 size, Uint16 offset, Sint32 ifno)
     reply->bufnum++;
     reply->total_len += header_size;
     reply->buffers[1].len = header_size;
+#ifdef NONMATCHING
+    /* this side quotes the header in the frame, options and all. header's
+     * copy holds the fixed header alone */
+    OS_SetVptrLocal(&reply->buffers[1].vptr, payload - header_size);
+#else
     OS_SetVptrLocal(&reply->buffers[1].vptr, header);
+#endif
     if (ICMP_Send(ICMP_UNREACH, ICMP_UNREACH_PROTOCOL, src, reply) == -1) {
         if (reassembled == 1) {
             free_reassembled_buffers(buffers);
@@ -978,6 +991,17 @@ static AT_MaxBuffs *insert_fragment(struct ip_reassembly *reassembly,
     if (fragments_missing(reassembly)) {
         return NULL;
     }
+#ifdef NONMATCHING
+    /* this side drops a datagram of more fragments than a list has buffers,
+     * one a fragment, as it drops one where no list is free */
+    for (p = reassembly->head, index = 0; p; p = p->next) {
+        index++;
+    }
+    if (index > AT_MAX_BUFFERS) {
+        IP_CleanFragmentAll();
+        return NULL;
+    }
+#endif
     if ((buffers = OS_AllocBuffs()) == NULL) {
         IP_CleanFragmentAll();
         return NULL;

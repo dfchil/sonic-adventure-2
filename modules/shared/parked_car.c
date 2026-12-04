@@ -1556,6 +1556,18 @@ static struct task *parked_car_wreck_create(
                    life || kind->flags & CAR_WRECK_OBJECT
                        ? COLLISION_OBJECT
                        : COLLISION_OBJECT_MUTUAL);
+    /* @bug memory: goes on where collision_init fails, which leaves the work's
+     * collision null. parked_car_place_shapes then reads the record's count
+     * through null. the calls of the two are at 0x1c38 and 0x1c42 of the
+     * object's code, and the read at 0x4c8 */
+#ifdef NONMATCHING
+    /* this side repairs the tag above: where collision_init fails, the call
+     * destroys the wreck and returns null */
+    if (work->collision == NULL) {
+        task_destroy(task);
+        return NULL;
+    }
+#endif
     parked_car_place_shapes(task, TRUE, kind);
     if (life) {
         LIFE(task) = life;

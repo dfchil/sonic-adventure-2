@@ -155,9 +155,16 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
      * infinite. the quad then takes infinite or not-a-number coordinates. a
      * size_limit above 0 returns first at the size test, but only where
      * half_width and half_height aren't 0 */
+#ifdef NONMATCHING
+    /* this side repairs the bug tagged above: a z of 0 produces no quad */
+    if (z <= 0.0F) {
+        return;
+    }
+#else
     if (z < 0.0F) {
         return;
     }
+#endif
     scale_x = _nj_screen_.dist * _nj_scr_aspect_x_;
     scale_y = _nj_screen_.dist * _nj_scr_aspect_y_;
     cx = _nj_screen_.cx;
@@ -206,8 +213,13 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
 #ifdef NONMATCHING
             /* faster: SH4ZAM's FSRRA of the squared length in place of a root
              * and a divide */
-            point.z -=
-                depth * shz_vec3_magnitude_inv_fsrra(shz_vec3_deref(&dir));
+            {
+                Float len2 = shz_vec3_magnitude_sqr(shz_vec3_deref(&dir));
+
+                if (len2 > 0.0F) {
+                    point.z -= depth * shz_inv_sqrtf_fsrra(len2);
+                }
+            }
 #else
             point.z -= depth / njScalor(&dir);
 #endif
@@ -217,8 +229,12 @@ void particle_draw_quad(NJS_POINT3 *pos, Sint32 texid, Angle edge_angle,
         point.z = FRONT_Z;
     }
 #ifdef NONMATCHING
-    /* for quad.z below. a depth of NaN counts as a move */
+    /* for quad.z below. a depth of NaN counts as a move, and a moved point.z
+     * of 0 produces no quad */
     moved = depth != 0.0F || (flags & PARTICLE_FRONT) != 0;
+    if (moved && point.z == 0.0F) {
+        return;
+    }
 #endif
     /* @hack spelling: inv_z computed in each arm, where once before the if
      * would do */
@@ -733,10 +749,13 @@ static void particle_draw_all(void)
              * 0x8c03717a then makes inv_z infinite, and the quad's place
              * infinite or not a number */
 #ifdef NONMATCHING
-            /* where nothing moved z, z was point.z, which the test of NEAR_Z
-             * holds positive, so quad.z, FSRRA's reciprocal of it, stands
-             * for 1 / point.z. a moved z leaves point.z to a divide, since
-             * point.z may then be 0 or less, whose sign FSRRA would drop */
+            /* this side repairs the bug tagged above: skip a moved particle
+             * whose point.z is 0 instead of dividing by 0. where nothing moved
+             * z, z was point.z, which the test of NEAR_Z holds positive, so
+             * quad.z, FSRRA's reciprocal of it, stands for 1 / point.z */
+            if (moved && point.z == 0.0F) {
+                continue;
+            }
             inv_z = moved ? 1.0F / point.z : quad.z;
 #else
             inv_z = 1.0F / point.z;

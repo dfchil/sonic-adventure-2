@@ -80,7 +80,10 @@ struct set_entry {
 };
 
 #ifdef NONMATCHING
-/* A held placement can outlive the object list that supplied its kind. */
+/* entry's kind: the element of list's kinds that entry's id names under
+ * SET_KIND. it returns null where entry, list or list's kinds is null, or
+ * where the id lies past list's count. it checks no more: list and entry must
+ * be live, and list must be the one whose kinds entry's set file names */
 struct object_kind *set_entry_kind(const struct object_list *list,
                                    const struct set_entry *entry);
 #endif

@@ -120,9 +120,45 @@ static void resize(void)
     stats(224);
 }
 
+/* a free block at the heap's end lies past its last byte: a growth whose
+ * search for room meets one fails, and leaves the old block as it was */
+static void past_end(void)
+{
+    unsigned char arena[352];
+    unsigned char *aligned = arena + (-(uintptr_t)arena & 31);
+    union heap_unit *first;
+    union heap_unit *end = (union heap_unit *)(aligned + 256);
+    unsigned char *lower;
+    Uint32 i;
+
+    syMallocInit(aligned, 256);
+    lower = syMalloc(32);
+    assert(lower != NULL);
+    for (i = 0; i < 32; ++i) {
+        lower[i] = (unsigned char)(i + 1);
+    }
+    /* the heap's one free block, which can't hold the growth, then a block at
+     * the heap's end, which could */
+    first = sygMallocBase.header.next;
+    assert(first == (union heap_unit *)aligned);
+    assert(first->header.next == &sygMallocBase);
+    end->header.next = &sygMallocBase;
+    end->header.units = 33;
+    first->header.next = end;
+    assert(syRealloc(lower, 1000) == NULL);
+    assert(interrupt_mask == 3);
+    for (i = 0; i < 32; ++i) {
+        assert(lower[i] == i + 1);
+    }
+    first->header.next = &sygMallocBase;
+    syFree(lower);
+    stats(224);
+}
+
 int main(void)
 {
     spans();
     resize();
+    past_end();
     return 0;
 }

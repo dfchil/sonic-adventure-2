@@ -857,6 +857,26 @@ static void emi_move(struct task_work *work, struct enemy_work *enemy)
          * floor_normal is (0, 1, 0), or zero before the first
          * enemy_meet_stage, so njUnitVector takes a zero push (JSR at 0x1098
          * of the object's code) */
+#ifdef NONMATCHING
+        /* this side repairs the bug tagged above: a zero horizontal push
+         * skips straight to FALL_STEP down instead of normalizing to NaNs */
+        if ((push.x * push.x) + (push.z * push.z) > 0.0F) {
+            njUnitVector(&push);
+            line.px = 0.0F;
+            plane.px = 0.0F;
+            line.py = 0.0F;
+            plane.py = 0.0F;
+            line.pz = 0.0F;
+            plane.pz = 0.0F;
+            line.vx = push.x;
+            line.vy = push.y;
+            line.vz = push.z;
+            plane.vx = enemy->floor_normal.x;
+            plane.vy = enemy->floor_normal.y;
+            plane.vz = enemy->floor_normal.z;
+            njDistanceL2PL(&line, &plane, &push);
+        }
+#else
         njUnitVector(&push);
         /* @hack spelling: line's and plane's points cleared in turn, where
          * each record's three in a row would do */
@@ -873,6 +893,7 @@ static void emi_move(struct task_work *work, struct enemy_work *enemy)
         plane.vy = enemy->floor_normal.y;
         plane.vz = enemy->floor_normal.z;
         njDistanceL2PL(&line, &plane, &push);
+#endif
         /* @bug logic: the start of a fall always moves the emi FALL_STEP
          * down, since this test never passes. line and plane both pass through
          * the origin. so on a floor too steep for EMI_ARMORED, njDistanceL2PL

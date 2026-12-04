@@ -1409,6 +1409,22 @@ int polygon_collect_near(struct polygon_ball *ball)
         }
     }
 end:
+    /* @bug logic: a full list leaves each mesh after the one it fills with
+     * the near and near_count of an earlier call. near_polygons now holds
+     * other triangles there, which polygon_sweep then takes for that mesh's.
+     * the tests that find the list full (CMP/EQ R3,R2 at 0x8c014210 and
+     * 0x8c014302) branch to the return at 0x8c014348, past the stores at the
+     * loop's head that clear each mesh's part (0x8c014136 and 0x8c014138) */
+#ifdef NONMATCHING
+    /* this side repairs the tag above: it clears the parts of the meshes the
+     * full list leaves. mesh is null where every mesh was walked */
+    if (mesh != NULL) {
+        for (mesh = mesh->next; mesh != NULL; mesh = mesh->next) {
+            mesh->near = NULL;
+            mesh->near_count = 0;
+        }
+    }
+#endif
     return near_polygon_count;
 }
 
@@ -2244,6 +2260,11 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
                  * pushed. at the touch that fills the list (CMP/EQ R1,R3 at
                  * 0x8c01593e), BF at 0x8c015948 and BRA at 0x8c015954 leave
                  * the loop past njPopMatrixEx's JSR at 0x8c01595a */
+#ifdef NONMATCHING
+                /* this side repairs the tag above: it pops the matrix
+                 * before it leaves */
+                njPopMatrixEx();
+#endif
                 break;
             }
         }

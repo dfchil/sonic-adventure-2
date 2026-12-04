@@ -1217,7 +1217,12 @@ static Bool animal_load_model(struct animal_model *model,
     pvm_bytes = head->sizes[1];
     pvm = chunks + model_bytes;
     motion = pvm + pvm_bytes;
-    if (!animal_chunk_valid(chunks, model_bytes, "NJCM",
+    /* the PVM must start on a word. Ninja reads its texels where they lie,
+     * and kmiCopyToFrameBuffer copies a source off a cache line a long at a
+     * time. njReadBinary copies the model and the motion by njMemCopy, a
+     * byte's unit, so either may start anywhere */
+    if (((uintptr_t)pvm & 3) != 0 ||
+        !animal_chunk_valid(chunks, model_bytes, "NJCM",
                             sizeof(*next.object)) ||
         !animal_chunk_valid(motion, head->sizes[2], "NMDM",
                             sizeof(*next.motion))) {

@@ -90,6 +90,20 @@ static void gravity_sample(struct task *task, NJS_POINT3 *pos,
                 /* @bug arithmetic: divides by a distance of 0 where pos lies on
                  * the segment, which leaves NaNs in the sample's way down (FDIV
                  * at 0x8c500f12) */
+#ifdef NONMATCHING
+                /* this side repairs the bug tagged above: skip a zero distance
+                 * instead of dividing by 0 to NaNs */
+                if (distance > 0.0F) {
+                    distance = 1.0F / distance;
+                    delta.x *= distance;
+                    delta.y *= distance;
+                    delta.z *= distance;
+                    sample->flags |= FIELD_GRAVITY;
+                    sample->gravity.x += delta.x;
+                    sample->gravity.y += delta.y;
+                    sample->gravity.z += delta.z;
+                }
+#else
                 distance = 1.0F / distance;
                 /* @hack spelling: the scale as a walk of three Floats in a
                  * block of its own, where three statements on the fields would
@@ -110,6 +124,7 @@ static void gravity_sample(struct task *task, NJS_POINT3 *pos,
                     *out++ += *in++;
                     *out += *in;
                 }
+#endif
             }
             njPopMatrixEx();
         } else {
@@ -118,6 +133,20 @@ static void gravity_sample(struct task *task, NJS_POINT3 *pos,
                 /* @bug arithmetic: divides by a distance of 0 where pos is the
                  * center, which leaves NaNs in the sample's way down (FDIV at
                  * 0x8c500f72) */
+#ifdef NONMATCHING
+                /* this side repairs the bug tagged above: skip a zero distance
+                 * instead of dividing by 0 to NaNs */
+                if (distance > 0.0F) {
+                    distance = 1.0F / distance;
+                    delta.x *= distance;
+                    delta.y *= distance;
+                    delta.z *= distance;
+                    sample->flags |= FIELD_GRAVITY;
+                    sample->gravity.x += delta.x;
+                    sample->gravity.y += delta.y;
+                    sample->gravity.z += delta.z;
+                }
+#else
                 distance = 1.0F / distance;
                 /* @hack spelling: the scale as a walk of three Floats in a
                  * block of its own, where three statements on the fields would
@@ -138,6 +167,7 @@ static void gravity_sample(struct task *task, NJS_POINT3 *pos,
                     *out++ += *in++;
                     *out += *in;
                 }
+#endif
             }
         }
     }
@@ -206,9 +236,20 @@ static void gravity_step(struct task *task)
         /* @bug arithmetic: divides by 0 where player 0 lies on the segment's
          * line, which leaves NaNs in both sounds' points (FDIV at
          * 0x8c50115a) */
+#ifdef NONMATCHING
+        /* this side repairs the bug tagged above: a player on the axis stays
+         * at (0, pos.y, 0) instead of dividing by 0 to NaNs */
+        scale = njSqrt((pos.x * pos.x) + (pos.z * pos.z));
+        if (scale > 0.0F) {
+            scale = work->scl.x / scale;
+            pos.x *= scale;
+            pos.z *= scale;
+        }
+#else
         scale = work->scl.x / njSqrt((pos.x * pos.x) + (pos.z * pos.z));
         pos.x *= scale;
         pos.z *= scale;
+#endif
         ambient.y = (work->scl.y + (work->scl.x * AMBIENT_OVERHANG)) *
                     (((Float)rand() * RAND_SCALE) - 0.5F) * 2.0F;
         rand();

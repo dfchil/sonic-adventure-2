@@ -896,6 +896,12 @@ Sint32 card_save_exec_file(Sint32 drive, const char *name, const void *buffer,
 {
     struct card_drive *card;
     Sint32 result = -1;
+#ifdef NONMATCHING
+    /* the interrupt mask the save starts under, and the date it takes before
+     * the mask goes on */
+    int mask;
+    BUS_TIME *date;
+#endif
 
 #ifdef NONMATCHING
     /* this side starts nothing while the backup library isn't running: before
@@ -904,9 +910,22 @@ Sint32 card_save_exec_file(Sint32 drive, const char *name, const void *buffer,
         return -1;
     }
 #endif
+#ifdef NONMATCHING
+    /* this side starts the save and marks it CARD_SAVING under one mask, as
+     * card_save_file does, so that the save's end, which the drive's
+     * interrupt reports, can't come before the mark */
+    date = card_now();
+    mask = get_imask();
+    set_imask(IMASK_ALL);
+#endif
     if (name != NULL && buffer != NULL && drive >= 0 && drive < CARD_DRIVES &&
         buIsReady(drive) && buStat(drive) == 0 &&
+#ifdef NONMATCHING
+        /* the date taken before the mask */
+        buSaveExecFile(drive, name, buffer, blocks, date,
+#else
         buSaveExecFile(drive, name, buffer, blocks, card_now(),
+#endif
                        BUD_FLAG_VERIFY | BUD_FLAG_COPY(copy)) == 0) {
         card = &card_drives[drive];
         card->count = card->max = 0;
@@ -914,6 +933,10 @@ Sint32 card_save_exec_file(Sint32 drive, const char *name, const void *buffer,
         card->image = NULL;
         game_state.card_state = CARD_SAVING;
     }
+#ifdef NONMATCHING
+    /* this side restores the interrupt level saved before the test */
+    set_imask(mask);
+#endif
     return result;
 }
 
@@ -922,6 +945,10 @@ Sint32 card_rewrite_exec_file(Sint32 drive, const char *name,
 {
     struct card_drive *card;
     Sint32 result = -1;
+#ifdef NONMATCHING
+    /* the interrupt mask the rewrite starts under */
+    int mask;
+#endif
 
 #ifdef NONMATCHING
     /* this side starts nothing while the backup library isn't running: before
@@ -929,6 +956,12 @@ Sint32 card_rewrite_exec_file(Sint32 drive, const char *name,
     if (!card_started) {
         return -1;
     }
+#endif
+#ifdef NONMATCHING
+    /* this side starts the rewrite and marks it CARD_SAVING under one mask,
+     * as card_save_exec_file does */
+    mask = get_imask();
+    set_imask(IMASK_ALL);
 #endif
     if (name != NULL && drive >= 0 && drive < CARD_DRIVES && buIsReady(drive) &&
         buStat(drive) == 0 &&
@@ -939,6 +972,10 @@ Sint32 card_rewrite_exec_file(Sint32 drive, const char *name,
         card->image = NULL;
         game_state.card_state = CARD_SAVING;
     }
+#ifdef NONMATCHING
+    /* this side restores the interrupt level saved before the test */
+    set_imask(mask);
+#endif
     return result;
 }
 
@@ -1063,6 +1100,10 @@ Sint32 card_load_file_ex(Sint32 drive, const char *name, void *buffer,
 {
     struct card_drive *card;
     Sint32 result = -1;
+#ifdef NONMATCHING
+    /* the interrupt mask the load starts under */
+    int mask;
+#endif
 
 #ifdef NONMATCHING
     /* this side starts nothing while the backup library isn't running: before
@@ -1070,6 +1111,12 @@ Sint32 card_load_file_ex(Sint32 drive, const char *name, void *buffer,
     if (!card_started) {
         return -1;
     }
+#endif
+#ifdef NONMATCHING
+    /* this side starts the load and marks it CARD_LOADING under one mask, as
+     * card_start_load does */
+    mask = get_imask();
+    set_imask(IMASK_ALL);
 #endif
     if (name != NULL && drive >= 0 && drive < CARD_DRIVES && buIsReady(drive) &&
         buStat(drive) == 0 &&
@@ -1080,6 +1127,10 @@ Sint32 card_load_file_ex(Sint32 drive, const char *name, void *buffer,
         card->image = NULL;
         game_state.card_state = CARD_LOADING;
     }
+#ifdef NONMATCHING
+    /* this side restores the interrupt level saved before the test */
+    set_imask(mask);
+#endif
     return result;
 }
 

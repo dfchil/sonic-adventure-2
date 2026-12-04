@@ -1,5 +1,5 @@
-"""Ninja's drawing and motion, as the host runs their C: the harnesses of tests/ninja/, and the D8 vertex colors
-drawn through it."""
+"""Ninja's drawing, motion and texture reloads, and Kamui's video memory, as the host runs their C: the harnesses of
+tests/ninja/, and the D8 vertex colors drawn through it."""
 
 import ctypes
 import subprocess
@@ -45,7 +45,7 @@ class MotionMatrixStack(unittest.TestCase):
                 sources.append(source)
             exe = scratch / 'motion_matrix_stack'
             compile_host(exe, '-std=c89', '-O2', '-Isdk/ninja', *sources, 'tests/ninja/motion_matrix.c')
-            subprocess.run([exe], check=True)
+            subprocess.run([exe], check=True, timeout=10)
 
 
 # each simple multi clip that holds the near plane's test, and the near clip it calls
@@ -55,7 +55,8 @@ SOURCES = [f'sdk/ninja/njCnkSimpleMulti{name}.c' for name in (
 
 
 class NearClip(unittest.TestCase):
-    """Check that a simple multi clip sends nothing for a triangle with no corner beyond the near plane."""
+    """Check that a simple multi clip writes nothing for a triangle with no corner beyond the near plane, and three
+    whole vertices for one with a corner beyond it."""
 
     def test_triangle_at_near_plane_sends_nothing(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -65,13 +66,63 @@ class NearClip(unittest.TestCase):
             subprocess.run([program], check=True, timeout=10)
 
 
-class ShapeLink(unittest.TestCase):
-    """Check that a shape link slot moves no normals its model's vertices lack."""
+class EasyNearClip(unittest.TestCase):
+    """Check that each easy multi near clip sends the part of a triangle beyond the near plane as a strip, its cuts
+    where the edges cross the plane, projected by the screen's scale whatever its sign on each axis, and writes nothing
+    for a triangle with no corner beyond the near plane; and that the easy texture near clip sends such strips too,
+    its cuts' intens on the edges, for a triangle with a corner behind the eye among them, and for one whose only
+    corner beyond the near plane has an ooz just under 1."""
 
-    def test_slot_without_setup_moves_no_missing_normals(self):
+    def test_cut_projects_and_empty_triangle_sends_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'easy_near_clip'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_prefetch=__builtin_prefetch',
+                         'sdk/ninja/njCnkEasyMultiPolygonNearClip.c', 'sdk/ninja/njCnkEasyMultiTextureNearClip.c',
+                         'sdk/ninja/njCnkEasyTextureClip.c', 'tests/ninja/easy_near_clip.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class LineNearClip(unittest.TestCase):
+    """Check that a line cut at the near plane goes as one sprite of finite corners, with no width where its ends
+    project to one point."""
+
+    def test_line_through_the_eye_has_no_width(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'line_near_clip'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_prefetch=__builtin_prefetch', 'sdk/ninja/njLine3DEx.c',
+                         'tests/ninja/line_near_clip.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class ReloadTexture(unittest.TestCase):
+    """Check that a texture reload from a file closes the file on a lod it refuses, as on its other returns."""
+
+    def test_refused_lod_closes_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'reload_texture'
+            compile_host(program, '-std=c89', '-O2', 'sdk/ninja/njReLoadTextureNum.c', 'tests/ninja/reload_texture.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class VideoMemory(unittest.TestCase):
+    """Check that Kamui's video memory allocator forgets a waiting frame buffer when it resets, and leaves no VQ page
+    behind where the page's block won't fit."""
+
+    def test_reset_and_failed_page_hold_no_memory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'frame_alloc'
+            compile_host(program, '-std=c89', '-O2', 'sdk/ninja/fballoc_kamui_lib.c', 'tests/ninja/frame_alloc.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class ShapeLink(unittest.TestCase):
+    """Check that a shape link slot of either drawer moves no points or normals its model's vertices lack."""
+
+    def test_slot_without_setup_moves_no_missing_vertices(self):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / 'shape_link'
-            compile_host(program, '-std=c89', '-O2', 'sdk/ninja/njCnkShapeLinkS.c', 'tests/ninja/shape_link.c')
+            compile_host(program, '-std=c89', '-O2', 'sdk/ninja/njCnkShapeLinkS.c', 'sdk/ninja/njCnkShapeLinkE.c',
+                         'tests/ninja/shape_link.c')
             subprocess.run([program], check=True, timeout=10)
 
 

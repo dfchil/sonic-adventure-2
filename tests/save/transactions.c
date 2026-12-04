@@ -10,6 +10,7 @@
 #include "system/flags.h"
 #include "system/game_state.h"
 #include "system/task.h"
+#include "system/text.h"
 
 /* the port's two calls from make dc's side of save.c, which keep its 16:9 and
  * 60 fps in the save. both stay off here */
@@ -26,7 +27,6 @@ void port_load(Uint8 flags)
     (void)flags;
 }
 
-
 /* Build an ordinary encrypted main record and pack it with the SDK. */
 static Uint32 image_storage[8192];
 static Uint8 *input_file = (Uint8 *)image_storage;
@@ -34,6 +34,8 @@ static Uint8 *input_end;
 /* Substitute aligned RAM for the console's DEMO_AREA in the host fixture. */
 void *download_workspace[DOWNLOAD_SIZE / sizeof(void *)];
 static int scan_files;
+/* the languages make_save's record holds */
+static Sint8 text_language, voice_language;
 static void make_save(void)
 {
     struct save_data plain;
@@ -45,6 +47,8 @@ static void make_save(void)
     Uint32 i;
     memset(&plain, 0, sizeof(plain));
     plain.date = 0x01020304;
+    plain.text_language = text_language;
+    plain.voice_language = voice_language;
     for (i = sizeof(plain.checksum); i < sizeof(plain); i++) {
         plain.checksum += ((Uint8 *)&plain)[i];
     }
@@ -164,10 +168,17 @@ Sint32 buLoadFile(Sint32 d, const char *n, void *p, Uint32 blocks)
     queued = BUD_OP_LOADFILE;
     return 0;
 }
+/* the blocks of the image buSaveFile last queued */
+static Uint32 written_blocks;
 static void complete(int error)
 {
     int op = queued;
     queued = 0;
+    if (op == BUD_OP_SAVEFILE && error == 0) {
+        /* the card's file is now the image the save queued */
+        memcpy(input_file, buf, written_blocks * 512);
+        input_end = input_file + written_blocks * 512;
+    }
     if (op == BUD_OP_LOADFILE && error == 0) {
         memcpy(buf, input_file, input_end - input_file);
         if (crc_fault || checksum_fault) {
@@ -181,6 +192,90 @@ static void complete(int error)
     }
     done(0, op, error, 0);
     buf = NULL;
+}
+/* the interrupt mask card.c's get_imask and set_imask read and write. the
+ * drive's interrupt, once due, waits for the mask to come off */
+static int imask, interrupt_due, deliver_at_once;
+int test_get_imask(void)
+{
+    return imask;
+}
+void test_set_imask(int mask)
+{
+    imask = mask;
+    if (!imask && interrupt_due) {
+        interrupt_due = 0;
+        complete(io_error);
+    }
+}
+/* queue a raw command. with deliver_at_once, the drive ends it at the first
+ * moment the mask allows after the library takes it */
+static Sint32 accept_raw(int op)
+{
+    if (queued) {
+        return BUD_ERR_BUSY;
+    }
+    queued = op;
+    if (deliver_at_once) {
+        if (imask) {
+            interrupt_due = 1;
+        } else {
+            complete(io_error);
+        }
+    }
+    return 0;
+}
+Sint32 buSaveExecFile(Sint32 d, const char *n, const void *p, Uint32 blocks,
+                      BUS_TIME *t, Uint32 f)
+{
+    return accept_raw(BUD_OP_SAVEEXECFILE);
+}
+Sint32 buRewriteExecFile(Sint32 d, const char *n, const void *p, Uint32 first,
+                         Uint32 blocks)
+{
+    return accept_raw(BUD_OP_REWRITEEXECFILE);
+}
+Sint32 buLoadFileEx(Sint32 d, const char *n, void *p, Uint32 first,
+                    Uint32 blocks)
+{
+    return accept_raw(BUD_OP_LOADFILEEX);
+}
+Sint32 buSaveFile(Sint32 d, const char *n, const void *p, Uint32 blocks,
+                  BUS_TIME *t, Uint32 f)
+{
+    if (queue_error) {
+        return queue_error;
+    }
+    assert(blocks * 512 <= sizeof(image_storage));
+    buf = (void *)p;
+    written_blocks = blocks;
+    queued = BUD_OP_SAVEFILE;
+    return 0;
+}
+Sint32 syCfgGetIndividualID(Sint8 *id)
+{
+    memset(id, 0, SYD_CFG_IID_SIZE);
+    return 0;
+}
+void vibration_stop(void)
+{
+}
+void flag_set(int flag)
+{
+    game_flags[flag] = 1;
+}
+Uint8 flag_get(int flag)
+{
+    return game_flags[flag];
+}
+int player_character(int slot)
+{
+    return -1;
+}
+Sint32 syRtcGetDate(SYS_RTC_DATE *date)
+{
+    memset(date, 0, sizeof(*date));
+    return 0;
 }
 Sint32 buStat(Sint32 d)
 {
@@ -308,6 +403,86 @@ static void check_downloads(void)
     make_save();
 }
 
+/* a raw command that ends as soon as the library takes it, well or not,
+ * leaves card_state at its end's state, not at its start's */
+static void check_raw_starts(void)
+{
+    Uint8 block[512];
+    int failed;
+
+    memset(block, 0, sizeof(block));
+    deliver_at_once = 1;
+    for (failed = 0; failed < 2; failed++) {
+        io_error = failed ? BUD_ERR_GENERIC : 0;
+        assert(card_save_exec_file(0, "WALK", block, 1, 0) == 0);
+        assert(!queued && !interrupt_due && !imask);
+        assert(game_state.card_state ==
+               (failed ? CARD_SAVE_FAILED : CARD_IDLE));
+        assert(card_rewrite_exec_file(0, "WALK", block, 0, 1) == 0);
+        assert(!queued && !interrupt_due && !imask);
+        assert(game_state.card_state == CARD_IDLE);
+        assert(card_load_file_ex(0, "WALK", block, 0, 1) == 0);
+        assert(!queued && !interrupt_due && !imask);
+        assert(game_state.card_state ==
+               (failed ? CARD_LOAD_FAILED : CARD_IDLE));
+    }
+    deliver_at_once = io_error = 0;
+}
+
+/* save_write queues an image that holds its record whole, owns it till the
+ * save ends, and changes nothing on the card where the save is refused or
+ * fails */
+static void check_writes(void)
+{
+    static Uint8 card_before[sizeof(image_storage)];
+    Uint32 card_bytes;
+    struct save_data kept;
+    int failed;
+    /* the blocks held before the saves: the mounted card's workspace */
+    unsigned held = allocations - releases;
+
+    /* a save that ends well, after save_write has restored its record */
+    game_state.text_language = TEXT_SPANISH;
+    game_state.lives[0] = 7;
+    game_flags[1] = 3;
+    stall = 1;
+    assert(save_write() == 1);
+    assert(queued == BUD_OP_SAVEFILE && game_state.card_state == CARD_SAVING);
+    assert(save_data.text_language == TEXT_SPANISH && save_data.lives[0] == 7);
+    kept = save_data;
+    stall = 0;
+    complete(0);
+    assert(game_state.card_state == CARD_IDLE &&
+           allocations - releases == held);
+    game_state.text_language = TEXT_ENGLISH;
+    game_state.lives[0] = 0;
+    game_flags[1] = 0;
+    assert(save_read(0) == SAVE_READ_OK);
+    assert(!memcmp(&save_data, &kept, sizeof(kept)));
+    assert(game_state.text_language == TEXT_SPANISH &&
+           game_state.lives[0] == 7 && game_flags[1] == 3);
+    /* a save the library refuses, and one the drive fails */
+    card_bytes = input_end - input_file;
+    memcpy(card_before, input_file, card_bytes);
+    for (failed = 0; failed < 2; failed++) {
+        game_state.lives[0] = 9;
+        queue_error = failed ? 0 : BUD_ERR_BUSY;
+        stall = failed;
+        assert(save_write() == !!failed);
+        assert(save_data.lives[0] == 9);
+        if (failed) {
+            stall = 0;
+            complete(BUD_ERR_GENERIC);
+            assert(game_state.card_state == CARD_SAVE_FAILED);
+        }
+        assert(!queued && allocations - releases == held);
+        assert((Uint32)(input_end - input_file) == card_bytes &&
+               !memcmp(input_file, card_before, card_bytes));
+    }
+    queue_error = 0;
+    assert(save_read(0) == SAVE_READ_OK && game_state.lives[0] == 7);
+}
+
 static struct save_data before;
 static Uint8 flags_before[GAME_FLAGS], bits_before[GAME_BITS];
 static int check_reads(void)
@@ -373,6 +548,28 @@ static int check_reads(void)
     assert(card_load_result(0) == BUD_ERR_BUPFILE_CRC);
     assert(!memcmp(&before, &save_data, sizeof(before)));
     crc_fault = 0;
+    /* a record whose checksum holds, but whose language lies past the
+     * game's tables, publishes nothing */
+    for (i = 0; i < 3; i++) {
+        text_language = i == 0 ? TEXT_LANGUAGES : i == 1 ? -1 : TEXT_GERMAN;
+        voice_language = i == 2 ? VOICE_ENGLISH + 1 : VOICE_ENGLISH;
+        make_save();
+        game_state.text_language = TEXT_FRENCH;
+        game_state.voice_language = VOICE_JAPANESE;
+        assert(save_read(0) == SAVE_READ_BAD_FORMAT);
+        assert(!memcmp(&before, &save_data, sizeof(before)));
+        assert(game_state.text_language == TEXT_FRENCH &&
+               game_state.voice_language == VOICE_JAPANESE);
+    }
+    text_language = TEXT_GERMAN;
+    voice_language = VOICE_ENGLISH;
+    make_save();
+    assert(save_read(0) == SAVE_READ_OK);
+    assert(game_state.text_language == TEXT_GERMAN &&
+           game_state.voice_language == VOICE_ENGLISH);
+    text_language = voice_language = 0;
+    make_save();
+    assert(save_read(0) == SAVE_READ_OK);
     memset(dest, 99, sizeof(dest));
     io_error = BUD_ERR_NO_DISK;
     assert(card_load_file(0, "test", dest, sizeof(dest)) == 0);
@@ -411,6 +608,8 @@ static int exercise(void)
     assert(done(0, BUD_OP_CONNECT, 15, 0) == 0);
     complete(0);
     assert(card_get_status(0, &st) == 0 && st.mounted && workspace);
+    check_raw_starts();
+    check_writes();
     check_downloads();
     if (check_reads()) {
         return 1;

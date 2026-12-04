@@ -1,6 +1,9 @@
 /* Run player_collide against a box that pushed the player at a side, after
  * each call that leaves its normal a y: player_apply_accel an address, whose
- * sign alone tells, and player_apply_push the speed ahead. */
+ * sign alone tells, and player_apply_push the speed ahead. Then run it where
+ * a bump that takes no action slides along the box with the y of an address,
+ * and where the box's own last touch names a shape past its one, which the
+ * image reads from the bytes after the shapes. */
 #include <assert.h>
 #include <math.h>
 
@@ -18,10 +21,13 @@
 /* player.c's */
 static Float collide_y;
 Float player_slide_y;
+static struct collision_shape no_shape;
 
 static struct task pusher;
 static int asked;
+static int action_flags = ACTION_FLAG_400;
 static int slides;
+static Float slid_y;
 
 static struct task *player_last_side_pusher(struct task_work *work,
                                             struct player *record)
@@ -38,13 +44,14 @@ Bool collision_get_normal(struct task_work *work, NJS_VECTOR *normal)
 int player_action_flags(struct task_work *work, struct player *record)
 {
     asked++;
-    return ACTION_FLAG_400;
+    return action_flags;
 }
 static void player_slide_along_wall(struct task_work *work,
                                     struct player_motion *motion,
                                     struct player *record)
 {
     slides++;
+    slid_y = player_slide_y;
 }
 static int player_collide_ground(struct task_work *work,
                                  struct player_motion *motion,
@@ -150,15 +157,17 @@ int main(void)
 {
     static struct player record;
     static struct collision_shape own;
-    static struct collision_shape box;
+    /* the box's one shape, and the bytes that follow it read as two more */
+    static struct collision_shape box[3];
     static struct collision_work collision;
     static struct collision_work touched;
     static struct task_work pusher_work;
     static struct task_work work;
     static struct player_motion motion;
 
-    box.form = SHAPE_BOX;
-    touched.shapes = &box;
+    box[0].form = SHAPE_BOX;
+    touched.shapes = box;
+    touched.count = 1;
     touched.owner = &pusher;
     pusher_work.collision = &touched;
     pusher.work = &pusher_work;
@@ -201,5 +210,31 @@ int main(void)
     assert(player_collide(&work, &motion, &record) == PLAYER_BUMPED);
     assert(asked == 3 && slides == 1);
     assert(record.wall_normal.y == 0.0F && !signbit(record.wall_normal.y));
+
+    /* a player that faces away from the box and takes no action slides
+     * along it. the word its normal's y stands for holds player_offer_flags'
+     * return address through the slide, next to 0 and below it, and the
+     * stand-in is 0 again after */
+    action_flags = 0;
+    record.spd.x = 0.0F;
+    motion.spd = (NJS_VECTOR){-1.0F, 0.0F, 0.0F};
+    assert(player_collide(&work, &motion, &record) == PLAYER_BUMPED);
+    assert(slides == 2);
+    assert(slid_y < 0.0F && slid_y > -0x1p-100F);
+    assert(player_slide_y == 0.0F && !signbit(player_slide_y));
+
+    /* a player that runs into the box at a slant, where the box's own last
+     * touch names its shape 2. the bytes there read as a cylinder of radius
+     * 212, round which the image turns the player. past the box's one shape
+     * this side takes a sphere of radius 0, which turns nothing: the player
+     * keeps its motion */
+    box[2].form = SHAPE_CYLINDER;
+    box[2].radius = 212.0F;
+    touched.kind = COLLISION_OBJECT;
+    touched.hit_shape = 2;
+    record.spd.x = 1.0F;
+    motion.spd = (NJS_VECTOR){0.5F, 0.0F, 0.866F};
+    assert(player_collide(&work, &motion, &record) == PLAYER_BUMPED);
+    assert(motion.spd.x == 0.5F && motion.spd.z == 0.866F && slides == 2);
     return 0;
 }

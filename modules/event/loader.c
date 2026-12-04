@@ -222,6 +222,12 @@ static Bool read_tracks(int event)
     for (i = 0; i < EVENT_SOUND_CUES; i++) {
         if (alternate->sounds[i].voice >= 0) {
             slot = first_free_cue(event_tracks);
+            /* first_free_cue gives cue 0 where no cue is free, and the voice
+             * would then take cue 0's frame from its other sounds. the
+             * tracks then can't hold the voices, and the load fails */
+            if (event_tracks->sounds[slot].frame != 0) {
+                return FALSE;
+            }
             event_tracks->sounds[slot].voice = alternate->sounds[i].voice;
             event_tracks->sounds[slot].frame = alternate->sounds[i].frame;
         }
@@ -704,9 +710,12 @@ static void load_sound_bank(int event)
     char filename[32];
     sprintf(filename, "e%04d.mlt", event);
 #ifdef NONMATCHING
-    /* where EVENT can't be entered, it loads no bank */
+    /* where EVENT can't be entered, the event plays with no bank, as where
+     * the shipped game's opens fail outside EVENT: sound_load_event without
+     * a name still stops every sound and empties the stage's lists */
     if (gdFsChangeDir("EVENT") != GDD_ERR_OK) {
         gdFsChangeDir("/SONIC2");
+        sound_load_event(NULL, &sound_bank);
         return;
     }
     sound_load_event(filename, &sound_bank);

@@ -9,6 +9,20 @@ from pathlib import Path
 from support import ROOT, compile_host
 
 
+class ActionWindow(unittest.TestCase):
+    """Draw the action window in a split frame's first picture and in an ordinary one."""
+
+    def test_first_picture_keeps_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            subprocess.run([sys.executable, 'tools/body_data.py', '--stub', '1st_read', 'src/hud/action_window.c',
+                            work], cwd=ROOT, check=True)
+            program = work / 'action-window'
+            compile_host(program, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', '-I', work / 'src',
+                         'tests/hud/action_window.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
 class BossTitle(unittest.TestCase):
     """Exercise the shared boss title's empty, boundary and ordinary layouts."""
 
@@ -24,7 +38,8 @@ class BossTitle(unittest.TestCase):
 
 
 class MissionMessage(unittest.TestCase):
-    """Check title-card caption admission and lifetime through the resident HUD."""
+    """Check the title card's caption admission, and that the message's task owns its sprite and its window on the
+    real task scheduler."""
 
     def test_caption_load_and_retry(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -33,8 +48,8 @@ class MissionMessage(unittest.TestCase):
                             'src/hud/mission_message.c', work, '--stub'], cwd=ROOT, check=True)
             exe = work / 'mission'
             compile_host(exe, '-std=gnu17', '-O2', '-Isrc', '-Imodules', '-I', work / 'src',
-                         'tests/hud/mission_message.c')
-            subprocess.run([exe], check=True)
+                         'tests/hud/mission_message.c', 'src/system/task.c')
+            subprocess.run([exe], check=True, timeout=10)
 
 
 class Presentations(unittest.TestCase):
@@ -58,7 +73,7 @@ class Presentations(unittest.TestCase):
                     compile_host(program, '-std=c89', '-O2', '-Dinline=__inline__', '-I.', '-Isrc', '-Imodules',
                                  '-I', directory / 'modules', *owners, 'engine/dc/sh4zam_splash.c',
                                  'tests/otherprint/presentations.c')
-                    subprocess.run([program, mode], check=True)
+                    subprocess.run([program, mode], check=True, timeout=10)
 
 
 class TitleCard(unittest.TestCase):

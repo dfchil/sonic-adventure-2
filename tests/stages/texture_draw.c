@@ -41,6 +41,11 @@ static unsigned int state_calls, vertices, selected, depth;
 static Uint32 color;
 static Int transparent;
 static NJS_TEXLIST *bound;
+/* the shadow bit the draws set and clear, and the list and texture bound as
+ * the last quad went in */
+static int shadowed;
+static NJS_TEXLIST *quad_list;
+static unsigned int quad_texture;
 static NJS_CNK_MODEL *drawn_model;
 static char transforms[16];
 static int transform_count;
@@ -68,6 +73,17 @@ static void present_step(int done, void (*draw)(void))
     offered += done > 0;
 }
 
+/* the readout's tasks page, which times each step while it shows */
+static int readout_timing;
+static unsigned int timed;
+
+void task_timed(struct task *task, void (*call)(struct task *task), int draw)
+{
+    assert(!draw);
+    ++timed;
+    call(task);
+}
+
 #include "demo_frame.inc"
 
 Bool placement_try_leave(struct task *task)
@@ -85,12 +101,14 @@ void njCnkEasyDrawModel(NJS_CNK_MODEL *model)
 }
 void draw_control_set(Uint32 bits)
 {
-    assert(bits == DRAW_CONTROL_SHADOW);
+    assert(bits == DRAW_CONTROL_SHADOW && !shadowed);
+    shadowed = 1;
     ++state_calls;
 }
 void draw_control_clear(Uint32 bits)
 {
-    assert(bits == DRAW_CONTROL_SHADOW);
+    assert(bits == DRAW_CONTROL_SHADOW && shadowed);
+    shadowed = 0;
     ++state_calls;
 }
 Sint32 njSetTexture(NJS_TEXLIST *list)
@@ -142,7 +160,7 @@ void njRotateZ(NJS_MATRIX *m, Angle a)
 void njDrawTexture3DEx(NJS_TEXTURE_VTX *p, Int count, Int trans)
 {
     int i;
-    assert(depth == 1 && bound != NULL && count == 4);
+    assert(depth == 1 && bound != NULL && count == 4 && shadowed);
     for (i = 0; i < count; i++) {
         assert(p[i].x == (i < 2 ? -2.0F : 2.0F));
         assert(p[i].y == (i % 2 ? 3.0F : -3.0F));
@@ -150,6 +168,8 @@ void njDrawTexture3DEx(NJS_TEXTURE_VTX *p, Int count, Int trans)
     }
     vertices += count;
     transparent = trans;
+    quad_list = bound;
+    quad_texture = selected;
 }
 void njDrawTexture(NJS_TEXTURE_VTX *quad, Int count, Int texture, Int flags)
 {
@@ -251,7 +271,8 @@ static void poster(void (*init)(struct task *), NJS_TEXLIST *list, int index,
     state_calls = vertices = 0;
     transform_count = 0;
     color = tint;
-    bound = NULL;
+    bound = quad_list = NULL;
+    selected = quad_texture = ~0U;
     list->nbTexture = 0;
     task.draw(&task);
     assert(!state_calls && !vertices && !transform_count);
@@ -266,9 +287,10 @@ static void poster(void (*init)(struct task *), NJS_TEXLIST *list, int index,
     list->textures[index].texaddr = 44;
     task.draw(&task);
     transforms[transform_count] = '\0';
-    assert(bound == list && selected == (unsigned int)index &&
+    assert(quad_list == list && quad_texture == (unsigned int)index &&
            strcmp(transforms, rotation) == 0);
-    assert(!depth && state_calls == 6 && vertices == 4 && transparent == trans);
+    assert(!depth && !shadowed && state_calls == 6 && vertices == 4 &&
+           transparent == trans);
     list->textures[index].texaddr = 0;
     task.draw(&task);
     assert(state_calls == 6 && vertices == 4);
@@ -361,5 +383,11 @@ int main(void)
         demo(solo, 0x00, 1, 1, 44, 0, 0);
         demo(solo, 0x40, 0, 1, 44, 0, 0);
     }
+    /* the tasks page times the solo player's step once, as it times each
+     * step a walk runs, and the page off times none */
+    assert(timed == 0);
+    readout_timing = 1;
+    demo(1, 0x40, 1, 0, 44, 0, 0);
+    assert(timed == 1);
     return 0;
 }

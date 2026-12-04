@@ -21,16 +21,19 @@
  * game. it stops where the file can't be read or the mission has no text. on
  * STAGE_CART_1 it stops for a driver but Tails, his mech and Rouge.
  *
- * The port validates the selected caption in the disc scratch area and keeps
- * only its rasterized sprite and dimensions. A missing caption omits the
- * message from this title card. */
+ * the port validates the selected caption in the disc scratch area and keeps
+ * only its rasterized sprite and dimensions. a missing caption omits the
+ * message from this title card. it loads nothing while a message that
+ * mission_message_start started still shows, and otherwise frees a sprite no
+ * message took. */
 void mission_message_load(void);
 /* start the message's task, MissionMessageDisplayerExecutor, and its window's,
  * MissionWindow. the window opens from its middle. the call loads the text
- * again in the matching build to size the window. The port uses the size
- * measured when the sprite was prepared. It starts nothing
- * where no sprite holds the message or task_create fails. it starts no window
- * where the window's task_create or syCalloc fails.
+ * again in the matching build to size the window. the port uses the size
+ * measured when the sprite was prepared. it starts nothing where no sprite
+ * holds the message or task_create fails, and the port starts nothing while an
+ * earlier message shows. it starts no window where the window's task_create or
+ * syCalloc fails.
  *
  * the message shows from the step its timer passes 20 until it passes 135. it
  * then kills its window and itself, and its end destroys the sprite. the

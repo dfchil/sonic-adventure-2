@@ -27,6 +27,8 @@
 #ifdef NONMATCHING
 /* port_store and port_load, which keep this side's toggles in the save */
 #include "engine/dc/port.h"
+/* TEXT_LANGUAGES, the bound of the text languages save_read takes */
+#include "system/text.h"
 #endif
 
 /* the flags from FLAG_MUSIC_HEARD on that AWARD_LAST_STORY sets to 0xff.
@@ -310,8 +312,8 @@ int save_read(int keep)
     Uint8 *bytes;
 #ifdef NONMATCHING
     /* this side repairs the tag below: it loads into a copy of its own, and
-     * takes the copy for save_data only where the load ends whole and its
-     * checksum holds */
+     * takes the copy for save_data only where the load ends whole, its
+     * checksum holds and its languages lie in the game's tables */
     struct save_data *candidate;
     Sint32 status;
     int drive = save_place.drive;
@@ -347,6 +349,13 @@ int save_read(int keep)
     if (sum != candidate->checksum) {
         syFree(candidate);
         return SAVE_READ_BAD_CHECKSUM;
+    }
+    /* the game indexes its text, voice and file tables by the two
+     * languages, and save_write stores only languages in range */
+    if ((Uint8)candidate->text_language >= TEXT_LANGUAGES ||
+        (Uint8)candidate->voice_language > VOICE_ENGLISH) {
+        syFree(candidate);
+        return SAVE_READ_BAD_FORMAT;
     }
     save_data = *candidate;
     syFree(candidate);
@@ -463,8 +472,8 @@ int save_check(int create)
         }
         break;
 #ifdef NONMATCHING
-    /* the results only this side's save_read gives. an outer image or a length
-     * it refuses counts as a bad checksum */
+    /* the results only this side's save_read gives. an outer image, a length
+     * or a language it refuses counts as a bad checksum */
     case SAVE_READ_FAILED:
         save_restore();
         return SAVE_NOT_READY;

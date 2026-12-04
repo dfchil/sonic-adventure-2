@@ -69,8 +69,11 @@ enum garden_file_state {
 struct garden_card_request;
 /* copy a world file's payload of size bytes to request->data, and zero the
  * rest of request->size. a payload must hold the garden's bytes and every
- * saved Chao. each lesson, tree kind and tree stage must be in range. any
- * other payload returns FALSE, and copies nothing */
+ * saved Chao. each lesson must be in range, and so must the kind and stage
+ * of each tree that planting picks a model for: a kind other than 0 and
+ * TREE_KIND_PERMANENT, at a stage other than TREE_STAGE_EMPTY,
+ * TREE_STAGE_DEAD and TREE_STAGE_PERMANENT. any other payload returns FALSE,
+ * and copies nothing */
 Bool garden_file_stage(struct garden_card_request *request, const void *payload,
                        Uint32 size);
 /* settle a read that ended in a state other than GARDEN_FILE_OK. returns

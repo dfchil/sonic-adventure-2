@@ -38,7 +38,7 @@ class KartTimes(unittest.TestCase):
 
 
 class StoryChapters(unittest.TestCase):
-    """Exercise all three chapter menus with and without their disc-backed directories."""
+    """Move along and choose in all three chapter menus, and leave each without its disc-backed directory."""
 
     def test_chapter_selection_and_missing_directory(self):
         owner = Path('modules/advertise/story_select.c')
@@ -62,7 +62,8 @@ class StoryChapters(unittest.TestCase):
 
 
 class VersusPairs(unittest.TestCase):
-    """Read the versus select's pair for the random game and the stages game as the image does."""
+    """Read the versus select's pair for the random game and the stages game as the image does, and leave the menu
+    where no arena data loaded."""
 
     def test_games_without_a_pair_read_the_work_past_pairs(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -5,6 +5,7 @@
 #include <nj_cnk.h>
 #include <nj_global.h>
 #include <ninja.h>
+#include <string.h>
 
 NJS_SCREEN _nj_screen_;
 Float _nj_scr_aspect_x_;
@@ -59,13 +60,18 @@ static const struct {
     {texture_diff, CNK_VERTEX64_WORDS},
 };
 
-static Uint32 sq[CNK_CLIP_VERTICES * CNK_VERTEX64_WORDS];
+/* room for a strip of CNK_CLIP_VERTICES vertices and one more, which no clip
+ * writes */
+static Uint32 sq[(CNK_CLIP_VERTICES + 1) * CNK_VERTEX64_WORDS];
+#define POISON 0xa5a5a5a5UL
 
-/* the vertices clip k sends for one triangle. its first corner lies at z
- * near, and the other two at z 0.5 */
+/* the words clip k sends for one triangle. its first corner lies at z near,
+ * and the other two at z 0.5. it writes no word past them */
 static Int sent(Int k, Float near)
 {
     NJS_CNK_SIMPLEMULTI_BUF entries[CNK_TRI_CORNERS] = {{0}};
+    Uint32 *end;
+    Int i;
 
     entries[0].z = near;
     entries[1].y = 1.0F;
@@ -74,7 +80,13 @@ static Int sent(Int k, Float near)
     entries[2].z = 0.5F;
     /* the triangle faces the viewer */
     assert(CNK_POINT_WINDING(&entries[0], &entries[1], &entries[2]) < 0.0F);
-    return (Int)(clips[k].clip(entries, sq) - sq) / clips[k].words;
+    memset(sq, 0xa5, sizeof(sq));
+    end = clips[k].clip(entries, sq);
+    assert(end >= sq);
+    for (i = (Int)(end - sq); i < (Int)(sizeof(sq) / sizeof(sq[0])); i++) {
+        assert(sq[i] == POISON);
+    }
+    return (Int)(end - sq);
 }
 
 int main(void)
@@ -84,7 +96,7 @@ int main(void)
     for (k = 0; k < (Int)(sizeof(clips) / sizeof(clips[0])); k++) {
         assert(sent(k, CNK_NEAR_Z) == 0);
         /* the strip holds the first corner and a cut on each of its edges */
-        assert(sent(k, 1.5F) == CNK_TRI_CORNERS);
+        assert(sent(k, 1.5F) == CNK_TRI_CORNERS * clips[k].words);
     }
     return 0;
 }

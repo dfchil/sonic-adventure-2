@@ -28,9 +28,20 @@ static const struct course_case courses[] = {
     {STAGE_CART_2, PLAYER_SONIC, 0, 1, "setCartMini2.bin"},
     {STAGE_CART_2, PLAYER_SONIC, 0, 2, "setCartMini3.bin"},
 };
+/* a download course, whose set file the pack holds. where the pack fails,
+ * the course falls back to the beginner's */
+static const struct course_case download_course = {
+    STAGE_CART_2, PLAYER_SONIC, 0, SAVE_KART_RECORDS, "setCartMini1.bin"};
 static const struct course_case *selected;
 static Bool available, models, course;
 static int set_starts, course_loads, course_unloads, early_releases;
+/* whether the download's pack loads, and the loads and set copies asked */
+static Bool pack_loads;
+static int download_loads, download_copies;
+/* the download slots the cases choose: two outside the save's and two in */
+enum { DOWNLOAD_CASES = 4 };
+static const Sint32 download_slots[DOWNLOAD_CASES] = {-1, 0, DOWNLOAD_SLOTS - 1,
+                                                      DOWNLOAD_SLOTS};
 static int stage_textures;
 static Bool shared_textures;
 
@@ -131,6 +142,32 @@ int main(void)
     cart_exit();
     assert(course_loads == i + 1 && course_unloads == i + 1);
     assert(set_starts == i + 2);
+
+    /* a download whose pack loads races on it. one whose pack fails, or whose
+     * slot lies outside the save's, races the beginner's course, and the
+     * results and the HUD read course 0 */
+    selected = &download_course;
+    available = TRUE;
+    for (i = 0; i < 2 * DOWNLOAD_CASES; i++) {
+        Bool in_save, loads;
+        int asked = download_loads, copied = download_copies;
+        pack_loads = i < DOWNLOAD_CASES;
+        download_chosen.slot = download_slots[i % DOWNLOAD_CASES];
+        in_save =
+            download_chosen.slot >= 0 && download_chosen.slot < DOWNLOAD_SLOTS;
+        loads = pack_loads && in_save;
+        game_state.kart_course = SAVE_KART_RECORDS;
+        cart_init();
+        assert(download_loads == asked + in_save);
+        assert(download_copies == copied + loads);
+        assert(cart_setup.course_mode ==
+               (loads ? CART_DOWNLOAD : CART_BEGINNER));
+        assert(game_state.kart_course == (loads ? SAVE_KART_RECORDS : 0));
+        cart_step(NULL);
+        cart_exit();
+        assert(!models && !course && stage_textures == 0);
+    }
+    assert(download_loads == 4 && download_copies == 2);
     return 0;
 }
 
@@ -207,12 +244,17 @@ void texture_release_shared(struct texture_pvm *pvms, NJS_TEXLIST ***groups)
 }
 int cart_download_load(void)
 {
-    assert(0);
-    return FALSE;
+    assert(selected == &download_course && models && !course);
+    download_loads++;
+    return pack_loads;
 }
 void cart_download_copy_set(void *to, Uint32 capacity)
 {
-    assert(0);
+    assert(pack_loads && to == &cart_set.file && capacity == sizeof(cart_set));
+    assert(cart_set.file.head.count == 0);
+    cart_set.file.head.count = 1;
+    cart_set.file.entries[0].id = 3;
+    download_copies++;
 }
 void world_set_near_radius(Float radius)
 {

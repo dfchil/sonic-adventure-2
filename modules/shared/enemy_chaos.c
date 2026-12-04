@@ -2806,12 +2806,30 @@ static void piece_draw(struct task *task)
 {
     struct piece *piece = task->extra.p;
 
+    /* @bug memory: a burst piece, which piece_flash_step leaves without a
+     * draw, neither pushes nor pops. while the first child has burst, the
+     * test at 0x4072 of the object's code passes no piece, and no piece
+     * pushes at 0x408c. each piece's matrix_load_parent, JSR @R3 at 0x40fa,
+     * then reads the matrix below the current one, which below a camera's
+     * one matrix lies outside the stack, and the last child's pop, JMP @R3
+     * at 0x4116, fails there and leaves that matrix to the draws after it.
+     * while the last child has burst, the test at 0x4104 passes no piece,
+     * and the push is never popped */
+#ifdef NONMATCHING
+    /* this side repairs the tag above: each piece sets the draw up and
+     * pushes its own matrix */
+    light_apply(LIGHT_EFFECT);
+    njSetTexture(&chaos_texlist);
+    njSetDirectClip();
+    njPushMatrixEx();
+#else
     if (task->parent->child == task) {
         light_apply(LIGHT_EFFECT);
         njSetTexture(&chaos_texlist);
         njSetDirectClip();
         njPushMatrixEx();
     }
+#endif
     njTranslateEx((NJS_VECTOR *)piece->object.pos);
     njRotateY(NULL, piece->object.ang[1]);
     njRotateX(NULL, piece->object.ang[0]);
@@ -2832,6 +2850,12 @@ static void piece_draw(struct task *task)
 
         njDirectDrawObject((NJS_DIRECT_HEAD *)build);
     }
+#ifdef NONMATCHING
+    /* as above, each piece pops its own matrix, and then gives the light
+     * back */
+    njPopMatrixEx();
+    light_apply(light_after_draw);
+#else
     matrix_load_parent();
     if (task->parent->child->prev == task) {
         light_apply(light_after_draw);
@@ -2839,6 +2863,7 @@ static void piece_draw(struct task *task)
     } else if (PIECE_LIT(task->work)) {
         light_apply(LIGHT_EFFECT);
     }
+#endif
 }
 
 static void piece_crawl_step(struct task *task);
@@ -2853,12 +2878,24 @@ static void piece_draw_red(struct task *task)
      * address passed in place would do */
     NJS_DIRECT_HEAD *build;
 
+    /* @bug memory: as piece_draw's, a burst piece neither pushes nor pops.
+     * the first child's test is at 0x41b2 of the object's code and its push
+     * at 0x41cc, matrix_load_parent's JSR @R2 at 0x425c, and the last
+     * child's test at 0x4266 and its pop, JMP @R3, at 0x427a */
+#ifdef NONMATCHING
+    /* this side repairs the tag above as piece_draw's does */
+    light_apply(LIGHT_EFFECT);
+    njSetTexture(&chaos_texlist);
+    njSetDirectClip();
+    njPushMatrixEx();
+#else
     if (task->parent->child == task) {
         light_apply(LIGHT_EFFECT);
         njSetTexture(&chaos_texlist);
         njSetDirectClip();
         njPushMatrixEx();
     }
+#endif
     if (PIECE_LIT(task->work)) {
         njCnkSetSimpleLightIntensity(1.0F, 1.0F);
         njCnkSetSimpleLightColor(LIT_RED, LIT_GREEN, LIT_BLUE);
@@ -2891,6 +2928,12 @@ static void piece_draw_red(struct task *task)
                                 (piece_builds->force.l * (piece->frame >> 1)));
         njDirectDrawObject(build);
     }
+#ifdef NONMATCHING
+    /* as above, each piece pops its own matrix, and then gives the light
+     * back */
+    njPopMatrixEx();
+    light_apply(light_after_draw);
+#else
     matrix_load_parent();
     if (task->parent->child->prev == task) {
         light_apply(light_after_draw);
@@ -2898,6 +2941,7 @@ static void piece_draw_red(struct task *task)
     } else if (PIECE_LIT(task->work)) {
         light_apply(LIGHT_EFFECT);
     }
+#endif
 }
 
 /* the step of a piece falling from where it was shed. it lands as

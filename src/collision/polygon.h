@@ -148,8 +148,9 @@ void collision_mesh_forget(NJS_OBJECT *object);
 
 /* list the triangles polygon_sweep tests for the ball, mesh by mesh, and
  * return how many, at most 192. each mesh's near and near_count give its
- * part of the list. once the list is full, the meshes left keep the near
- * and near_count they had.
+ * part of the list. once the list is full, the original leaves the meshes
+ * left with the near and near_count they had, and the port gives them
+ * none.
  *
  * only the meshes of the objects world_list_near lists within the ball's
  * radius of pos count. it reads through null for a mesh that holds no
@@ -180,7 +181,8 @@ int polygon_collect_near(struct polygon_ball *ball);
  * their corners. the ball takes their count, and the index of the touch
  * with the lowest height_after. its hit is that touch's, with point and pos
  * averaged over all of them. a touch that fills polygon_contacts ends the
- * sweep, and leaves a matrix pushed on the matrix stack.
+ * sweep. the original then leaves a matrix pushed on the matrix stack, and
+ * the port pops it.
  *
  * it returns FALSE where radius isn't over 0, object has no mesh, or the
  * ball touches nothing. polygon_contacts, polygon_contact_corners and the

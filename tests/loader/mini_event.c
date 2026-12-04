@@ -24,6 +24,9 @@ static union {
 
 struct game_state game_state;
 static int directory;
+/* whether ".." fails, and the changes to /SONIC2 by its full path */
+static Bool parent_fails;
+static int full_paths;
 static Bool has_scene = TRUE;
 static Bool has_catalog = TRUE;
 static Bool has_script = TRUE;
@@ -43,11 +46,17 @@ static struct mini_event_script script;
 
 Sint32 gdFsChangeDir(const char *name)
 {
-    if (!directory) {
+    if (strcmp(name, "/SONIC2") == 0) {
+        full_paths++;
+        directory = 0;
+    } else if (!directory) {
         assert(strcmp(name, "EVENT") == 0);
         directory = 1;
     } else {
         assert(strcmp(name, "..") == 0);
+        if (parent_fails) {
+            return GDD_ERR_NOTFOUND;
+        }
         directory = 0;
     }
     return GDD_ERR_OK;
@@ -407,6 +416,21 @@ int main(void)
     mini_event_load(1);
     assert(!directory && mini_event_length == 60.0F && stops == 3);
     assert(mini_event_messages == NULL && windows == 1);
+
+    /* where ".." fails, the loader takes /SONIC2 by its full path, for a
+     * scene it refuses and for one it would start, and the event doesn't
+     * start */
+    has_catalog = TRUE;
+    parent_fails = TRUE;
+    has_scene = FALSE;
+    mini_event_load(1);
+    assert(!directory && full_paths == 1 && mini_event_number == 0);
+    has_scene = TRUE;
+    mini_event_load(1);
+    assert(!directory && full_paths == 2 && mini_event_number == 0);
+    assert(mini_event_length == 0.0F && stops == 3);
+    parent_fails = FALSE;
+
     skip();
     after_demo();
     return 0;

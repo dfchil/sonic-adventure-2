@@ -18,7 +18,8 @@ extern NJS_TEXLIST event_effect_texlist;
 
 #ifdef NONMATCHING
 /* event_load_step's result where a file the event needs fails to load. it
- * then counts no view of the event, and leaves the sequence where it was */
+ * then counts no view of the event, and leaves event_sequence_index where it
+ * was. the ending's change below, which each call makes first, stays */
 #define EVENT_LOAD_FAILED (-2)
 #endif
 
@@ -26,9 +27,10 @@ extern NJS_TEXLIST event_effect_texlist;
  * sequence_events[event_sequence_index] and moves the index on. otherwise it
  * loads the event the debug menu selects. it returns the event's number once
  * its files have loaded or its movie has played. until then it returns
- * NO_EVENT. a load counts a view of the event in game_bits. a movie's load sets
- * event_movie_draw_plane. a story's ending next in the sequence becomes the
- * second ending once the other story's has been seen. each call first makes
- * that change */
+ * NO_EVENT. game_bits counts the event's views, up to 200: a view for each
+ * frame of its loading screen, which is one for a movie and one to three for
+ * a scene. a movie's load sets event_movie_draw_plane. a story's ending next
+ * in the sequence becomes the second ending once the other story's has been
+ * seen. each call first makes that change */
 int event_load_step(void);
 #endif

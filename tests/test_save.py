@@ -29,8 +29,11 @@ class CardTransactions(unittest.TestCase):
                 'extern void *download_workspace[];\n#define DEMO_AREA ((Uint8 *)download_workspace)'))
             # Host collection, scheduling and rendering are supplied by the test device.
             sources = ('sdk/backup/vmsutil.c', 'src/save/card.c', 'src/save/save.c', 'tests/save/transactions.c')
-            compile_host(work / 'test', '-std=gnu99', '-O2', '-fno-strict-aliasing', '-D_builtin_get_imask()=0',
-                         '-D_builtin_set_imask(x)=((void)(x))', '-D_builtin_fabsf=__builtin_fabsf', '-I', work,
+            # The test's interrupt mask holds back a completion its device has made due.
+            compile_host(work / 'test', '-std=gnu99', '-O2', '-fno-strict-aliasing',
+                         '-D_builtin_get_imask()=({ extern int test_get_imask(void); test_get_imask(); })',
+                         '-D_builtin_set_imask(x)=({ extern void test_set_imask(int); test_set_imask(x); })',
+                         '-D_builtin_fabsf=__builtin_fabsf', '-I', work,
                          '-I', work / 'src', '-I.', '-Isrc', '-Imodules', *sources)
             subprocess.run([work / 'test'], check=True)
 

@@ -341,6 +341,19 @@ static void mini_event_read_script(const char *name)
     memset(mini_event_script, 0, sizeof(*mini_event_script));
 }
 
+/* go up from EVENT to the game's directory, /SONIC2. where ".." fails, it
+ * changes to /SONIC2 by its full path, as the event overlay's loader does,
+ * so that the stage's next file opens there. it returns whether ".."
+ * worked */
+static Bool mini_event_leave_directory(void)
+{
+    if (gdFsChangeDir("..") == GDD_ERR_OK) {
+        return TRUE;
+    }
+    gdFsChangeDir("/SONIC2");
+    return FALSE;
+}
+
 void mini_event_load(int event)
 {
     char path[32];
@@ -363,7 +376,7 @@ void mini_event_load(int event)
     sprintf(path, "me%04d.prs", event);
     size = loader_read_prs_checked(path, EVENT_FILE_AREA, DEMO_AREA_BYTES);
     if (!mini_event_scene(size)) {
-        gdFsChangeDir("..");
+        mini_event_leave_directory();
         return;
     }
     group = event < MESSAGES_H_END ? 'H' : event < MESSAGES_D_END ? 'D' : 'L';
@@ -376,7 +389,7 @@ void mini_event_load(int event)
     }
     sprintf(path, "me%04d_%d.scr", event, game_state.text_language);
     mini_event_read_script(path);
-    if (gdFsChangeDir("..") != GDD_ERR_OK) {
+    if (!mini_event_leave_directory()) {
         return;
     }
     music_stop();

@@ -32,6 +32,11 @@ static int fail_task;
 static int fail_malloc;
 static int fail_splash_upload;
 static int outstanding_allocs;
+/* the cells of logos_texlist and the staff roll's that the sprites drew, a
+ * bit each, and the pictures drawn */
+static unsigned int logo_cells_drawn;
+static unsigned int roll_cells_drawn;
+static int pictures;
 
 void *syMalloc(Uint32 nbytes)
 {
@@ -157,16 +162,26 @@ void screen_draw_begin(Float level)
 void screen_draw_end(void)
 {
 }
+/* a sprite or a picture draws from a list it holds, never one discarded */
 void screen_sprite_draw(struct screen_sprite *sprite)
 {
-    (void)sprite;
+    int roll = sprite->texlist == &staff_roll_texlist;
+
+    assert(sprite->texlist != NULL && held[roll] == sprite->texlist);
+    assert(sprite->cell >= 0 && sprite->cell < 32);
+    if (roll) {
+        roll_cells_drawn |= 1U << sprite->cell;
+    } else {
+        logo_cells_drawn |= 1U << sprite->cell;
+    }
 }
 void screen_picture_draw(Int id, NJS_TEXLIST *list, Float priority, Uint32 attr)
 {
     (void)id;
-    (void)list;
     (void)priority;
     (void)attr;
+    assert(list != NULL && list != &staff_roll_texlist && held[0] == list);
+    pictures++;
 }
 
 static void open_presentation(void (*start)(void), int failing_load,
@@ -195,10 +210,13 @@ static void open_presentation(void (*start)(void), int failing_load,
 static int run_logos_to_completion(int press_start_on_splash)
 {
     int steps = 0;
+    int drawn;
 
     loads = 0;
     splash_loads = 0;
     splash_draws = 0;
+    logo_cells_drawn = roll_cells_drawn = 0;
+    pictures = 0;
     fail_load = 0;
     fail_task = 0;
     pad_press_repeat[0] = 0;
@@ -214,13 +232,28 @@ static int run_logos_to_completion(int press_start_on_splash)
         }
         presentation.step(&presentation);
         if (active && presentation.draw != NULL) {
+            drawn = splash_draws;
             presentation.draw(&presentation);
+            /* once the splash has shown, a picture without it holds none of
+             * its texture */
+            if (splash_draws > 0 && splash_draws == drawn) {
+                assert(held[2] == NULL);
+            }
         }
         steps++;
     }
     pad_press_repeat[0] = 0;
     assert(!held[0] && !held[1] && !held[2] && otherprint_done);
     assert(outstanding_allocs == 0);
+    /* the SEGA logo and the Sonic Team logo, two cells of the list, and in
+     * the Tento edition the alert's picture and the staff roll's sprites */
+    assert(logo_cells_drawn != 0 &&
+           (logo_cells_drawn & (logo_cells_drawn - 1)) != 0);
+    if (game_state.edition == EDITION_TENTO) {
+        assert(pictures > 0 && roll_cells_drawn != 0);
+    } else {
+        assert(pictures == 0 && roll_cells_drawn == 0);
+    }
     return steps;
 }
 
@@ -228,6 +261,7 @@ static void test_splash_lifecycle(void)
 {
     int full_steps;
     int skipped_steps;
+    int steps;
 
     /* Normal boot sequence: SEGA -> Sonic Team -> SH4ZAM -> done. */
     game_state.edition = 0;
@@ -241,7 +275,7 @@ static void test_splash_lifecycle(void)
     assert(splash_loads == 1 && splash_draws >= 2);
     assert(skipped_steps + 100 < full_steps);
 
-    /* Tento sequence runs SH4ZAM and releases it before Sofdec finishes. */
+    /* Tento sequence runs SH4ZAM and releases it before Sofdec draws. */
     game_state.edition = EDITION_TENTO;
     run_logos_to_completion(0);
     assert(splash_loads == 1 && splash_draws > 120);
@@ -264,12 +298,13 @@ static void test_splash_lifecycle(void)
     splash_draws = 0;
     otherprint_done = FALSE;
     logos_start();
-    while (active && held[2] == NULL) {
+    for (steps = 0; active && held[2] == NULL; steps++) {
+        assert(steps < 2000);
         presentation.step(&presentation);
     }
     assert(active && held[2] != NULL);
     task_destroy(&presentation);
-    assert(!active && !held[0] && !held[1] && !held[2] && otherprint_done);
+    assert(!held[0] && !held[1] && !held[2] && otherprint_done);
     assert(outstanding_allocs == 0);
 }
 

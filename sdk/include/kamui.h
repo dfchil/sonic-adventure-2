@@ -450,7 +450,7 @@ typedef struct {
     KMDWORD nWidth;
     KMDWORD nHeight;
     KMINT32 nBpp;
-    KMDWORD nTextureMemorySize;
+    KMDWORD nTextureMemorySize; /* the texture memory's size, in words */
     PKMVERTEXBUFFDESC pBufferDesc;
     KMDWORD *pVertexBuffer;
     KMDWORD nVertexBufferSize; /* pVertexBuffer's size, in words */
@@ -483,7 +483,10 @@ KMSTATUS kmCreateFrameBufferSurface(PKMSURFACEDESC surface, KMINT32 width,
                                     KMINT32 height, KMBOOLEAN strip_buffer,
                                     KMBOOLEAN clear);
 /* set up the frame buffers, the texture memory and the vertex buffer that
- * setup describes */
+ * setup describes. the call first gives up every frame buffer and texture
+ * that video memory holds. where it fails, for setup's sizes or for want of
+ * memory, it may have set up the vertex buffer and part of the rest: nothing
+ * may draw or load a texture until a call succeeds */
 KMSTATUS kmSetSystemConfiguration(PKMSYSTEMCONFIGSTRUCT setup);
 /* a global parameter's type, in the top three bits of its first word */
 #define KM_PARAM_MODIFIERVOLUME 4

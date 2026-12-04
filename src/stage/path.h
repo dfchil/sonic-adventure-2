@@ -84,7 +84,8 @@ void path_point_pos(struct path *path, int index, NJS_POINT3 *pos);
  * path's distance first wraps into its length, in place. a point whose length
  * is 0 counts as 1 long. it returns FALSE, leaving the sample, for an open
  * path's distance below 0 or past its length. it returns FALSE after the wrap
- * for a layout without lengths. path must hold a point, unchecked. the distance
+ * for a layout without lengths. path must hold 2 points or more, unchecked:
+ * on a path of one, the segment's end is read past the point. the distance
  * must lie within the points' lengths summed, unchecked. past them, the
  * segment starts at the point past the last */
 Bool path_get_sample(struct path *path, struct path_sample *sample);

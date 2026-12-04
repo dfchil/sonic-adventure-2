@@ -1,7 +1,10 @@
-/* The simple shape link point functions move no normals for a slot whose
- * shape motion moves normals the layout lacks. slot 0's setup found the
- * layout of an NJD_CV chunk, which has none, and cleared the normals from
- * slot 0's shape type alone. slot 1's type still names them. */
+/* The shape link point functions, the simple drawer's and the easy
+ * drawer's, move no vertices that the layout lacks for a slot whose shape
+ * motion moves them. slot 0's setup found the layout and cleared the bits it
+ * can't serve from slot 0's shape type alone. slot 1's type still names
+ * points and normals. the layout is an NJD_CV chunk's, which has points and
+ * no normals, or that of a chunk type the setup doesn't know, which has
+ * neither. */
 #include <assert.h>
 #include <nj_cnk.h>
 #include <nj_cnk_motlink.h>
@@ -80,16 +83,18 @@ static void *factors[2] = {point_keys, normal_keys};
 static Uint32 counts[2] = {2, 2};
 static Float shape_buf[2 * CHUNK_WORDS];
 
-static void check(void (*point)(NJS_CNK_OBJECT *object))
+/* run point on slot 1 under the layout of points alone where points is
+ * nonzero, else under the layout with neither */
+static void check(void (*point)(NJS_CNK_OBJECT *object), int points)
 {
     Sint32 *copy;
     int i;
 
     memset(shape_buf, 0, sizeof(shape_buf));
     _nj_cnk_shape_init_flag_ = TRUE;
-    _nj_cnk_shape_nextstep_ = SHAPE_VECTOR;
+    _nj_cnk_shape_nextstep_ = points ? SHAPE_VECTOR : 0;
     copy = (Sint32 *)&shape_buf[SHAPE_WORDS(VERTICES) * SLOT];
-    _nj_cnk_shape_v_ini_ = SHAPE_HEAD;
+    _nj_cnk_shape_v_ini_ = points ? SHAPE_HEAD : SHAPE_NONE;
     _nj_cnk_shape_n_ini_ = SHAPE_NONE;
     _nj_cnk_shape_c_ini_ = SHAPE_NONE;
     _nj_cnk_shapelink_vlist_[SLOT] = NULL;
@@ -101,12 +106,22 @@ static void check(void (*point)(NJS_CNK_OBJECT *object))
     _nj_shapelink_data_info_[SLOT].factor = 0;
     _nj_shapelink_data_info_[SLOT].frame = 0.0F;
     point(&node);
-    assert(_nj_motlink_shape_data_type_[SLOT] == NJD_MTYPE_VERT_4);
-    assert(_nj_shapelink_data_info_[SLOT].factor == 1);
-    assert(_nj_cnk_shapelink_vlist_[SLOT] == copy);
-    assert(copy[0] == chunk[0] && copy[1] == chunk[1]);
-    assert(memcmp(&copy[SHAPE_HEAD], second, sizeof(second)) == 0);
-    assert(copy[SHAPE_WORDS(VERTICES)] == NJD_CE);
+    if (points) {
+        assert(_nj_motlink_shape_data_type_[SLOT] == NJD_MTYPE_VERT_4);
+        assert(_nj_shapelink_data_info_[SLOT].factor == 1);
+        assert(_nj_cnk_shapelink_vlist_[SLOT] == copy);
+        assert(copy[0] == chunk[0] && copy[1] == chunk[1]);
+        assert(memcmp(&copy[SHAPE_HEAD], second, sizeof(second)) == 0);
+        assert(copy[SHAPE_WORDS(VERTICES)] == NJD_CE);
+    } else {
+        /* the slot reads no keys and moves nothing */
+        assert(_nj_motlink_shape_data_type_[SLOT] == 0);
+        assert(_nj_shapelink_data_info_[SLOT].factor == 0);
+        assert(_nj_cnk_shapelink_vlist_[SLOT] == NULL);
+        for (i = SHAPE_HEAD; i < SHAPE_WORDS(VERTICES) + 1; i++) {
+            assert(copy[i] == 0);
+        }
+    }
     /* slot 0's copy stays as it was */
     for (i = 0; i < SHAPE_WORDS(VERTICES); i++) {
         assert(((Sint32 *)shape_buf)[i] == 0);
@@ -115,6 +130,8 @@ static void check(void (*point)(NJS_CNK_OBJECT *object))
 
 int main(void)
 {
+    int points;
+
     chunk[0] = NJD_CV | (((SHAPE_VECTOR * VERTICES) + 1) << 16);
     chunk[1] = VERTICES << 16;
     memcpy(&chunk[SHAPE_HEAD], first, sizeof(first));
@@ -122,7 +139,10 @@ int main(void)
     model.vlist = chunk;
     node.model = &model;
     _nj_shape_buf_ = shape_buf;
-    check(njCnkSimpleShapeLinkLinearPoint);
-    check(njCnkSimpleShapeLinkSplinePoint);
+    for (points = 0; points < 2; points++) {
+        check(njCnkSimpleShapeLinkLinearPoint, points);
+        check(njCnkSimpleShapeLinkSplinePoint, points);
+        check(njCnkEasyShapeLinkLinearPoint, points);
+    }
     return 0;
 }

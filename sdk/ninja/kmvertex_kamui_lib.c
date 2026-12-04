@@ -397,7 +397,13 @@ KMSTATUS kmProcessVertexRenderState(PKMVERTEXCONTEXT pVertexContext)
     KMDWORD tsp = pVertexContext->TSPPARAMBUFFER;
     KMDWORD texture = pVertexContext->TexturePARAMBUFFER;
     KMDWORD control = pVertexContext->GLOBALPARAMBUFFER;
+#ifdef NONMATCHING
+    /* the table is constant, and GCC builds a local one by memcpy at each
+     * call */
+    static const KMDWORD filter_codes[4] = FILTER_CODES;
+#else
     KMDWORD filter_codes[4] = FILTER_CODES;
+#endif
 
     changes = pVertexContext->RenderState;
     if (changes & KM_DEPTHMODE) {
@@ -748,7 +754,13 @@ KMSTATUS kmChangeContextClampUV(KMINT32 clamp)
 
 KMSTATUS kmChangeContextFilterMode(KMINT32 filter)
 {
+#ifdef NONMATCHING
+    /* the table is constant, and GCC builds a local one by memcpy at each
+     * call */
+    static const KMDWORD codes[4] = FILTER_CODES;
+#else
     KMDWORD codes[4] = FILTER_CODES;
+#endif
     filter = codes[filter];
     PRIMARY_TSP = FIELD(PRIMARY_TSP, TSP_FILTER, filter);
     kmiGlobalWork->word[WORD_TSP] = PRIMARY_TSP;

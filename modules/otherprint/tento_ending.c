@@ -47,8 +47,9 @@ void tento_ending_start(void)
 #ifdef NONMATCHING
     /* this side ends the ending where the texture list is empty or the textures
      * don't load. the disc-free build's zeros leave the list empty. it ends the
-     * ending too where task_create fails, which the matching side writes
-     * through */
+     * ending too where task_create fails. the matching side goes on without
+     * the task, whose destructor alone sets otherprint_done, so the program
+     * runs until a reset */
     if (tento_ending_texlist.nbTexture == 0 ||
         !texture_load_pvm("tentoEnding", &tento_ending_texlist)) {
         otherprint_done = TRUE;

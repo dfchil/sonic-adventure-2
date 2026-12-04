@@ -1,5 +1,7 @@
-/* A moving object to mesh where the pool has no mesh left:
- * collision_mesh_update makes no mesh, and writes through no null one. */
+/* Two moving objects to mesh where the pool has one mesh left:
+ * collision_mesh_update meshes the first, makes no mesh for the second,
+ * writes through no null one, and leaves the matrix stack as deep as it
+ * found it. */
 #include <assert.h>
 
 #include "collision/polygon.c"
@@ -11,12 +13,14 @@ Sint16 world_count;
 NJS_MATRIX _nj_unit_matrix_;
 static int allocs;
 static int clears;
+static int depth;
+static struct collision_mesh last_mesh;
 
-/* the pool is out of meshes */
+/* the pool lends one mesh, then is out of meshes */
 struct collision_mesh *collision_mesh_alloc(void)
 {
     allocs++;
-    return NULL;
+    return allocs == 1 ? &last_mesh : NULL;
 }
 
 void collision_mesh_free(struct collision_mesh *mesh)
@@ -50,16 +54,20 @@ void world_collect_near_players(void)
 
 Bool njPushMatrix(NJS_MATRIX *m)
 {
+    depth++;
     return TRUE;
 }
 
 Bool njPushMatrixEx(void)
 {
+    depth++;
     return TRUE;
 }
 
 Bool njPopMatrixEx(void)
 {
+    assert(depth > 0);
+    depth--;
     return TRUE;
 }
 
@@ -76,6 +84,10 @@ void njRotateY(NJS_MATRIX *m, Angle ang)
 }
 
 void njRotateZ(NJS_MATRIX *m, Angle ang)
+{
+}
+
+void njRotateXYZ(NJS_MATRIX *m, Angle angx, Angle angy, Angle angz)
 {
 }
 
@@ -103,16 +115,21 @@ void njPrintD(Int loc, Int val, Int digit)
 int main(void)
 {
     static NJS_MODEL model;
-    static NJS_OBJECT object;
-    static struct world_object entry;
+    static NJS_OBJECT objects[2];
+    static struct world_object entries[2];
+    int i;
 
-    object.model = &model;
-    object.scl[0] = object.scl[1] = object.scl[2] = 1.0F;
-    entry.flags = WORLD_MOVING;
-    entry.object = &object;
-    world_objects = &entry;
-    world_count = 1;
+    for (i = 0; i < 2; i++) {
+        objects[i].model = &model;
+        objects[i].scl[0] = objects[i].scl[1] = objects[i].scl[2] = 1.0F;
+        entries[i].flags = WORLD_MOVING;
+        entries[i].object = &objects[i];
+    }
+    world_objects = entries;
+    world_count = 2;
     collision_mesh_update();
-    assert(allocs == 1 && clears == 0);
+    assert(allocs == 2 && clears == 1 && depth == 0);
+    assert(last_mesh.object == &objects[0]);
+    assert(last_mesh.flags == WORLD_MOVING);
     return 0;
 }

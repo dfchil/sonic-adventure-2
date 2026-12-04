@@ -60,6 +60,8 @@ static int reads;
 static int opens;
 static int closes;
 static int write_backs;
+/* the bytes the last write-back took */
+static Uint32 written_back;
 static int invalidations;
 static int stale_calls;
 /* what gdFsGetStat gives the handle, whatever gdFsStopRd did */
@@ -175,6 +177,7 @@ void syCacheOCWB(void *start, Uint32 size)
     assert(start == STAGE_SLOT && size > 0);
     assert(write_backs == invalidations);
     write_backs++;
+    written_back = size;
 }
 
 static void invalidate_instructions(void)
@@ -226,6 +229,21 @@ static void expect_stop(void (*load)(void), const char *first,
     assert(strcmp(crash_screen[1], second) == 0);
 }
 
+/* a load given no name fails, and a stop after it names how that load
+ * failed, not how the read before it did */
+static void stop_after_no_name(void)
+{
+    assert(loader_read_prs_or_file(NULL) == -1);
+    loader_stop(NULL);
+}
+
+/* a stage that can't start without its language files stops the game with
+ * words of its own, and no earlier read's error */
+static void stop_without_text(void)
+{
+    loader_stop_as("NO TEXT", NULL);
+}
+
 static void expect_inactive(void)
 {
     OVERLAY_HEAD->init = old_callback;
@@ -249,6 +267,15 @@ int main(void)
     static const Uint8 repeat[] = {0x15, 'a', 0xf8, 0xff, 0xff, 0, 0};
     static const Uint8 odd_file[] = {0x17, 1, 2, 3, 0, 0};
 
+    /* a callback must leave room for its head before it and for an
+     * instruction after it, in an image of any size */
+    assert(overlay_callback(STAGE_SLOT, 98, sizeof(struct program_overlay),
+                            (uintptr_t)(STAGE_SLOT + 96)));
+    for (i = 0; i < 98; i++) {
+        assert(!overlay_callback(STAGE_SLOT, i, sizeof(struct program_overlay),
+                                 (uintptr_t)(STAGE_SLOT + 96)));
+    }
+
     memset(&image, 0, sizeof(image));
     memcpy(image.program.head.name, "EVENT   ", 8);
     image.program.head.unk_08 = 2;
@@ -256,6 +283,7 @@ int main(void)
     pack(&image, sizeof(image));
     assert(loader_start_program("event.prs", "EVENT   "));
     assert(PROGRAM_OVERLAY->step == image.program.step && write_backs == 1);
+    assert(written_back == sizeof(image));
 
     missing = TRUE;
     assert(!loader_start_program("event.prs", "EVENT   "));
@@ -287,6 +315,7 @@ int main(void)
     assert(!loader_install_chao_area("dark.prs", "ALSTDARK", STAGE_SLOT,
                                      sizeof(image)));
     assert(write_backs == 3 && invalidations == 3);
+    assert(written_back == sizeof(image));
 
     memset(&image, 0, sizeof(image));
     memcpy(image.program.head.name, "ALGARDEN", 8);
@@ -391,6 +420,18 @@ int main(void)
     assert(memcmp(copy, odd_file + 1, 3) == 0);
     loader_free(copy);
     assert(heap_block == NULL);
+
+    status = GDD_ERR_READ;
+    assert(loader_read_file_checked("message.prs", buffer, sizeof(buffer)) ==
+           -1);
+    status = GDD_ERR_OK;
+    expect_stop(stop_after_no_name, "OPEN 00000000", "PC 00000000 SR 00000000");
+    status = GDD_ERR_READ;
+    assert(loader_read_file_checked("message.prs", buffer, sizeof(buffer)) ==
+           -1);
+    status = GDD_ERR_OK;
+    expect_stop(stop_without_text, "NO TEXT 00000000",
+                "PC 00000000 SR 00000000");
     /* every file that opened was read, and closed but for the one whose read
      * ran on. two files were missing */
     assert(reads == closes + 1 && opens == reads + 2);

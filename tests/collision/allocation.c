@@ -53,6 +53,7 @@ static void check_failures(struct task *task, struct collision_shape *shape)
     struct collision_work *previous = task->work->collision;
     struct collision_shape *previous_shapes =
         previous ? previous->shapes : NULL;
+    Float previous_radius = previous ? previous_shapes->radius : 0.0F;
     int before = live_blocks;
     int allocation;
 
@@ -66,7 +67,7 @@ static void check_failures(struct task *task, struct collision_shape *shape)
         if (previous) {
             assert(previous->owner == task &&
                    previous->shapes == previous_shapes);
-            assert(previous_shapes->radius == shape->radius);
+            assert(previous_shapes->radius == previous_radius);
         }
     }
 }

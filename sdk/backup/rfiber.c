@@ -55,10 +55,15 @@ struct bu_fbr_server {
     Sint32 in_use;
     /* the run's context, which a sleeping fiber's longjmp returns to */
     CONTEXT scheduler;
+#ifdef NONMATCHING
+    /* this side keeps no creation context: buFbrCreateFiber fills each
+     * fiber's context by setjmp in place */
+#else
     /* the context buFbrCreateServer saves. buFbrCreateFiber copies it into
      * each new fiber, and then overwrites the whole copy. no fiber starts
      * from it */
     CONTEXT creation;
+#endif
     Uint32 tick; /* the runs of the server since buFbrCreateServer */
     /* Slots each run scans. The original caller must keep room at most
      * FIBERS. The GCC constructor checks that bound. */

@@ -1,4 +1,5 @@
-"""The kart races, as the host runs their C: the harnesses of tests/cart/, and the kart lists' Ninja reader."""
+"""The kart races, as the host runs their C: the harnesses of tests/cart/, and the check of a downloaded kart's chunk
+lists."""
 
 import ctypes
 import struct
@@ -8,11 +9,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import kinds
 from config import rows
 from support import ROOT, compile_host
 
 
 END = b'\xff\0'
+# NJD_CV_VN_NF, whose vertices go where each one's own word says. the check refuses its chunks
+NJD_CV_VN_NF = 44
 
 
 def halves(*values):
@@ -39,7 +43,9 @@ def strip_chunk(opcode, strips, extras=0):
 
 
 class CartChunks(unittest.TestCase):
-    """Check the downloadable kart lists against the portable Ninja reader."""
+    """Run engine/dc/cart_chunk.c's check of a downloaded kart's chunk lists. Ninja's strip readers are assembly, so
+    the walkers of tools/kinds.py stand in for them: tools/body_data.py writes each chunk list it takes from the disc
+    by them, and fails on one they don't read to its end."""
 
     @classmethod
     def setUpClass(cls):
@@ -75,7 +81,8 @@ class CartChunks(unittest.TestCase):
             with self.subTest(index=index):
                 plain = strip_chunk(64, [(3, [2, index, 4094])]) + END
                 self.assertIsNone(self.lists(vertices, plain))
-        # A shared polygon stream must be valid for each model's own vertices.
+        # the same polygon list fails against vertices that lack 4094 and 4095. CartModels checks that each mesh
+        # that shares a list checks it against its own vertices
         missing = vertex_chunk(2, 2) + END + bytes(2)
         self.assertIsNone(self.lists(missing, textured))
 
@@ -121,6 +128,60 @@ class CartChunks(unittest.TestCase):
         bump = texture + halves(24, 6) + bytes(12) + strip + END
         self.assertEqual(self.lists(vertices, bump, 2), (len(vertices), len(bump)))
 
+    def test_each_vertex_chunk_takes_the_walkers_width(self):
+        # a chunk of three vertices at the walkers' width passes, to its end. one a word wider or narrower a vertex
+        # fails both
+        for chunk_type, width in kinds.VERTEX_WORDS.items():
+            for change in (0, 1, -1):
+                with self.subTest(type=chunk_type, change=change):
+                    words = (width + change) * 3
+                    data = struct.pack(f'<{words + 3}I', chunk_type | (1 + words) << 16, 2 | 3 << 16,
+                                       *[0] * words, kinds.NJD_CE)
+                    try:
+                        elements, chunks = kinds.walk('chunk_vertices', data)
+                        walked = list(kinds.vertex_range(elements, chunks[0]))
+                    except kinds.ChunkError:
+                        walked = None
+                    self.assertEqual(walked, [2, 3, 4] if change == 0 else None)
+                    passes = change == 0 and chunk_type != NJD_CV_VN_NF
+                    self.assertEqual(self.admitted(bytes(4) + data, 4, 0), (len(data), 0) if passes else None)
+
+    def test_each_strip_takes_the_walkers_vertices(self):
+        # strips of each type, with 0 to 3 user halfwords: their indices lie where the walkers find them, among u, v
+        # and user halfwords that name no vertex. the list passes, to its end, and fails where one index the walkers
+        # find names a vertex the vertex list doesn't write
+        vertices = vertex_chunk(0, 4) + END + bytes(2)
+        for chunk_type, uvs in kinds.STRIP_UVS.items():
+            for users in range(4):
+                payload = [2 | users << kinds.NJD_UFO_SHIFT]
+                for length, indices in ((3, [0, 1, 2]), (-4, [3, 2, 1, 0])):
+                    payload.append(length)
+                    for vertex, index in enumerate(indices):
+                        payload += [index, *[0x8000] * uvs, *([0x6543] * users if vertex >= 2 else [])]
+                payload += [0] * (len(payload) % 2)
+                with self.subTest(type=chunk_type, users=users):
+                    # a texture chunk, then the strips
+                    polygons = halves(8, 0, chunk_type, len(payload), *payload, kinds.NJD_CE)
+                    elements, chunks = kinds.walk('chunk_polygons', polygons)
+                    found = [at for strip in kinds.strips(elements, chunks[1]) for at in strip.vertices()]
+                    self.assertEqual([elements[at] for at in found], [0, 1, 2, 3, 2, 1, 0])
+                    self.assertEqual(self.lists(vertices, polygons), (len(vertices), len(polygons)))
+                    for at in found:
+                        unwritten = list(elements)
+                        unwritten[at] = 4
+                        self.assertIsNone(self.lists(vertices, halves(*unwritten)))
+
+
+class CartModels(unittest.TestCase):
+    """Walk a downloaded kart's nodes by modules/cart/model_archive.c's own walk."""
+
+    def test_meshes_that_share_a_polygon_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'model_graph'
+            compile_host(program, '-std=c89', '-O2', '-Imodules', '-Isrc', 'engine/dc/cart_chunk.c',
+                         'tests/cart/model_graph.c')
+            subprocess.run([program], check=True)
+
 
 def course(first_kind):
     """A seven-gate course with one SET placement and a separate model directory."""
@@ -145,13 +206,15 @@ class CartDownload(unittest.TestCase):
             headers.mkdir()
             (headers / 'areas.h').write_text(
                 '#include <sg_xpt.h>\n#include "save/save.h"\n'
-                'extern Uint8 kart_work[];\n#define WORK_AREA kart_work\n'
-                '#define WORK_AREA_FILE (kart_work + DOWNLOAD_SIZE)\n')
+                'extern Uint8 kart_work[], *kart_work_end;\n#define WORK_AREA kart_work\n'
+                '#define WORK_AREA_FILE (kart_work + DOWNLOAD_SIZE)\n#define WORK_AREA_END kart_work_end\n')
             lib = work / 'kart.so'
             compile_host(lib, '-std=gnu89', '-O2', '-I', work, '-Imodules', '-Isrc', 'tests/cart/download.c',
                          'modules/cart/download.c', 'engine/dc/prs_checked.c', shared=True)
             kart = ctypes.CDLL(str(lib))
             kart.kart_test_card.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32]
+            kart.kart_test_room.argtypes = [ctypes.c_uint32]
+            kart.kart_test_room.restype = ctypes.c_void_p
             kart.cart_download_copy_set.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
             kart.cart_download_copy_layout.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
             kart.cart_download_model_size.restype = ctypes.c_uint32
@@ -178,6 +241,20 @@ class CartDownload(unittest.TestCase):
             self.assertEqual(current_kind(), 1)
             self.assertEqual(load(course(2)), 1)
             self.assertEqual(current_kind(), 2)
+            # a card larger than a download file gives nothing, and leaves the work area past the file as it was
+            scratch = (ctypes.c_uint8 * 256).from_address(kart.kart_test_room(0x19000))
+            scratch[0] = 0xa5
+            self.assertEqual(load(b'\x5a' * (ctypes.c_uint32.in_dll(kart, 'kart_card_capacity').value + 1)), 0)
+            self.assertEqual(scratch[0], 0xa5)
+            # the work area's end bounds the decode too: a pack of 256 bytes doesn't decode into 255, and leaves the
+            # byte past them as it was
+            kart.kart_test_room(255)
+            scratch[255] = 0xa5
+            self.assertEqual(load(course(3)), 0)
+            self.assertEqual((scratch[255], current_kind()), (0xa5, 2))
+            kart.kart_test_room(256)
+            self.assertEqual(load(course(3)), 1)
+            self.assertEqual(current_kind(), 3)
 
 
 class CartLayouts(unittest.TestCase):

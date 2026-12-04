@@ -1,5 +1,6 @@
-/* A bolt whose segment passes its length, where the heap gives no light:
- * thunder_step kills no null task, and flashes. */
+/* a bolt whose segment passes its length: thunder_step kills the segment's
+ * light only where the heap gave one, flashes, and leaves Ninja's matrix stack
+ * as deep as it found it */
 #include <assert.h>
 #include <stdlib.h>
 
@@ -9,18 +10,25 @@ struct game_state game_state;
 struct player_hooks player_hooks;
 struct task_work *player_work[PLAYER_SLOTS];
 struct player *player_records[PLAYER_SLOTS];
+/* the light's task and record the heap gives where give_light is set */
+static struct task light_task;
+static struct thunder_light light;
+static Bool give_light;
 static int kills;
+/* the matrices pushed and not yet popped */
+static int depth;
 
-/* the heap gives no task, so thunder_light_task_create returns null */
+/* the heap gives the light's task only where give_light is set, so
+ * thunder_light_task_create otherwise returns null */
 struct task *task_create(Uint16 flags, int level,
                          void (*step)(struct task *task), const char *name)
 {
-    return NULL;
+    return give_light ? &light_task : NULL;
 }
 
 void task_kill(struct task *task)
 {
-    assert(task != NULL);
+    assert(task == &light_task);
     kills++;
 }
 
@@ -30,16 +38,20 @@ void task_destroy(struct task *task)
 
 void *syMalloc(Uint32 size)
 {
-    return malloc(size);
+    assert(size == sizeof(light));
+    return &light;
 }
 
 Bool njPushMatrixEx(void)
 {
+    depth++;
     return TRUE;
 }
 
 Bool njPopMatrixEx(void)
 {
+    assert(depth > 0);
+    depth--;
     return TRUE;
 }
 
@@ -90,7 +102,8 @@ static void count_flash(Float x, Float y, Float z, Float scale, Uint8 sparks,
     flashes++;
 }
 
-int main(void)
+/* step a bolt of one step whose length, -1, its first segment passes */
+static void step_bolt(void)
 {
     struct thunder_bolt bolt = {0};
     struct task task = {0};
@@ -98,8 +111,16 @@ int main(void)
     bolt.steps = 1;
     bolt.length = -1.0F;
     task.extra.p = &bolt;
-    player_hooks.flash = count_flash;
     thunder_step(&task);
-    assert(kills == 0 && flashes == 1);
+}
+
+int main(void)
+{
+    player_hooks.flash = count_flash;
+    step_bolt();
+    assert(kills == 0 && flashes == 1 && depth == 0);
+    give_light = TRUE;
+    step_bolt();
+    assert(kills == 1 && flashes == 2 && depth == 0);
     return 0;
 }

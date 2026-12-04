@@ -116,6 +116,10 @@ static void check_grid(int bits)
     NJS_POINT3 cell = {2.0F, 0.0F, 3.0F};
     Float right = origin.x + columns * cell.x;
     Float bottom = origin.z - 2 * cell.z;
+    union {
+        Uint32 bits;
+        Float value;
+    } unbounded;
 
     assert(world_blocks_at(77, origin.x, origin.z) == -1);
     assert(load_grid("STAGE.BMP", &origin, &cell));
@@ -143,6 +147,22 @@ static void check_grid(int bits)
     assert(!load_grid("STAGE.BMP", &origin, &cell));
     ++info->width.lo;
     cell.z = 0.0F;
+    assert(!load_grid("STAGE.BMP", &origin, &cell));
+    /* an infinite cell, and a NaN one */
+    cell.z = 3.0F;
+    unbounded.bits = 0x7f800000U;
+    cell.x = unbounded.value;
+    assert(!load_grid("STAGE.BMP", &origin, &cell));
+    unbounded.bits = 0x7fc00000U;
+    cell.x = unbounded.value;
+    assert(!load_grid("STAGE.BMP", &origin, &cell));
+    /* the least and the greatest subnormal cell, which the SH-4 divides by
+     * as 0 */
+    unbounded.bits = 0x00000001U;
+    cell.x = unbounded.value;
+    assert(!load_grid("STAGE.BMP", &origin, &cell));
+    unbounded.bits = 0x007fffffU;
+    cell.x = unbounded.value;
     assert(!load_grid("STAGE.BMP", &origin, &cell));
 }
 

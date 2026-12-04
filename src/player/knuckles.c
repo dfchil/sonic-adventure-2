@@ -5804,7 +5804,11 @@ int hunter_probe_glide(struct task_work *work, struct player_motion *motion,
      * record. the test of COLLISION_PUSHED at 0x8c082d7c lets it through, and
      * the read at 0x8c082e40 takes it */
 #ifdef NONMATCHING
-    /* faster: SH4ZAM's FSCA gives the sine and cosine at once */
+    /* faster: SH4ZAM's FSCA gives the sine and cosine at once; this side
+     * also repairs the null-collision read tagged above */
+    if (work->collision == NULL || work->collision->shapes == NULL) {
+        return HUNTER_PROBE_BLOCKED;
+    }
     {
         shz_sincos_t sincos = shz_sincosu16((Uint16)work->ang.y);
 
@@ -7560,15 +7564,22 @@ struct hunt_choice {
  * hunt->voices keeps HEARD_PIECE(slot, piece) once the player in slot has
  * heard piece's. a taking clears them all, as it clears SEGA's. in a
  * two-player game, each screen shows its own player's gauges, each at its
- * piece's own place, and the beep goes by the nearer player.
+ * piece's own place, and the beep goes by the nearer player. a two-player
+ * game must hold both players, unchecked, as SEGA's radar and the game's
+ * other two-player arms take it to: the beep reads each player's work and
+ * record, and each screen's draw its camera's player's work.
  *
- * the hints keep to the current piece, and so does the bonus they earn */
+ * the hints stay SEGA's: hunt_next_hint gives the current piece's. a taking
+ * of any piece earns the bonus that the hunt's time and hints give, and
+ * starts the time again. so a piece taken before the current one scores by
+ * the current piece's hints, and leaves them counted for it */
 #define HEARD_PIECE(slot, piece) (HEARD_NEAR(slot) << ((piece) * GAME_PLAYERS))
 
 /* beep for the nearest piece not taken, and say each near voice due. the
  * beep sounds as SEGA's does: in STAGE_PLAY, outside a mini event, while the
- * stage isn't cleared. the voice of a one-player game waits for the same.
- * a two-player game's needs none of it, as SEGA's needs none */
+ * stage isn't cleared. the voice of a one-player game waits for the same,
+ * and comes within BEEP_NEAR or at it, as SEGA's does. a two-player game's
+ * needs none of it, and comes only short of BEEP_NEAR, as SEGA's does */
 static void hunt_sound_radar(struct hunt *hunt)
 {
     Bool playing = stage_get_mode() == STAGE_PLAY &&
@@ -7577,6 +7588,7 @@ static void hunt_sound_radar(struct hunt *hunt)
     int players = game_state.two_players != 0 ? GAME_PLAYERS : 1;
     Float nearest = BEEP_RANGE + 1.0F;
     Float dist;
+    Bool near;
     int every;
     int slot;
     int piece;
@@ -7591,8 +7603,12 @@ static void hunt_sound_radar(struct hunt *hunt)
             if (dist < nearest) {
                 nearest = dist;
             }
-            if (dist < BEEP_NEAR &&
-                !(hunt->voices & HEARD_PIECE(slot, piece)) &&
+            if (players == GAME_PLAYERS) {
+                near = dist < BEEP_NEAR;
+            } else {
+                near = dist <= BEEP_NEAR;
+            }
+            if (near && !(hunt->voices & HEARD_PIECE(slot, piece)) &&
                 (playing || players == GAME_PLAYERS)) {
                 switch (player_records[slot]->kind) {
                 case PLAYER_KNUCKLES:

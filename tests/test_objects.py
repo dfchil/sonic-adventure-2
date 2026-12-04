@@ -43,9 +43,10 @@ class BossBugSides(unittest.TestCase):
             (self.scratch / 'modules' / path).write_text(body)
 
     def run_program(self, *args):
+        # libm, for zam_host.h's shz_sincosu16, whose sine and cosine the charges take
         program = self.scratch / 'boss'
         compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I', self.scratch / 'modules',
-                     '-I.', '-Isrc', '-Imodules', *args)
+                     '-I.', '-Isrc', '-Imodules', *args, '-lm')
         subprocess.run([program], check=True, timeout=10)
 
     def test_explosion_without_its_record(self):
@@ -91,6 +92,42 @@ class EnemyDefeat(unittest.TestCase):
             subprocess.run([program], check=True)
 
 
+class ChaosPieces(unittest.TestCase):
+    """Draw a shedding chaos's pieces while one of them has burst."""
+
+    def test_burst_piece(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'chaos-pieces'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc', '-Imodules',
+                         'tests/enemy/chaos_pieces.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class DashPanelCount(unittest.TestCase):
+    """Draw a dash panel in a split frame's first picture and in an ordinary one."""
+
+    def test_first_picture_adds_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / 'dash-panel-count'
+            compile_host(executable, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc',
+                         '-Imodules', 'tests/objects/dash_panel_count.c', '-lm')
+            subprocess.run([executable], check=True, timeout=10)
+
+
+class EnemyLightQueue(unittest.TestCase):
+    """Draw an enemy light in a split frame's first picture and in an ordinary one."""
+
+    def test_first_picture_makes_no_queue_task(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            subprocess.run([sys.executable, 'tools/body_data.py', '--stub', 'stg41', 'modules/shared/enemy_light.c',
+                            work], check=True, cwd=ROOT)
+            executable = work / 'enemy-light-queue'
+            compile_host(executable, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc', '-Imodules',
+                         '-I', work / 'modules', 'tests/objects/enemy_light_queue.c', '-lm')
+            subprocess.run([executable], check=True, timeout=10)
+
+
 class FinalRushSound(unittest.TestCase):
     """Exercise Final Rush's positional fragment sound as camera 0 disappears and returns."""
 
@@ -106,6 +143,21 @@ class FinalRushSound(unittest.TestCase):
                          'modules/stg30/space_motion.c', 'sdk/ninja/njDistanceP2P.c', 'sdk/ninja/njDistanceP2L.c',
                          '-lm')
             subprocess.run([executable], check=True)
+
+
+class GoalChaoHead(unittest.TestCase):
+    """Draw a goal Chao in a split frame's first picture and in an ordinary one."""
+
+    def test_first_picture_keeps_no_head(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            subprocess.run([sys.executable, 'tools/body_data.py', '--stub', 'stg13', 'modules/shared/goal_ring.c', work],
+                           check=True, cwd=ROOT)
+            executable = work / 'goal-ring-head'
+            # gcc's slp vectorizer would pool &goal_ring_step and &work in one section, so the link would keep the step
+            compile_host(executable, '-std=c89', '-O2', '-fno-tree-slp-vectorize', '-D_builtin_fabsf=__builtin_fabsf',
+                         '-I.', '-Isrc', '-Imodules', '-I', work / 'modules', 'tests/objects/goal_ring_head.c', '-lm')
+            subprocess.run([executable], check=True, timeout=10)
 
 
 class LockOnMissile(unittest.TestCase):
@@ -138,8 +190,11 @@ class MechBossVoice(unittest.TestCase):
             table.parent.mkdir(parents=True)
             table.write_text(SCRIPTS)
             program = work / 'mech_boss_voice'
-            compile_host(program, '-std=c89', '-O2', '-fsanitize=bounds', '-fno-sanitize-recover=bounds', '-I', work,
-                         '-Isrc', '-Imodules', 'tests/objects/mech_boss_voice.c', 'modules/shared/mech_boss_voice.c')
+            # bounds alone lets the address of the row past the last through, and the read through it: address
+            # finds that read past the table
+            compile_host(program, '-std=c89', '-O2', '-fsanitize=address,bounds', '-fno-sanitize-recover=all', '-I',
+                         work, '-Isrc', '-Imodules', 'tests/objects/mech_boss_voice.c',
+                         'modules/shared/mech_boss_voice.c')
             subprocess.run([program], check=True, timeout=10)
 
 
@@ -184,11 +239,14 @@ class ObjectInitFailures(unittest.TestCase):
                        check=True)
         return self.scratch / source, ['-I', self.scratch / 'variants' / source.with_suffix('')]
 
-    def run_program(self, sources, includes, test):
+    def run_program(self, sources, includes, test, runs=((),)):
+        """Build test with sources, and run it once for each of runs, the arguments of each run."""
         program = self.scratch / Path(test).stem
         compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I', self.scratch, *includes,
                      '-I', self.scratch / 'modules', '-I.', '-Isrc', '-Imodules', *sources, test, '-lm')
-        subprocess.run([program], check=True)
+        for argv in runs:
+            with self.subTest(argv=argv):
+                subprocess.run([program, *argv], check=True)
 
     def test_inits_without_their_records(self):
         sources, includes = [], []
@@ -212,10 +270,32 @@ class ObjectInitFailures(unittest.TestCase):
         _, includes = self.emptied('stg43', 'drill', re.compile(r'\w+_(step|draw)'))
         self.run_program([], includes, 'tests/objects/drill_start.c')
 
-    def test_racer_without_its_kart(self):
-        # cart_create_racer stays, and so does each function it calls before it reads its kart
+    def test_racer_without_its_records(self):
+        # cart_create_racer stays. the racer's init, step, draw and destructor are emptied
         source, includes = self.emptied('cart', 'vehicle', re.compile(r'init_racer|racer_(step|draw|destroy)'))
-        self.run_program([source], includes, 'tests/cart/racer_without_kart.c')
+        self.run_program([source], includes, 'tests/cart/racer_without_records.c',
+                         [['task'], ['kart'], ['collision']])
+
+    def test_checkpoint_and_ramp_without_their_records(self):
+        # each object's step stays, and so do its destructor and the ramp's launch. the program runs them by the
+        # game's scheduler and collision allocator
+        sources, includes = ['src/system/task.c', 'src/collision/collision.c'], []
+        for name, emptied in (('checkpoint', r'checkpoint_draw|announce_checkpoint|follow_up_step|cart_\w+_create'),
+                              ('jump_ramp', r'ramp_draw|cart_\w+_create')):
+            source, flags = self.emptied('cart', name, re.compile(emptied))
+            sources.append(source)
+            includes += flags
+        self.run_program(sources, includes, 'tests/cart/objects_without_records.c')
+
+    def test_ring_group_without_its_rings_tasks(self):
+        # each ring's step, draw and destructor are emptied, and so is the group's draw
+        sources, includes = [], []
+        for name, emptied in (('ring', r'cart_ring_step|ring_draw|ring_destroy|release_sparkles'),
+                              ('ring_group', r'cart_ring_group_draw')):
+            source, flags = self.emptied('cart', name, re.compile(emptied))
+            sources.append(source)
+            includes += flags
+        self.run_program(sources, includes, 'tests/cart/ring_group_without_tasks.c')
 
 
 class Pillar4(unittest.TestCase):
@@ -261,6 +341,20 @@ class SandglassRegistry(unittest.TestCase):
             compile_host(program, '-std=c89', '-O2', '-Isrc', '-Imodules', 'tests/objects/sandglass_registry.c',
                          'modules/shared/sandglass_registry.c')
             subprocess.run([program], check=True, timeout=10)
+
+
+class TrailFirst(unittest.TestCase):
+    """Draw a trail in a split frame's first picture and in an ordinary one."""
+
+    def test_first_picture_keeps_no_point(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            subprocess.run([sys.executable, 'tools/body_data.py', '--stub', 'stg41', 'modules/shared/common_object.c',
+                            work], check=True, cwd=ROOT)
+            executable = work / 'trail-first'
+            compile_host(executable, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc', '-Imodules',
+                         '-I', work / 'modules', 'tests/objects/trail_first.c', '-lm')
+            subprocess.run([executable], check=True, timeout=10)
 
 
 if __name__ == '__main__':

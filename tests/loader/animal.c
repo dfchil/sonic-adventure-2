@@ -18,6 +18,9 @@ static union {
 #include "object/animal.c"
 
 static int transfer;
+/* the bytes past its chunks that the model part holds, which move the PVM and
+ * the motions on */
+static Uint32 model_pad;
 static int allocations;
 static int fail_allocation;
 static int allocation_number;
@@ -54,14 +57,14 @@ Sint32 loader_read_prs_buffer(const char *name, void *dest, Uint32 capacity)
     assert(dest == WORK_AREA_FILE && capacity == sizeof(workspace.bytes));
     memset(dest, 0, capacity);
     head->words = 5;
-    head->sizes[0] = 116;
+    head->sizes[0] = 116 + model_pad;
     head->sizes[1] = 16;
     head->sizes[2] = 116;
     head->sizes[3] = 116;
     write_chunk(chunk, "NJCM");
-    memcpy(chunk + 116, "PVMH", 4);
-    write_chunk(chunk + 132, "NMDM");
-    write_chunk(chunk + 248, "NMDM");
+    memcpy(chunk + 116 + model_pad, "PVMH", 4);
+    write_chunk(chunk + 132 + model_pad, "NMDM");
+    write_chunk(chunk + 248 + model_pad, "NMDM");
     return transfer;
 }
 
@@ -191,7 +194,22 @@ int main(void)
         assert(!animal_models[0].object && !animal_models[0].motion &&
                !animal_models[0].texlist && !allocations && !texture_refs);
     }
+    /* two bytes past the model's chunks put the PVM off a word, which the
+     * load refuses before it takes a block */
+    allocation_number = 0;
     fail_allocation = 0;
+    model_pad = 2;
+    transfer += model_pad;
+    assert(!animal_load_model(&animal_models[0], &file));
+    assert(!animal_models[0].object && !allocation_number);
+    /* four keep it on a word, which loads */
+    model_pad = 4;
+    transfer += 2;
+    assert(animal_load_model(&animal_models[0], &file));
+    animals_free();
+    assert(!allocations && !texture_refs);
+    model_pad = 0;
+    transfer -= 4;
     assert(animal_load_model(&animal_models[0], &file));
     assert(animal_models[0].speed == file.speed && allocations == 3);
     animal_draw_model(&task);

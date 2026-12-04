@@ -2122,8 +2122,12 @@ void fun_8c049304(int slot, NJS_VECTOR *spd, struct angles *ang, Sint16 lock);
  * its ang.y */
 void player_set_angles(int slot, Angle x, Angle y, Angle z);
 /* turn the player toward (x, y, z). ang.y and the motion's aim_y take the
- * heading atan2f(z, x), and ang.x and ang.z tilt the player toward y. z must
- * not be 0, nor x and y both: the angles divide by values that are 0 then */
+ * heading atan2f(z, x), and ang.x and ang.z tilt the player toward y. ang.x
+ * takes a turn of 0 where the heading's sine is 0, as it is where z is 0, and
+ * ang.z where x and y are both 0: the shipped angles divide by 0 there. ang.x
+ * takes a turn of 0 too where z passes the length times that sine, as it does
+ * for most level directions with x above 0, since the heading is cut toward 0:
+ * the shipped arccosine of that quotient is a NaN */
 void player_face_along(int slot, Float x, Float y, Float z);
 /* PLAYER_REQUEST_UPDRAFT with player_set_acc. nothing happens while
  * game_state.cleared is 1 */
@@ -2513,8 +2517,9 @@ int player_collide(struct task_work *work, struct player_motion *motion,
  * image reads that y from a word of the stack that no path sets, and this
  * stands for the word where the frames of the image's code say what it holds:
  * each site that sets this names the value the image leaves there. it is 0
- * anywhere else, a normal that lies level. walker_step clears it as it ends,
- * so only a mech's step holds anything in it */
+ * anywhere else, a normal that lies level. player_collide sets it for one
+ * call of the slide and clears it after, and walker_step clears it as it
+ * ends, so outside that call only a mech's step holds anything in it */
 extern Float player_slide_y;
 #endif
 /* the collision step of a climbing player, which returns PLAYER_CRASHED,

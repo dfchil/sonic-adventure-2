@@ -25,7 +25,9 @@
  *
  * the record's layout is the one a C struct of those fields has: each field
  * at the next offset its size divides, and the size rounded up to the widest
- * field's. any other letter stops the program with a store to address 1 */
+ * field's. any other letter stops the program: SHC's build by a store to
+ * address 1, which faults, and GCC's by a loop that never ends, which the
+ * port's crash screen reports as a hang */
 struct curve {
     void *keys;
     Sint32 count;

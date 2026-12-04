@@ -1,11 +1,12 @@
 /* a mech boss's make, charge and beam where the heap can't give a part they
- * ask for. the make kills the boss where it gets no aim. the charge goes on
- * without its laser. the beam kills whichever of its sight and gun it got,
- * and asks for both again at its next step. Hot Shot's track holds its sight
- * still from a shot until the shot's bomb ends, and a bomb that ends after
- * the sight writes nothing of it. Big Foot's hit in the air kills its laser
- * once. a build defines BIGFOOT, FDOG or HOTSHOT, and finds that boss's
- * source with only these functions left */
+ * ask for. the make kills the boss where it gets no aim. a charge that gets
+ * its laser hands it a beam, and one that doesn't goes on without it. the
+ * beam kills whichever of its sight and gun it got, and asks for both again
+ * at its next step. the beam holds its sight still from a shot until the
+ * shot's bomb ends, and a bomb that ends after the sight writes nothing of
+ * it. Big Foot's hit in the air kills its laser once.
+ * a build defines BIGFOOT, FDOG or HOTSHOT, and finds that boss's source with
+ * only these functions left */
 #include <assert.h>
 #include <string.h>
 
@@ -19,12 +20,14 @@
 #define BOSS_LASER FDOG_LASER
 #define BEAM fdog_beam
 #define MODE_SHOOT MODE_BEAM
+#define SHOOT_END_STEPS BEAM_END_STEPS
 #else
 #include "boss_hotshot/hotshot.c"
 #define BOSS(name) hotshot_##name
 #define BOSS_LASER HOTSHOT_LASER
 #define BEAM hotshot_track
 #define MODE_SHOOT MODE_TRACK
+#define SHOOT_END_STEPS TRACK_END_STEPS
 #endif
 
 /* where the charge starts, past each boss's arena edge. player 0 stands 1
@@ -68,6 +71,9 @@ static NJS_CNK_OBJECT *refused_aim;
 static Bool refuse_laser, refuse_sight, refuse_gun;
 /* the busy word of the last shot fired */
 static Sint32 *shot_busy;
+/* the laser beams the charges made, and the laser the last one rides */
+static int laser_beams;
+static struct task *beam_laser;
 
 static struct task *make(void)
 {
@@ -131,6 +137,8 @@ static struct task *boss(void)
     refused_aim = NULL;
     refuse_laser = refuse_sight = refuse_gun = FALSE;
     shot_busy = NULL;
+    laser_beams = 0;
+    beam_laser = NULL;
     return &boss_task;
 }
 
@@ -219,6 +227,10 @@ struct task *mech_boss_laser_beam_create(struct task *parent,
                                          struct mech_boss_laser_beam_spec *spec)
 {
     assert(live(parent));
+    assert(spec->origin == &BOSS(laser_pos));
+    assert(spec->target == &parent->work->pos);
+    laser_beams++;
+    beam_laser = parent;
     return NULL;
 }
 
@@ -412,7 +424,7 @@ static void check_make(void)
 }
 
 /* run a charge from its start to past the arena's edge, where the heap gives
- * its laser or refuses it */
+ * its laser or refuses it. a laser it gets takes one beam */
 static void charge(Bool refused)
 {
     struct task *task = boss();
@@ -427,6 +439,7 @@ static void charge(Bool refused)
     BOSS(charge)(task);
     assert(boss_work.submode == 2);
     assert(((boss_work.flags & BOSS_LASER) == 0) == refused);
+    assert(laser_beams == !refused && beam_laser == boss_parts.laser);
     BOSS(charge)(task);
     assert(boss_work.mode == MODE_COME_ROUND && boss_parts.laser == NULL);
     assert(made == !refused && live_parts() == 0);
@@ -464,9 +477,9 @@ static void check_beam(void)
 }
 #endif
 
-#ifdef HOTSHOT
-/* step a track of one shot from its start to its end, and return its sight.
- * the shot's bomb ends bomb_steps steps after the shot, or outlives the track
+#ifdef BEAM
+/* step a beam of one shot from its start to its end, and return its sight.
+ * the shot's bomb ends bomb_steps steps after the shot, or outlives the beam
  * where bomb_steps is 0. at each step the sight's lock is 1 from the shot
  * until the bomb ends */
 static struct task *track(int bomb_steps)
@@ -476,16 +489,16 @@ static struct task *track(int bomb_steps)
     int since_shot = 0;
     int i;
 
-    boss_work.mode = MODE_TRACK;
+    boss_work.mode = MODE_SHOOT;
     boss_work.submode = 0;
     boss_record.power = 2.0F;
     shot_busy = NULL;
-    for (i = 0; boss_work.mode == MODE_TRACK; i++) {
-        assert(i < BEAM_AIM_STEPS + TRACK_END_STEPS + 4);
+    for (i = 0; boss_work.mode == MODE_SHOOT; i++) {
+        assert(i < BEAM_AIM_STEPS + SHOOT_END_STEPS + 4);
         if (shot_busy != NULL && ++since_shot == bomb_steps) {
             *shot_busy = 0;
         }
-        hotshot_track(task);
+        BEAM(task);
         if (boss_parts.sight != NULL) {
             sight = boss_parts.sight;
             assert(part_of(sight)->lock ==
@@ -497,7 +510,7 @@ static struct task *track(int bomb_steps)
     return sight;
 }
 
-/* a bomb that ends within its track, one that outlives it, and a track that
+/* a bomb that ends within its beam, one that outlives it, and a beam that
  * starts after a shot whose bomb never ends */
 static void check_beam_busy(void)
 {
@@ -510,8 +523,8 @@ static void check_beam_busy(void)
     *shot_busy = 0;
     assert(part_of(sight)->lock == KILLED_LOCK);
     track(0);
-    hotshot_track(&boss_task);
-    hotshot_track(&boss_task);
+    BEAM(&boss_task);
+    BEAM(&boss_task);
     assert(boss_work.submode == 1 && part_of(boss_parts.sight)->lock == 0);
 }
 #endif
@@ -539,8 +552,6 @@ int main(void)
     check_charge();
 #ifdef BEAM
     check_beam();
-#endif
-#ifdef HOTSHOT
     check_beam_busy();
 #endif
 #ifdef BIGFOOT

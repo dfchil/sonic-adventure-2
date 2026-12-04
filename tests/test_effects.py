@@ -26,6 +26,50 @@ class BubbleFree(unittest.TestCase):
             subprocess.run([program], check=True)
 
 
+class PowderWaveFirst(unittest.TestCase):
+    """Draw a following powder trail in a split frame's first picture, step it, and draw it in the frame's own."""
+
+    def test_first_picture_keeps_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            source = 'src/effect/powder.c'
+            subprocess.run([sys.executable, 'tools/body_data.py', '--stub', '1st_read', source, work], cwd=ROOT,
+                           check=True)
+            program = work / 'powder-wave-first'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-fsanitize=address,bounds',
+                         '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules', '-I', work / 'src',
+                         'tests/effects/powder_wave_first.c', '-lm')
+            subprocess.run([program], check=True)
+
+
+class LineQueueFirst(unittest.TestCase):
+    """Draw split frames' lines and points: the first picture keeps nothing, and draws each pass as the own one does."""
+
+    def test_first_picture_draws_the_own(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'line-queue-first'
+            compile_host(program, '-std=c89', '-O2', '-fsanitize=address,bounds', '-fno-sanitize-recover=all', '-I.',
+                         '-Isrc', '-Imodules', 'tests/effects/line_queue_first.c')
+            subprocess.run([program], check=True, timeout=10)
+
+
+class ParticleQuadRefused(unittest.TestCase):
+    """Draw particle quads that the size limit refuses and passes: a refused one starts no run of quads and selects no
+    texture."""
+
+    def test_refused_quad_selects_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            source = 'src/effect/particle.c'
+            subprocess.run([sys.executable, 'tools/body_data.py', '--stub', '1st_read', source, work], cwd=ROOT,
+                           check=True)
+            program = work / 'particle-quad'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-fsanitize=address,bounds',
+                         '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules', '-I', work / 'src',
+                         'tests/effects/particle_quad.c', '-lm')
+            subprocess.run([program], check=True)
+
+
 PROBE = r'''
 #include <assert.h>
 #include <stdlib.h>
@@ -35,12 +79,13 @@ PROBE = r'''
 #endif
 #include "system/util.h"
 
-static void check_index(int sample, int count)
+static int check_index(int sample, int count)
 {
     Float fraction = sample * RAND_SCALE;
     int index = (int)((Float)sample * count * RAND_SCALE);
     assert(fraction >= 0.0F && fraction < 1.0F);
     assert(index >= 0 && index < count);
+    return index;
 }
 
 int main(void)
@@ -52,6 +97,12 @@ int main(void)
         check_index(RAND_MAX - i, 256);
         check_index(RAND_MAX - i, 1025);
     }
+    /* the top sample reaches the last index, and the middle one the middle */
+    assert(check_index(RAND_MAX, 3) == 2);
+    assert(check_index(RAND_MAX, 256) == 255);
+    assert(check_index(RAND_MAX, 1025) == 1024);
+    assert(check_index(RAND_MAX / 2, 256) == 127);
+    assert(check_index(RAND_MAX / 2, 1025) == 512);
     if (RAND_MAX == 32767) {
         assert(RAND_SCALE == 1.0F / 32768.0F);
     }
@@ -61,7 +112,8 @@ int main(void)
 
 
 class RandomScale(unittest.TestCase):
-    """Check the Float used for particle timing and random array indices."""
+    """Check the Float used for particle timing and random array indices: every index fits, and the top and middle
+    samples reach the last and middle ones."""
 
     def test_runtime_maxima(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -110,9 +162,10 @@ class SpeedTextures(unittest.TestCase):
 
 
 class ThunderLight(unittest.TestCase):
-    """Step a bolt past its length where the heap gives no light."""
+    """Step a bolt past its length, where the heap gives no light and where it gives one, and keep Ninja's matrix stack
+    as deep as the step found it."""
 
-    def test_no_light(self):
+    def test_light_and_matrix(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             source = 'src/effect/thunder.c'

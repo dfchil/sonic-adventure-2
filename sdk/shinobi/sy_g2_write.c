@@ -18,16 +18,29 @@ SYE_G2_ERR syG2Write(void *buf_ptr, void *g2_adr, SYE_G2_DATA_WIDTH data_width,
     Sint32 dst_step;
     Sint32 i;
     Uint32 adr;
+#ifdef NONMATCHING
+    /* the G2 side is a device's. each item written is a bus access of its
+     * width, and a fixed address takes every one, so the G2 side is volatile:
+     * GCC makes each access, and keeps it to its width */
+    volatile Uint8 *dst8;
+    Uint8 *src8;
+    volatile Uint16 *dst16;
+    Uint16 *src16;
+    volatile Uint32 *dst32;
+    Uint32 *src32;
+#else
     Uint8 *dst8;
     Uint8 *src8;
     Uint16 *dst16;
     Uint16 *src16;
     Uint32 *dst32;
     Uint32 *src32;
+#endif
 
 #ifdef NONMATCHING
     /* GCC can't see that every path sets mask, src_step and dst_step. the two
-     * tests of mask_interrupts agree, so mask is set where it is read.
+     * tests of mask_interrupts agree, since syG2SysInit alone writes it, and
+     * always TRUE, so mask is set where it is read.
      * sg_syg2.h requires src_mode and dst_mode to be SYE_G2_ADR_MODE values,
      * so each switch sets its step */
     mask = 0;

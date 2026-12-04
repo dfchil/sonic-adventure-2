@@ -2767,6 +2767,12 @@ void player_accel_push(struct task_work *work, struct player_motion *motion,
     acc.z += world_gravity.z * record->consts.gravity;
     turn_from_world(work, &acc);
     acc.x += record->consts.resist.x * record->spd.x;
+#ifdef NONMATCHING
+    /* GCC can't see that player_read_stick sets accel. dir is other than 0
+     * only where player_stick_into_offer's call of it returned TRUE, and
+     * nothing it tests changes between the two calls */
+    accel = 0.0F;
+#endif
     if (dir == 0) {
         accel = record->consts.ground_drag;
     } else {
@@ -4679,6 +4685,12 @@ static void player_slide_along_wall(struct task_work *work,
  * the task to stop it */
 #define STOP_RUN_TURN 0x3000
 
+#ifdef NONMATCHING
+/* the shape player_collide takes where a pusher's index lies past its
+ * shapes: a sphere of radius 0, which nothing writes */
+static struct collision_shape no_shape;
+#endif
+
 int player_collide(struct task_work *work, struct player_motion *motion,
                    struct player *record)
 {
@@ -4713,7 +4725,30 @@ int player_collide(struct task_work *work, struct player_motion *motion,
         touched = player_last_side_pusher(work, record)->work->collision;
         /* @hack redundant: the pusher's work, which nothing reads */
         pusher = touched->owner->work;
+        /* @bug memory: reads past the pusher's shapes. it indexes them by
+         * the pusher's own last touch's hit_shape, the index of a shape in
+         * the record the pusher touched, where a SOLIDBOX has one shape.
+         * MOV.W @(R0,R10),R8 at 0x8c03fbae reads that index, and 0x8c03fbc4
+         * adds it, times the 48 bytes of a shape, to the shapes */
+#ifdef NONMATCHING
+        /* this side bounds the read. an index that names one of the
+         * pusher's shapes reads that one, as the image does. past them the
+         * image reads what the heap holds after the shapes. a run of
+         * Mission Street nearly always finds there a shape that neither
+         * turns the player nor stops it: a form past SHAPE_UNK_10, or a
+         * sphere no larger than the player. once it finds otherwise: at its
+         * step 1169 the bytes read as a cylinder of radius 212 beside a
+         * SOLIDBOX, which turns Tails's mech by nearly a quarter turn. past
+         * the shapes this side takes no_shape, a sphere of radius 0, which
+         * acts as those bytes nearly always do */
+        if (touched->hit_shape >= 0 && touched->hit_shape < touched->count) {
+            shape = &touched->shapes[touched->hit_shape];
+        } else {
+            shape = &no_shape;
+        }
+#else
         shape = &touched->shapes[touched->hit_shape];
+#endif
         dir = motion->spd;
         /* @bug uninitialized: collision_get_normal sets the normal's x and
          * z alone, and the length, the unit vector and wall_normal then take
@@ -4842,15 +4877,25 @@ int player_collide(struct task_work *work, struct player_motion *motion,
                     }
                 } else {
 #ifdef NONMATCHING
-                    /* this side repairs this slide's read: on the path
-                     * traced, player_action_flags' call of
-                     * player_offer_flags has pushed its return address into
-                     * the word that player_slide_y stands for. the address
-                     * lies within 2^-101 of 0 as a float, and turns the
-                     * slide as 0 does */
-                    player_slide_y = 0.0F;
+                    /* this side keeps the slide's read: on the path traced,
+                     * player_action_flags' call of player_offer_flags has
+                     * pushed its return address into the word that
+                     * player_slide_y stands for. the address lies below 0
+                     * as a float, as POINTER_AS_FLOAT does, and that sign
+                     * can turn the slide. a run of White Jungle meets it
+                     * at its step 148: there the slide's line takes a z of
+                     * 0.842 times this y, and that z's sign alone sets
+                     * which way vector_angle turns the player about the
+                     * ground's normal. a y of 0 turns him the other way */
+                    player_slide_y = POINTER_AS_FLOAT;
 #endif
                     player_slide_along_wall(work, motion, record);
+#ifdef NONMATCHING
+                    /* the word holds the address through this slide alone,
+                     * so the stand-in is 0 again for any other slide, a
+                     * normal that lies level */
+                    player_slide_y = 0.0F;
+#endif
                 }
             }
         }
@@ -7412,6 +7457,15 @@ int player_collide_climb(struct task_work *work, struct player_motion *motion,
         NJS_VECTOR normal;
         NJS_VECTOR dir;
 
+        /* @bug uninitialized: collision_get_normal sets the normal's x and
+         * z alone, and the facing then takes its y, which no path sets
+         * (0x8c04460e) */
+#ifdef NONMATCHING
+        /* this side repairs the tag with a y of 0, a normal that lies level.
+         * the image's y is a word of the stack that the climb step's calls
+         * before this one leave, which isn't traced */
+        normal.y = 0.0F;
+#endif
         collision_get_normal(work, &normal);
         dir = motion->spd;
         if (njScalor(&dir) != 0.0F) {
@@ -8651,7 +8705,10 @@ static void player_anim_blend_from(struct player_anim *anim)
  * the motion has no keys for the node, the node's own pose stands in. each list
  * of keys comes from syMalloc, and a list it can't allocate is left empty. the
  * blend takes keys of scale where either motion has them. its angle keys turn
- * the short way */
+ * the short way. a list that a motion holds must count a key, its keys'
+ * frames must never fall, and the motion's frames must pass its last key's,
+ * as every motion of the players' files does. a walk then divides by no span
+ * of 0 */
 static void player_anim_make_blend(struct player_anim *anim)
 {
     NJS_OBJECT *nodes[BLEND_NODES];
@@ -8661,6 +8718,13 @@ static void player_anim_make_blend(struct player_anim *anim)
     NJS_MOTION *prev;
     Uint16 next_lists;
     Uint16 prev_lists;
+    /* @bug memory: src and old read a node's record of three lists as one of
+     * two, so its counts of positions and angles come from its scale list's
+     * pointer and its count of positions. a walk of keys can then run past
+     * its list. Chaos 0's attacks, motions 144 to 149, have three lists.
+     * MOV.L @(8,R9),R7 at 0x8c046e30 and MOV.L @(12,R9),R7 at 0x8c04716a
+     * read old's counts, and MOV.L @(8,R10),R7 at 0x8c046fb8 and
+     * MOV.L @(12,R10),R7 at 0x8c04730e read src's */
     NJS_MDATA2 *src;
     NJS_MDATA2 *old;
     NJS_MDATA2 *dst;
@@ -8697,7 +8761,14 @@ static void player_anim_make_blend(struct player_anim *anim)
             key->keyframe = 0;
             if (old->p[0] != NULL) {
                 NJS_MKEY_F *keys = old->p[0];
+#ifdef NONMATCHING
+                /* this side repairs the tag at old: it reads the count where
+                 * a record of prev_lists lists keeps it */
+                Uint32 nb =
+                    prev_lists == 3 ? ((NJS_MDATA3 *)old)->nb[0] : old->nb[0];
+#else
                 Uint32 nb = old->nb[0];
+#endif
                 Uint32 start = 0;
                 Uint32 end = 0;
                 Uint32 span;
@@ -8751,7 +8822,14 @@ static void player_anim_make_blend(struct player_anim *anim)
                     key[1].key[1] = keys->key[1];
                     key[1].key[2] = keys->key[2];
                 } else {
+#ifdef NONMATCHING
+                    /* this side repairs the tag at src: it reads the count
+                     * where a record of next_lists lists keeps it */
+                    Uint32 nb = next_lists == 3 ? ((NJS_MDATA3 *)src)->nb[0]
+                                                : src->nb[0];
+#else
                     Uint32 nb = src->nb[0];
+#endif
                     Uint32 start = 0;
                     Uint32 end = 0;
                     Uint32 span;
@@ -8810,7 +8888,14 @@ static void player_anim_make_blend(struct player_anim *anim)
             akey->keyframe = 0;
             if (old->p[1] != NULL) {
                 NJS_MKEY_A *keys = old->p[1];
+#ifdef NONMATCHING
+                /* this side repairs the tag at old: it reads the count where
+                 * a record of prev_lists lists keeps it */
+                Uint32 nb =
+                    prev_lists == 3 ? ((NJS_MDATA3 *)old)->nb[1] : old->nb[1];
+#else
                 Uint32 nb = old->nb[1];
+#endif
                 Uint32 start = 0;
                 Uint32 end = 0;
                 Uint32 span;
@@ -8870,7 +8955,14 @@ static void player_anim_make_blend(struct player_anim *anim)
                     akey[1].key[1] = keys->key[1];
                     akey[1].key[2] = keys->key[2];
                 } else {
+#ifdef NONMATCHING
+                    /* this side repairs the tag at src: it reads the count
+                     * where a record of next_lists lists keeps it */
+                    Uint32 nb = next_lists == 3 ? ((NJS_MDATA3 *)src)->nb[1]
+                                                : src->nb[1];
+#else
                     Uint32 nb = src->nb[1];
+#endif
                     Uint32 start = 0;
                     Uint32 end = 0;
                     Uint32 span;
@@ -10381,6 +10473,45 @@ void player_face_along(int slot, Float x, Float y, Float z)
     Float length = njSqrt((x * x) + (y * y) + (z * z));
     Angle ang_y = (Angle)(atan2f(z, x) * ANGLE_PER_RADIAN);
     Float sine = njSin(ang_y);
+    /* @bug arithmetic: divides by 0 for a direction along an axis: by the
+     * length times the heading's sine where that sine is 0, as it is where z
+     * is 0 (0x8c049452), and by across where x and y are both 0 (0x8c04946c,
+     * 0x8c049486). acosf and asinf give a NaN for each such quotient, and
+     * FTRC turns it to H'80000000, a turn of 0 (0x8c04945c, 0x8c049474,
+     * 0x8c049492) */
+    /* @bug arithmetic: takes the arccosine of a quotient past 1 in magnitude
+     * for most level directions with x above 0, as (1, 0, 1/8192) is: the
+     * Angle conversion cuts the heading toward 0, so the length times its
+     * sine falls short of z's magnitude. acosf gives a NaN for it (0x8c049450),
+     * and FTRC a turn of 0 (0x8c04945c), where z above 0 asks a half turn */
+#ifdef NONMATCHING
+    /* this side gives each angle whose quotient would divide by 0 or pass 1
+     * in magnitude the tags' turn of 0, without dividing: ang_x where z
+     * passes reach or reach is 0, and each of ang_z's arcsines where its
+     * numerator passes across or across is 0. SH4ZAM's acosf and asinf take
+     * a quotient past 1 to the nearer end, which for ang_x's below -1 is a
+     * half turn. reach and across bound a quotient before the division as
+     * the console's exact FDIV would, and the nearer end serves a quotient
+     * that a reciprocal rounds an ulp past 1 */
+    Float reach = _builtin_fabsf(length * sine);
+    Float across = njSqrt((x * x) + (y * y));
+    Float side;
+    Angle ang_x = 0;
+    Angle ang_z = 0;
+
+    if (reach != 0.0F && _builtin_fabsf(z) <= reach) {
+        ang_x = (Angle)(acosf(-z / reach) * ANGLE_PER_RADIAN);
+    }
+    side = reach * njSin(ang_x);
+    if (across != 0.0F) {
+        if (_builtin_fabsf(y) <= across) {
+            ang_z = (Angle)(asinf(y / across) * ANGLE_PER_RADIAN);
+        }
+        if (_builtin_fabsf(side) <= across) {
+            ang_z -= (Angle)(asinf(side / across) * ANGLE_PER_RADIAN);
+        }
+    }
+#else
     Angle ang_x =
         (Angle)(acosf(-z / _builtin_fabsf(length * sine)) * ANGLE_PER_RADIAN);
     Float across = njSqrt((x * x) + (y * y));
@@ -10391,6 +10522,7 @@ void player_face_along(int slot, Float x, Float y, Float z)
         (Angle)(asinf(y / across) * ANGLE_PER_RADIAN) -
         (Angle)(asinf(_builtin_fabsf(length * sine) * njSin(ang_x) / across) *
                 ANGLE_PER_RADIAN);
+#endif
 
     work->ang.x = ang_x;
     work->ang.y = ang_y;

@@ -109,6 +109,12 @@ static void attach_window(struct task *message, struct task *window)
 
 /* the message's sprite, or null */
 static struct text_sprite *message_sprite = NULL;
+#ifdef NONMATCHING
+/* this side's message task, from mission_message_start until its destructor,
+ * or null. while it lives, the sprite is its own: its draw takes it and its
+ * destructor frees it, so no load frees it and no second start shares it */
+static struct task *message_task = NULL;
+#endif
 #include "hud/mission_message/text.inc"
 
 /* the letter of each language's MISSION file, by enum text_language */
@@ -137,9 +143,10 @@ static Float title_widths[MISSIONS] = {30.0F, 44.0F, 40.0F, 40.0F, 40.0F};
 static Uint16 message_width;
 static Uint16 message_height;
 
-/* destroy the message's sprite, if there is one. nothing calls
- * mission_message_free, and no header declares it. it is external only because
- * SHC leaves out a static function that nothing calls */
+/* destroy the message's sprite, if there is one. no header declares
+ * mission_message_free, and in the matching build nothing calls it. it is
+ * external only because SHC leaves out a static function that nothing calls.
+ * the port's mission_message_load and mission_message_start call it */
 void mission_message_free(void); /* NOLINT(misc-use-internal-linkage) */
 
 #ifdef NONMATCHING
@@ -157,7 +164,8 @@ static const char *mission_text_entry(const Sint32 *file, Sint32 size, int row)
     Sint32 end;
     int next;
 
-    if (size < header || file[count] != -1) {
+    if (size < header || file[count] != -1 ||
+        (unsigned)row >= (unsigned)count) {
         return NULL;
     }
     start = file[row];
@@ -262,9 +270,13 @@ void mission_message_load(void)
 
     stage = stage_current_id();
 #ifdef NONMATCHING
-    /* this side frees any earlier message first. it loads none for a negative
+    /* this side loads none while a message task shows its sprite, and
+     * otherwise frees any earlier message first. it loads none for a negative
      * stage, a mission or a language past its table, or a language whose file
      * letter isn't a capital */
+    if (message_task != NULL) {
+        return;
+    }
     mission_message_free();
     if (stage < 0 || (unsigned)game_state.mission >= MISSIONS ||
         (unsigned)game_state.text_language >= TEXT_LANGUAGES ||
@@ -562,7 +574,9 @@ static void mission_message_destroy(struct task *task)
 {
 #ifdef NONMATCHING
     /* this side kills the window with the message. it clears the window's link
-     * back first, so the window's destructor reaches no freed message */
+     * back first, so the window's destructor reaches no freed message. the
+     * message then gives up the sprite it frees below, and a load may make
+     * another */
     struct task *window = MISSION_WINDOW(task);
     if (window != NULL) {
         struct mission_frame *record = window->extra.p;
@@ -570,6 +584,7 @@ static void mission_message_destroy(struct task *task)
         task->extra.task = NULL;
         task_kill(window);
     }
+    message_task = NULL;
 #endif
     if (message_sprite != NULL) {
         text_sprite_destroy(message_sprite);
@@ -590,6 +605,13 @@ void mission_message_start(void)
     if (message_sprite == NULL) {
         return;
     }
+#ifdef NONMATCHING
+    /* this side starts no second message while one shows: both would draw the
+     * one sprite, and the first destructor would free it under the other */
+    if (message_task != NULL) {
+        return;
+    }
+#endif
     /* @hack spelling: the assignment inside the test, where a statement of
      * its own would do */
     if ((task = task_create(TASK_WORK, MESSAGE_LEVEL, mission_message_step,
@@ -604,7 +626,9 @@ void mission_message_start(void)
     task->destructor = mission_message_destroy;
 #ifdef NONMATCHING
     /* this side takes the size of the sprite mission_message_load made, where
-     * the matching side loads the file again to measure the text */
+     * the matching side loads the file again to measure the text. the task
+     * owns the sprite from here */
+    message_task = task;
     message_width = message_sprite->width;
     message_height = message_sprite->height;
 #else

@@ -1,7 +1,6 @@
 /* Exercise published story steps and mini-event triggers through the resident
  * controller. The fixture selects a stage without starting its renderer. */
 #include <assert.h>
-#include <stdlib.h>
 #include <sg_xpt.h>
 #include "event/mini_event.h"
 #include "main.h"
@@ -16,6 +15,10 @@ Uint8 game_flags[GAME_FLAGS];
 Uint8 game_bits[GAME_BITS];
 struct game_state game_state;
 static int stage, character, loaded_event, starts;
+/* whether mini_event_start refuses the event, and the deferred music the
+ * controller then plays */
+static Bool refuse;
+static int deferred;
 
 void stage_set_character(int slot, int id)
 {
@@ -47,12 +50,12 @@ void mini_event_load(int event)
 int mini_event_start(void)
 {
     ++starts;
-    return 0;
+    return refuse ? -1 : 0;
 }
 
 void music_play_deferred(void)
 {
-    abort();
+    deferred++;
 }
 
 static void expect_menu(int step)
@@ -89,10 +92,21 @@ int main(void)
     sequence_play_mini_event();
     assert(starts == 1 && loaded_event == 104 && !sequence_mini_event_due());
     sequence_play_mini_event();
-    assert(starts == 1);
+    assert(starts == 1 && deferred == 0);
     sequence_advance();
     expect_menu(1);
     expect_menu(2);
     expect_menu(255);
+
+    /* a mini event that won't start: the stage plays the music it deferred
+     * for the event, once, and the trigger is spent */
+    refuse = TRUE;
+    sequence_start(SEQUENCE_SAND_OCEAN);
+    sequence_apply_step();
+    assert(sequence_mini_event_due());
+    sequence_play_mini_event();
+    assert(starts == 2 && deferred == 1 && !sequence_mini_event_due());
+    sequence_play_mini_event();
+    assert(starts == 2 && deferred == 1);
     return 0;
 }

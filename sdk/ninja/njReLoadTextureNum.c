@@ -138,6 +138,11 @@ Sint32 njReLoadTextureLN(NJS_TEXMEMLIST *tex, void *texaddr, Uint32 attr,
                      * after the open closes it. BF/S at 0x8c116340 goes
                      * to 0x8c1163e8, which returns without njTexFclose */
                     if (level < 0) {
+#ifdef NONMATCHING
+                        /* this side repairs the tag above: it closes the file
+                         * before it returns */
+                        njTexFclose();
+#endif
                         return -1;
                     }
                     njTexFseek(_nj_ImageByteSize[level - 1], GDD_SEEK_CUR);

@@ -1961,9 +1961,11 @@ start: /* NOLINT(clang-diagnostic-unused-label) */
     }
 #ifdef NONMATCHING
     /* this side repairs the tag in messenger_move: a messenger without a body
-     * kills itself, so it ends at its next step, before any step moves it */
+     * kills itself, so it ends at its next step, before any step moves it.
+     * it picks no goal and makes no collider */
     if (task->force.p == NULL) {
         task_kill(task);
+        return;
     }
 #endif
     messenger_pick_goal(task, &pos, &player_spd);
@@ -1975,6 +1977,15 @@ start: /* NOLINT(clang-diagnostic-unused-label) */
                                       : placed_collider_shapes,
                        1, COLLISION_ATTACK);
         child->work->id = WORK_ID_ATTACK;
+#ifdef NONMATCHING
+        /* the step reads the collider's record untested, as
+         * shared/messenger.h says. where the heap has no room for the
+         * record, this side destroys the collider, and the messenger goes on
+         * without one, as where task_create_child fails */
+        if (child->work->collision == NULL) {
+            task_destroy(child);
+        }
+#endif
     }
 }
 
@@ -2078,8 +2089,11 @@ struct task *messenger_create(NJS_POINT3 *pos, Angle ang_y, int player,
              * and the TST at 0x29be */
 #ifdef NONMATCHING
             /* this side repairs the tag above: where messenger_init made no
-             * record, it destroys the task and returns null */
-            if (MESSENGER(task) == NULL) {
+             * record, it destroys the task and returns null. it does the same
+             * where messenger_init made no body, and so killed the task, so
+             * that no sound or handle stands for a messenger that never
+             * flies */
+            if (MESSENGER(task) == NULL || task->force.p == NULL) {
                 task_destroy(task);
                 return NULL;
             }

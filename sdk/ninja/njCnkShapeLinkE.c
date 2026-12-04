@@ -93,11 +93,9 @@ void njCnkEasyShapeLinkLinearPoint(NJS_CNK_OBJECT *object)
 #ifdef NONMATCHING
     /* GCC can't see that the locals below are set wherever they are read. p0,
      * p1 and point_t are read only where found holds SHAPE_POINTS. n0, n1 and
-     * normal_t are read only where it holds SHAPE_NORMALS. colors is read only
-     * where the layout gives its offset. points and normals are too, but for
-     * the path the bug tag on their setting names. on that path this side
-     * writes through null, where the shipped code writes through what their
-     * registers held */
+     * normal_t are read only where it holds SHAPE_NORMALS. colors, points and
+     * normals are read only where the layout gives their offsets, once this
+     * side's repair under the bug tag on their setting has run */
     p0 = NULL;
     p1 = NULL;
     n0 = NULL;
@@ -136,6 +134,18 @@ void njCnkEasyShapeLinkLinearPoint(NJS_CNK_OBJECT *object)
          * lacks them. for the slot that didn't run the setup, this function can
          * then write through them, as nj_cnk_motlink.h says (MOV R10,R6 at
          * 0x8c13ea50 passes the unset normals) */
+#ifdef NONMATCHING
+        /* this side repairs the tag above: the slot's shape type drops the
+         * normals where the layout has none, and every bit where it has no
+         * points, as njCnkInitEasyShapeLinkData drops them for the slot it
+         * runs for */
+        if (_nj_cnk_shape_v_ini_ == SHAPE_NONE) {
+            _nj_motlink_shape_data_type_[_nj_mot_current_data_] = 0;
+        } else if (_nj_cnk_shape_n_ini_ == SHAPE_NONE) {
+            _nj_motlink_shape_data_type_[_nj_mot_current_data_] &=
+                (Uint16)~NJD_MTYPE_NORM_5;
+        }
+#endif
         if (_nj_cnk_shape_v_ini_ != SHAPE_NONE) {
             points = buf + _nj_cnk_shape_v_ini_;
         }

@@ -71,7 +71,7 @@ NJS_TEXMEMLIST *texmemlist;
 Bool event_movie_draw_plane;
 static const char *fault;
 static int event_dir, scene_refs, effect_refs, starts, sound_loads, music,
-    movies;
+    movies, bank_named;
 
 Sint32 gdFsChangeDir(const char *name)
 {
@@ -81,7 +81,10 @@ Sint32 gdFsChangeDir(const char *name)
     }
     if (strcmp(name, "EVENT") == 0) {
         assert(!event_dir);
-        if (strcmp(fault, "directory") == 0) {
+        /* "sound directory" fails the entry for the sound bank, the one
+         * after the scenes start and before the bank loads */
+        if (strcmp(fault, "directory") == 0 ||
+            (strcmp(fault, "sound directory") == 0 && starts != sound_loads)) {
             return GDD_ERR_NOTFOUND;
         }
         event_dir = 1;
@@ -145,6 +148,11 @@ Sint32 loader_read_prs_checked(const char *name, void *dst, Uint32 capacity)
                capacity == offsetof(struct event_tracks, switches));
         for (i = 0; i < EVENT_SOUND_CUES; i++) {
             event_tracks->sounds[i].voice = -1;
+            /* every cue plays a sound, so none is free for the voice */
+            if (strcmp(fault, "cues full") == 0) {
+                event_tracks->sounds[i].frame = 1;
+                event_tracks->sounds[i].sound = 3;
+            }
         }
         return strcmp(fault, "language") == 0 ? (Sint32)capacity - 1
                                               : (Sint32)capacity;
@@ -251,7 +259,9 @@ void event_movie_start_scenes(void)
 }
 void sound_load_event(const char *name, const struct sound_list *list)
 {
-    assert(event_dir);
+    /* the bank is named in EVENT, and null outside it */
+    assert(event_dir == (name != NULL));
+    bank_named = name != NULL;
     sound_loads++;
 }
 void music_fade_in(int volume)
@@ -299,6 +309,8 @@ static void run(int id, const char *failure)
     int frame;
     int before = starts;
     int previous_movies = movies;
+    /* where EVENT won't open for the sound bank, the event plays with none */
+    int plays = !*failure || strcmp(failure, "sound directory") == 0;
 
     fault = failure;
     game_flags[FLAG_SEQUENCE] = SEQUENCE_HERO;
@@ -311,12 +323,15 @@ static void run(int id, const char *failure)
     event_messages = message_bank;
     textures.head = &textures.list;
     game_bits[id] = 0;
+    /* the loading screen waits its whole delay, as after the debug menu's
+     * selection */
+    loading_frames = 0;
     script.loaded_language = -1;
     for (frame = 0; frame < 8 && result == NO_EVENT; frame++) {
         result = event_load_step();
         assert(!event_dir);
     }
-    if (*failure) {
+    if (!plays) {
         assert(result == EVENT_LOAD_FAILED && event_sequence_index == 0 &&
                !game_bits[id]);
         assert(!event_scenes && !event_messages && !textures.head &&
@@ -324,13 +339,18 @@ static void run(int id, const char *failure)
         assert(starts == before && sound_loads == before && music == before &&
                script.loaded_language == -1);
     } else {
-        assert(result == id && event_sequence_index == 1 && game_bits[id] > 0);
+        /* a view for each frame of the loading screen: one for a movie, and
+         * LOADING_DELAY and the frame that starts the load for a scene */
+        assert(result == id && event_sequence_index == 1);
+        assert(game_bits[id] ==
+               (id >= EVENT_FIRST_MOVIE ? 1 : LOADING_DELAY + 1));
         if (id < EVENT_FIRST_MOVIE) {
             assert(event_scenes == scene_data.scenes &&
                    event_messages == message_bank &&
                    scene_data.file.texlist == &textures.list);
             assert(starts == before + 1 && sound_loads == starts &&
                    music == starts && script.loaded_language == 1);
+            assert(bank_named == !*failure);
             assert(event_tracks->sounds[0].voice == 42 &&
                    event_tracks->sounds[0].frame == 35);
             texture_discard_pvm(&textures.list);
@@ -343,9 +363,9 @@ static void run(int id, const char *failure)
 int main(void)
 {
     static const char *failures[] = {
-        "directory", "message",        "language",  "voice",
-        "texlist",   "scene PVM",      "scene",     "scene table",
-        "effects",   "effects upload", "shared PVM"};
+        "directory", "message",        "language",   "voice",
+        "texlist",   "scene PVM",      "scene",      "scene table",
+        "effects",   "effects upload", "shared PVM", "cues full"};
     unsigned i;
     for (i = 0; i < sizeof(failures) / sizeof(*failures); i++) {
         run(2, failures[i]);
@@ -353,6 +373,7 @@ int main(void)
     run(2, "mirrors");
     run(2, "Big motions");
     run(2, "parent directory");
+    run(2, "sound directory");
     run(203, "raw short");
     run(2, "");
     run(203, "");

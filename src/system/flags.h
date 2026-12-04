@@ -6,8 +6,10 @@
 
 /* how many flags the game has */
 #define GAME_FLAGS 512
-/* how many bytes game_bits has. each holds 0 or 1, which the save keeps as
- * a bit */
+/* how many bytes game_bits has. an event's byte counts its views, up to 200,
+ * as modules/event/loader.h tells, and may hold more than 1. the save keeps
+ * each byte as a bit, set where the byte isn't 0, so a loaded save's bytes
+ * hold 0 or 1 */
 #define GAME_BITS 610
 
 extern Uint8 game_flags[GAME_FLAGS];

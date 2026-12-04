@@ -24,8 +24,9 @@ static const char *mcwarn_names[TEXT_LANGUAGES] = {
 };
 
 #ifdef NONMATCHING
-/* The stage-name and action tables use 144 text entries. mcwarn has eight
- * strings followed by a -1 sentinel. Offsets can repeat or be unordered. */
+/* the stage-name and action tables use 144 text entries. the mcwarn file
+ * holds eight offsets, then a -1 word that nothing reads, then the strings.
+ * offsets can repeat or be unordered */
 #define TEXT_ENTRIES 144
 #define MCWARN_ENTRIES 8
 

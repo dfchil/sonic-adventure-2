@@ -305,7 +305,7 @@ void loader_note_error(void *obj, Sint32 err)
 /* how the last checked load failed, for loader_stop: the words port_stop
  * shows, and the GD-ROM's error for a read, else 0. the words are one of:
  *
- * - OPEN: the file didn't open.
+ * - OPEN: the file didn't open, or the load was given no name.
  * - SIZE: gdFsGetFileSize gave no size.
  * - ROOM: its whole sectors don't fit where it goes.
  * - READ: gdFsRead failed, or read fewer sectors than it was asked for.
@@ -343,6 +343,13 @@ void loader_stop(const char *name)
     port_stop(failure, name, (Uint32)failure_error);
 }
 
+void loader_stop_as(const char *what, const char *name)
+{
+    loader_note_error(NULL, failure_error);
+    record_failure(what, 0);
+    loader_stop(name);
+}
+
 /* A stage slot is executable only after the complete image has been admitted.
  * Absolute callbacks are already bound by the native or GNU image linker. */
 static Uint32 installed_overlay_size;
@@ -356,7 +363,8 @@ static Bool overlay_callback(const void *slot, Uint32 size, Uint32 header_size,
     if (callback < 0x20000000U && base >= 0x80000000U && base < 0xa0000000U) {
         callback |= (uintptr_t)0x80000000U;
     }
-    return !(callback & 1U) && callback >= base &&
+    /* below 2, size - 2U would wrap, and pass a callback past the image */
+    return !(callback & 1U) && callback >= base && size >= 2U &&
            callback - base >= header_size && callback - base <= size - 2U;
 }
 
@@ -626,6 +634,9 @@ static Sint32 read_sectors(const char *name, GDFS file, Uint8 *buffer,
                 record_failure("READ", error);
                 size = -1;
             } else if (gdFsTell(file) != sectors) {
+                /* gdFsRead returns GDD_ERR_OK only once gdFsGetStat gives
+                 * GDD_STAT_COMPLETE (gdFsWaitCompleteReq). so a short read
+                 * leaves no request on the buffer, and needs no settle */
                 record_failure("READ", 0);
                 size = -1;
             }
@@ -872,6 +883,7 @@ Sint32 loader_read_prs_or_file(const char *name)
     Sint32 size;
 
     if (name == NULL) {
+        record_failure("OPEN", 0);
         return -1;
     }
     if (name[0] != 'e') {
