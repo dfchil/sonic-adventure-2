@@ -1,4 +1,4 @@
-# Sonic Adventure 2 (Japan) build. See README.md and TOOLCHAIN.md
+# Sonic Adventure 2 build. See README.md and TOOLCHAIN.md
 
 .DEFAULT_GOAL := all
 
@@ -20,7 +20,8 @@ SH_ELF ?= tools/sh-elf
 ## DC_LTO_JOBS=mode: use jobserver or set N LTO workers per SH-4 link
 ## SH4ZAM=dir: take SH4ZAM's files from this copy where their hashes match
 ## GDI=path: use this original disc descriptor and its tracks
-## DISC_FILES=dir: build a disc from a complete Japanese file extraction
+## DISC_FILES=dir: build a disc from a complete file extraction
+## REGION=name: select the disc release (jp by default, us or eu)
 # tools/link.py runs R32's asmsh, lnk and cnvs under wibo
 export WIBO R32
 # The releases the build runs: each route's, and the linker's
@@ -78,8 +79,8 @@ endif
 # would not say so. The settings are spelt out in the check, not kept in a
 # variable a command line could widen, and override keeps a command line's
 # UNLISTED from emptying the check's, while it is named among the unlisted
-override UNLISTED := $(filter-out CC WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES V HUNG GRACE \
-	SOURCE FETCH_TIMEOUT,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
+override UNLISTED := $(filter-out CC WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES REGION V HUNG \
+	GRACE SOURCE FETCH_TIMEOUT,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
 ifneq ($(UNLISTED),)
 $(error $(UNLISTED): make takes no such setting; make help lists those it takes)
 endif
@@ -96,6 +97,24 @@ COMPILING  := $(filter-out accept clean format help lint review stub-includes te
 DC_GOALS   := $(filter dc dc-check dc-images dc-files dc-disc build/dc/%,$(MAKECMDGOALS))
 DC_MK_GOALS := $(strip $(DC_GOALS) $(filter tools/sh-elf/% tools/sh4zam/%,$(MAKECMDGOALS)))
 SHC_GOALS  := $(filter-out dc dc-check dc-images dc-files dc-disc build/dc/% tools/sh-elf/% tools/sh4zam/%,$(COMPILING))
+# The US and EU builds override the Japanese hashes for 1ST_READ.BIN
+# and the link for src/main.c.
+SUMS       := SHA256SUMS
+# jp alone is the tree's own release: beside another word it is no release's name
+FOREIGN    := $(if $(filter 1,$(words $(REGION))),$(filter-out jp,$(REGION)),$(strip $(REGION)))
+ifneq ($(and $(FOREIGN),$(COMPILING)),)
+REGIONS    := $(shell awk '{ sub(/\043.*/, "") } NF { print $$1 }' config/regions.txt 2> /dev/null)
+ifneq ($(words $(FOREIGN)) $(filter $(FOREIGN),$(REGIONS)),1 $(FOREIGN))
+$(error REGION=$(REGION): config/regions.txt names no such release; it names $(REGIONS))
+endif
+SUMS       := build/sums/$(FOREIGN).txt
+REGION_VALUE := $(shell $(python) tools/regions.py $(FOREIGN) $(SUMS))
+ifneq ($(.SHELLSTATUS),0)
+$(error tools/regions.py: no sums for REGION=$(REGION))
+endif
+# Keep the comma inside SHC's single -define argument.
+REGION_DEFINE := ,REGION=$(REGION_VALUE)
+endif
 PINNED     := $(filter tools/%,$(WIBO) $(foreach r,$(RELEASES),$($r)/shc.exe))
 LLVM       := tools/llvm/bin
 CLANG_TOOLS := $(LLVM)/clang-format $(LLVM)/clang-tidy
@@ -391,17 +410,17 @@ endif
 endif
 
 # Each file make rebuilds is checked against its original's line
-## build every binary and check each against SHA256SUMS
+## build every binary and check each against its release's sums
 all: $(REBUILT) $(STUB_LINKS)
 ifneq ($(BODY_LINKS),)
 	$(Q)python3 tools/body_links.py
 	$(file >build/body-links.txt,$(BODY_LINKS) $(STUB_LINKS))
-	$(Q)awk 'NR == FNR {for (i=1; i<=NF; i++) full[$$i]=1; next} $$2 in full' build/body-links.txt SHA256SUMS | sha256sum -c --quiet -
+	$(Q)awk 'NR == FNR {for (i=1; i<=NF; i++) full[$$i]=1; next} $$2 in full' build/body-links.txt $(SUMS) | sha256sum -c --quiet -
 endif
 	$(file >build/expected.txt,$(EXPECTED))
 	$(Q)python3 tools/sums.py build/expected.txt
-	$(Q)awk '$$2 ~ "^orig/" { sub("^orig", "build", $$2); print $$1 "  " $$2 }' SHA256SUMS | sha256sum -c --quiet -
-	@$(call status,sums,$(words $(EXPECTED)) files match SHA256SUMS)
+	$(Q)awk '$$2 ~ "^orig/" { sub("^orig", "build", $$2); print $$1 "  " $$2 }' $(SUMS) | sha256sum -c --quiet -
+	@$(call status,sums,$(words $(EXPECTED)) files match $(SUMS))
 
 # Needs no disc: each linked source is checked against its own line. Its
 # list of the expected files is its own, so make -j all check writes no
@@ -413,8 +432,8 @@ check: $(CHECK_LINKS) $(MEASURED:.txt=.ok)
 	$(file >build/check-expected.txt,$(EXPECTED))
 	$(Q)python3 tools/sums.py build/check-expected.txt
 	$(file >build/checked.txt,$(CHECK_LINKS))
-	$(Q)awk 'NR == FNR {for (i=1; i<=NF; i++) check[$$i]=1; next} $$2 in check' build/checked.txt SHA256SUMS | sha256sum -c --quiet -
-	@$(call status,sums,$(words $(CHECK_LINKS)) files match SHA256SUMS)
+	$(Q)awk 'NR == FNR {for (i=1; i<=NF; i++) check[$$i]=1; next} $$2 in check' build/checked.txt $(SUMS) | sha256sum -c --quiet -
+	@$(call status,sums,$(words $(CHECK_LINKS)) files match $(SUMS))
 	$(Q)python3 tools/splice.py --check
 	$(Q)python3 tools/names.py
 	$(Q)python3 tools/progress.py --check
@@ -728,14 +747,20 @@ build/orig/%.BIN: orig/%.PRS build/verified/%.PRS.ok build/prskit
 build/%.PRS: build/%.BIN build/prskit
 	$(Q)build/prskit compress $< $@
 
-# Check an original file against SHA256SUMS before anything reads it, so a
-# wrong or partial one is named as such
+# Recheck the cached boot executable when REGION changes. The SONIC2/ files
+# have the same hashes across releases.
+another_release = python3 tools/regions.py --whose $1 --for $(or $(FOREIGN),jp)
 .PRECIOUS: build/verified/%.ok
 build/verified/%.ok: orig/% SHA256SUMS
 	$(Q)mkdir -p $(@D)
-	$(Q)awk '$$2 == "$<"' SHA256SUMS | grep -q . || (echo '$<: not in SHA256SUMS'; false)
-	$(Q)awk '$$2 == "$<"' SHA256SUMS | sha256sum -c --quiet - || (echo '$<: not the original file; replace it'; false)
+	$(Q)awk '$$2 == "$<"' $(SUMS) | grep -q . || (echo '$<: not in SHA256SUMS'; false)
+	$(Q)awk '$$2 == "$<"' $(SUMS) | sha256sum -c --quiet - || \
+		(echo '$<: not the original file; replace it'; $(call another_release,$<); false)
 	$(Q)touch $@
+build/verified/1ST_READ.BIN.ok: build/region.txt $(filter-out SHA256SUMS,$(SUMS))
+ifneq ($(COMPILING),)
+$(call keep_new,build/region.txt,$(or $(FOREIGN),jp))
+endif
 
 # Take the original files from orig/, extracting those it lacks from a GDI
 # image there. dc.mk takes the Chao archives from the same image
@@ -749,9 +774,10 @@ ifneq ($(strip $(DISC_FILES)),)
 # does. With DISC_FILES, make unpack copies them and builds nothing
 $(MISSING):
 	$(Q)mkdir -p $(@D)
-	$(Q)awk -v path='$@' '$$2 == path' SHA256SUMS | grep -q . || (echo '$@: not in SHA256SUMS'; false)
+	$(Q)awk -v path='$@' '$$2 == path' $(SUMS) | grep -q . || (echo '$@: not in SHA256SUMS'; false)
 	$(Q)cp $(call quoted,$(DISC_FILES)/$(@:orig/%=%)) $@.part
-	$(Q)awk -v path='$@' '$$2 == path { print $$1 "  " path ".part" }' SHA256SUMS | sha256sum -c --quiet -
+	$(Q)awk -v path='$@' '$$2 == path { print $$1 "  " path ".part" }' $(SUMS) | sha256sum -c --quiet - || \
+		{ $(call another_release,$@.part); false; }
 	$(Q)mv $@.part $@
 unpack: $(MISSING)
 else
@@ -771,17 +797,17 @@ else ifneq ($(FOUND),1)
 $(MISSING) unpack:
 	$(error orig/ has $(FOUND) .gdi files, and make takes one: $(GDI_IMAGE))
 else
-# Check every extracted file against SHA256SUMS before moving any into orig/,
-# so a failed check leaves orig/ as it was
+# Verify all newly extracted files before moving them into orig/.
 $(MISSING): unpack
 unpack: build/gdi
 	@$(call status,gdi,$(GDI_IMAGE))
 	$(Q)rm -rf build/unpack
 	$(Q)build/gdi extract $(call quoted,$(GDI_IMAGE)) build/unpack $(MISSING:orig/%=%)
 	$(Q)for f in $(MISSING:orig/%=%); do \
-		rows=$$(awk -v f="orig/$$f" '$$2 == f { print $$1 "  build/unpack/" substr(f, 6) }' SHA256SUMS); \
+		rows=$$(awk -v f="orig/$$f" '$$2 == f { print $$1 "  build/unpack/" substr(f, 6) }' $(SUMS)); \
 		[ -n "$$rows" ] || { echo "orig/$$f: not in SHA256SUMS"; exit 1; }; \
-		echo "$$rows" | sha256sum -c --quiet --status - || { echo $(call quoted,$(GDI_IMAGE))": its $$f isn't the original"; exit 1; }; \
+		echo "$$rows" | sha256sum -c --quiet --status - || { echo $(call quoted,$(GDI_IMAGE))": its $$f isn't the original"; \
+			$(call another_release,"build/unpack/$$f"); exit 1; }; \
 	done
 	$(Q)for f in $(MISSING:orig/%=%); do \
 		mkdir -p "$$(dirname "orig/$$f")" && mv "build/unpack/$$f" "orig/$$f" || exit 1; \
@@ -823,8 +849,8 @@ source: $(SOURCE_LINKS) $(if $(SOURCE_LACKS),,$(foreach f,$(SOURCE_FILES),$(call
 	$(Q)$(if $(SOURCE_LACKS),echo 'make source counts no words: orig/ lacks $(firstword $(SOURCE_LACKS:orig/%=%))', \
 		for i in $(SOURCE_IMAGES); do python3 tools/words.py $$i $(SOURCE) || [ $$? = 3 ] || exit 1; done)
 	$(Q)$(if $(SOURCE_LISTED),printf '%s\n' $(SOURCE_LISTED) | \
-		awk 'NR == FNR { listed[$$1]; next } $$2 in listed' - SHA256SUMS | sha256sum -c --quiet -)
-	@$(call status,sums,$(words $(SOURCE_LISTED)) of $(words $(SOURCE_LINKS)) links match SHA256SUMS)
+		awk 'NR == FNR { listed[$$1]; next } $$2 in listed' - $(SUMS) | sha256sum -c --quiet -)
+	@$(call status,sums,$(words $(SOURCE_LISTED)) of $(words $(SOURCE_LINKS)) links match $(SUMS))
 	$(Q)$(if $(SOURCE_NEW),printf '%s: no line in SHA256SUMS; tools/sums.py --add gives it one\n' $(SOURCE_NEW); false)
 
 # The host tools vendored under tools/, as tools/vendor.py's TOOLS names
@@ -1100,9 +1126,8 @@ ACCEPT_MAKE = $(strip $(MAKE) $(filter -j%,$(MAKEFLAGS)))
 ACCEPT_GATES = lint all check $(foreach g,dc-check dc dc-images dc-files dc-disc,$(call quoted,$g SH_ELF=$(SH_ELF))) \
 	$(call quoted,test SH_ELF=$(SH_ELF) SH4ZAM=tools/sh4zam)
 ACCEPT_UNSET = MAKEFLAGS MFLAGS MAKELEVEL $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v))
-# The disc a gate reads is accept's, from its command line or its
-# environment, so each gate takes GDI and DISC_FILES in its environment
-ACCEPT_DISC = $(foreach v,GDI DISC_FILES,$(if $($v),$v=$(call quoted,$($v))))
+# Pass the disc and its region to each acceptance gate.
+ACCEPT_DISC = $(foreach v,GDI DISC_FILES,$(if $($v),$v=$(call quoted,$($v)))) $(if $(FOREIGN),REGION=$(call quoted,$(FOREIGN)))
 # What the record sums once the gates pass: the manifest, which holds the
 # hashes of each image's ELF, its decoded bytes and its packed file, and each
 # file of the port's disc. ACCEPT_WHOLE fails first, naming each file the

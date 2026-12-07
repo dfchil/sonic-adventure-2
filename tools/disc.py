@@ -1,4 +1,4 @@
-"""Replace the programs on a Japanese SA2 GDI and read the whole disc back before publishing it."""
+"""Replace the programs on a retail GDI and verify the finished disc."""
 
 import argparse
 from contextlib import contextmanager
@@ -17,6 +17,7 @@ from typing import NamedTuple
 from config import fail, rows
 from dc_iso import HIGH
 from dc_manifest import DIGEST, replacements
+import regions
 from tool_process import run
 
 
@@ -27,12 +28,10 @@ FORMAT = 'sa2-gdi-1'
 # the file a build writes first in its work, which marks the directory as
 # work a later build of the same output may delete
 MARK = 'dc-disc.work'
-# the Japanese disc's inventory: each file, and the bootstrap as an
-# extraction holds it, IP.BIN, the 16 sectors that open the high-density
-# track
-CATALOG = Path('config/jp-disc.sha256')
+# The inventory lists the first 16 high-density sectors as IP.BIN.
+CATALOG = regions.catalog()
 BOOTSTRAP = 'IP.BIN'
-# ISO paths in the Japanese file inventory have a single extension and use
+# ISO paths in a release's file inventory have a single extension and use
 # uppercase ASCII. Require this spelling before looking up a host file.
 DISC_PATH = re.compile(r'(?:[A-Z0-9_]+/)*[A-Z0-9_]+\.[A-Z0-9]+')
 # The two row forms written by build/gdi map. Paths can contain spaces.
@@ -203,16 +202,15 @@ def bootstrap(track):
     return b''.join(sector[16 if sector[15:16] == b'\1' else 24:][:SECTOR] for sector in sectors)
 
 
-def retail_hashes():
-    result = {}
-    for where, fields in rows(Path('SHA256SUMS')):
-        digest, name = fields
-        if name.startswith('orig/'):
-            path = name[5:]
-            if path in result or not re.fullmatch('[0-9a-f]{64}', digest):
-                raise ValueError(f'{where}: duplicate or invalid disc hash for {path}')
-            result[path] = digest
-    return result
+def retail_hashes(region=regions.DEFAULT):
+    """Return the expected retail hash for each program on the selected disc."""
+    return regions.originals(region)
+
+
+def foreign(path, found, catalog, region):
+    """Report a bootstrap mismatch and name the matching release when known."""
+    said = regions.other(found, region, BOOTSTRAP)
+    return ValueError(f'{path}: bootstrap differs from {BOOTSTRAP} in {catalog}' + (f': {said}' if said else ''))
 
 
 def check_rooms(directory):
@@ -339,9 +337,9 @@ def staged_disc(out):
             shutil.rmtree(scratch)
 
 
-def receipt(directory, image, manifest_hash, files, expected, edition, source_identity):
-    record = {'format': FORMAT, 'manifest_sha256': manifest_hash, 'gdi': image.name, 'source': edition,
-              'source_identity': source_identity,
+def receipt(directory, image, manifest_hash, files, expected, edition, source_identity, region=regions.DEFAULT):
+    record = {'format': FORMAT, 'manifest_sha256': manifest_hash, 'gdi': image.name, 'region': region,
+              'source': edition, 'source_identity': source_identity,
               'files': sorted(entry.name for entry in directory.iterdir()),
               'programs': {path: {'lba': files[path].start, 'bytes': files[path].size,
                                   'sha256': expected[path]} for path in sorted(expected)}}
@@ -350,7 +348,7 @@ def receipt(directory, image, manifest_hash, files, expected, edition, source_id
         stream.write('\n')
 
 
-def build(manifest, original, out):
+def build(manifest, original, out, region=regions.DEFAULT):
     if original.is_dir():
         images = sorted(path for path in original.iterdir() if path.is_file() and path.suffix.lower() == '.gdi')
         if len(images) != 1:
@@ -360,10 +358,11 @@ def build(manifest, original, out):
     check_inputs(out, manifest, original, original.resolve().parent)
     manifest_hash = sha256(manifest)
     products = replacements(manifest)
-    originals = retail_hashes()
-    catalog = inventory(CATALOG)
+    originals = retail_hashes(region)
+    listing = regions.catalog(region)
+    catalog = inventory(listing)
     if products.keys() != originals.keys() or any(catalog.get(path) != digest for path, digest in originals.items()):
-        raise ValueError('program inventory differs between the manifest, SHA256SUMS and Japanese disc catalog')
+        raise ValueError(f'program inventory differs between the manifest, SHA256SUMS and the disc catalog, {listing}')
     sizes = {path: source.stat().st_size for path, (source, _) in products.items()}
     expected = {path: digest for path, (_, digest) in products.items()}
     files, free = disc_map(original)
@@ -374,10 +373,12 @@ def build(manifest, original, out):
     high = next((track for track in sources if track.start == HIGH), None)
     if high is None:
         raise ValueError(f'{original}: names no track at sector {HIGH}')
+    # Check the bootstrap first so a wrong release gets a useful diagnostic.
+    found = hashlib.sha256(bootstrap(high)).hexdigest()
+    if found != catalog[BOOTSTRAP]:
+        raise foreign(high.path, found, listing, region)
     if files.keys() != catalog.keys() - {BOOTSTRAP}:
-        raise ValueError(f'{original}: files differ from the Japanese disc catalog, {CATALOG}')
-    # each file the disc holds: a program as the manifest gives it, and any
-    # other as the catalog does
+        raise ValueError(f'{original}: files differ from the disc catalog of {regions.described(region)}, {listing}')
     stored = {**{path: catalog[path] for path in files}, **expected}
     places = placements(files, free, sizes)
     edits = []
@@ -395,7 +396,7 @@ def build(manifest, original, out):
         image = staged / original.name
         check_payloads(image, stored, scratch, rooms=True)
         if hashlib.sha256(bootstrap(high._replace(path=staged / high.path.name))).hexdigest() != catalog[BOOTSTRAP]:
-            raise ValueError(f'{staged / high.path.name}: bootstrap differs from {BOOTSTRAP} in {CATALOG}')
+            raise ValueError(f'{staged / high.path.name}: bootstrap differs from {BOOTSTRAP} in {listing}')
         rebuilt, _ = disc_map(image)
         planned = dict(files)
         for path, size in sizes.items():
@@ -414,7 +415,7 @@ def build(manifest, original, out):
                 raise ValueError(f'{staged / name}: differs from the file it copies')
         if identity(original, sources) != source_files:
             raise ValueError(f'{original}: a file of the disc changed during the disc build')
-        receipt(staged, image, manifest_hash, rebuilt, expected, 'gdi', {'files_sha256': source_files})
+        receipt(staged, image, manifest_hash, rebuilt, expected, 'gdi', {'files_sha256': source_files}, region)
 
 
 def main(argv=None):
@@ -422,9 +423,10 @@ def main(argv=None):
     parser.add_argument('manifest', type=Path)
     parser.add_argument('gdi', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--region', default=regions.DEFAULT, help="the release the disc is, jp unless given")
     args = parser.parse_args(argv)
     try:
-        build(args.manifest, args.gdi, args.output)
+        build(args.manifest, args.gdi, args.output, args.region)
     except (OSError, ValueError) as error:
         fail(error)
 

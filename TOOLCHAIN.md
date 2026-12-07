@@ -1,6 +1,6 @@
 # Toolchain
 
-The matching build reconstructs every binary of the Japanese Dreamcast release from C, assembly, and disc-derived data, verifies it byte for byte against the original disc, and accounts for every byte. Two paths bring disc bytes into an image: linked objects whose initializers were extracted from the disc, and direct `disc` rows copied straight from the original—including ranges of code where needed. Every verification step below tracks that distinction.
+The matching build reconstructs every binary of the Dreamcast release, as any of its three [regions](#regions) shipped it, from C, assembly, and disc-derived data, verifies it byte for byte against the original disc, and accounts for every byte. Two paths bring disc bytes into an image: linked objects whose initializers were extracted from the disc, and direct `disc` rows copied straight from the original—including ranges of code where needed. Every verification step below tracks that distinction.
 
 [README.md](README.md#build) gives commands and host requirements; [CONTRIBUTING.md](CONTRIBUTING.md) covers editing matching sources; [PORTS.md](PORTS.md) describes the separate GCC Dreamcast build.
 
@@ -8,13 +8,13 @@ The matching build reconstructs every binary of the Japanese Dreamcast release f
 
 ### Build model
 
-An **image** is a binary as it links—decompressed if the disc stores it as `.PRS`—and **image bytes** are the bytes of that linked binary (distinct from the compressed `.PRS` stream hashed at the end). Each image has a directory under `config/` for its [tables](#image-tables), and originals live in `orig/` (make verifies files extracted from a `.gdi` against `SHA256SUMS` before installing them in `orig/`).
+An **image** is a binary as it links—decompressed if the disc stores it as `.PRS`—and **image bytes** are the bytes of that linked binary (distinct from the compressed `.PRS` stream hashed at the end). Each image has a directory under `config/` for its [tables](#image-tables), and originals live in `orig/` (make verifies files extracted from a `.gdi` against the selected [region's](#regions) sums before installing them in `orig/`).
 
 1. Each source builds to `build/obj/PATH.obj` (or under `build/stub/` for a stub build). A C source's **route** in [`config/compilers.mk`](config/compilers.mk) selects its compiler, flags and headers; ordinary C compiles directly to an object, while sources with [assembly](#assembly) or a [patch](#patched-sources) go through `asmsh`.
 2. [`tools/link.py`](tools/link.py) links each object once per placing image: `src/system/task.c` links to `build/link/1st_read/src/system/task.bin`, while `modules/shared/motions.c` compiles once and links at 35 different overlay addresses (`build/link/stg03/modules/shared/motions.bin`, etc.).
 3. For `.PRS` files, `build/prskit` decompresses the original.
 4. [`tools/splice.py`](tools/splice.py) builds the image from zeros, places linked sources, copies `disc` ranges from the original, and verifies every range against the original.
-5. For `.PRS` files, `build/prskit` compresses the rebuilt image. Finally, `make` checks every rebuilt file against its original's hash in `SHA256SUMS`.
+5. For `.PRS` files, `build/prskit` compresses the rebuilt image. Finally, `make` checks every rebuilt file against its original's hash in the selected region's sums.
 
 Sources with disc-derived initializers build twice: a disc-free stub link fixes their layout, and the full link supplies values from the disc ([Stub and full links](#stub-and-full-links)).
 
@@ -261,6 +261,22 @@ pointer  dirt_texname      0x00000000  DIRT_MATERIAL_01
 
 Write `pointer` targets as `NAME[+0xOFFSET]`, never as C expressions like `&NAME` or `NAME[0].member`.
 
+## Regions
+
+All three retail discs are version 1.008, dated 2001-05-29 in the bootstrap.
+
+| `REGION` | Release | Product | `game_state.region` |
+|---|---|---|---:|
+| `jp` | Japan | HDR-0165 | 0 |
+| `us` | US | MK-51117 | 1 |
+| `eu` | Europe | MK-51117-50 | 2 |
+
+The only byte that differs in `1ST_READ.BIN` is `game_state.region` at file offset `0xcb255` (address `0x8c0db255`). The title and opening logos use the Japanese SEGA logo for value 0 and the same Western logo for values 1 and 2. The console supplies the default language. All 2,484 files in `SONIC2/` match across releases. The bootstrap, browser files and low-density tracks vary by disc.
+
+Both compilers set the region in `src/main.c`. [`SHA256SUMS`](SHA256SUMS) records the Japanese build. For US and Europe, [`tools/regions.py`](tools/regions.py) writes a copy under `build/sums/`. It takes the executable hash from the disc inventory and the hash of the `src/main.c` link from [`config/regions.txt`](config/regions.txt).
+
+Changing `REGION` recompiles only `src/main.c` under `make check`, while a full matching build also recompiles sources whose initializers come from the executable. When switching discs, keep `orig/SONIC2/` and replace `orig/1ST_READ.BIN` or move it aside so `make` can extract the new copy.
+
 ## Hashes
 
 `tools/SHA256SUMS` pins external inputs (wibo, SHC archives, lint wheels, GCC toolchain sources, SH4ZAM, and vendored tools). Refresh a vendored tool with `python3 tools/vendor.py TOOL COMMIT` and check with `make test`.
@@ -269,7 +285,7 @@ Write `pointer` targets as `NAME[+0xOFFSET]`, never as C expressions like `&NAME
 
 | Line | What it covers | Checked by |
 |---|---|---|
-| Original in `orig/` | File as stored on disc | Every goal that reads it except `make test`; `make` also checks the rebuilt file |
+| Original in `orig/` | File as stored on the [selected disc](#regions) | Every build goal that reads it. `make` also checks the rebuilt file. |
 | `build/link/`, source without bodies | Complete linked source, including bytes masked by `disc` rows | `make check`, `make source` |
 | `build/link/`, body source | Full link with disc-derived values | `make`, `make source` (when every placing image places some of its code) |
 | `build/stub/link/` | Stub link at every placing image's addresses | `make check`, `make` |

@@ -117,7 +117,7 @@ class Disc(TreeTest):
             'disc/SONIC2/DEMO13.PRS: missing from the extraction',
             "disc/SONIC2/EVENT/E0004.PRS: build/prskit can't decode it, for its load at config/loads.txt:3: the "
             f'input ends before the end marker at {cut:#x}',
-            "disc/SONIC2/STG13CAM.PRS: not the Japanese disc's file, by config/jp-disc.sha256"])
+            "disc/SONIC2/STG13CAM.PRS: not the retail disc's file, by config/jp-disc.sha256"])
 
     def test_refuses_a_row_out_of_form_or_that_the_tree_doesnt_bear(self):
         row = LOADS.splitlines()[0]

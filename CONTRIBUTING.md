@@ -29,7 +29,7 @@ Every applicable row below must pass before merge. Changes to shared code compil
 
 For a play test, report the commit, the program, the path taken through the game, the console used, and what you observed. Test save changes with a disposable save. Test claims about hardware behavior on a real console and name it.
 
-`make accept` runs the automated build and test checks for both builds from a clean checkout with the disc, recording the commit, each command and its result in `build/accept.txt`. Leave `HEAD` and the working tree unchanged until it finishes; pass `GDI`, `DISC_FILES` or `SH_ELF` on its command line if needed, and any other settings in the environment. Play testing remains separate.
+Run `make accept` from a clean checkout with the disc. It checks both builds and records the commit, commands and results in `build/accept.txt`. Leave `HEAD` and the working tree unchanged until it finishes. Pass `GDI`, `DISC_FILES`, `REGION` or `SH_ELF` on the command line as needed. Set other variables in the environment. Report play tests separately.
 
 ### What passing means
 

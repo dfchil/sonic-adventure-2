@@ -228,12 +228,11 @@ $(error $(foreach o,$(TWICE),$o: two of make dc's rules build it, by $(strip $(f
 endif
 endif
 
-# $(call gcc_flags,SOURCE,FLAGS) is GCC's flags for SOURCE: GCCFLAGS, its
-# level, -O0 where FLAGS, SHC's flags for it, hold -optimize=0 and SOURCE
-# isn't one of GCC_DRAWN, and gcc_link_time's, with SOURCE's path for the
-# seed of any intermediate code
+# Translate SHC route defines to GCC -D flags. GCC_TARGET already defines DREAMCAST.
+gcc_defines = $(addprefix -D,$(filter-out DREAMCAST,$(subst $(comma), ,$(patsubst -define=%,%,$(filter -define=%,$1)))))
+# Honor SHC's -optimize=0 except for draw routines in GCC_DRAWN.
 gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) $(if $(filter -optimize=0,$2),$(if $(filter $(GCC_DRAWN),$1),,-O0)) \
-	$(call gcc_link_time,$1) \
+	$(call gcc_link_time,$1) $(call gcc_defines,$2) \
 	-frandom-seed=$1
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in
 # the C locale with plain diagnostics, so its log reads the same on any
@@ -373,7 +372,7 @@ $(DC_ASM_OBJ): build/dc/%.o: %.src build/dc/%.cmd $(ABI_NEEDS) build/shckit $(GC
 # DC_ASSEMBLE an assembled one's. The files are written as make reads these
 # lines, so they follow each macro they hold: one not yet defined holds no
 # text
-DC_COMPILE  := gcc unit gcc_flags gcc_optimize gcc_link_time compile gcc_quiet
+DC_COMPILE  := gcc unit gcc_flags gcc_defines gcc_optimize gcc_link_time compile gcc_quiet
 DC_ASSEMBLE := dc_assemble abi
 ifneq ($(DC_GOALS),)
 $(shell mkdir -p $(sort $(dir $(DC_OBJ) $(DC_BODY_CHECK))) build/dc/census build/dc/check)
@@ -571,8 +570,8 @@ endif
 
 # CHAO loads two archives that no image holds. The GCC link places the model
 # roots and motion headers the Chao images name at their addresses in those
-# archives (tools/chao_banks.py). make dc holds each archive to the Japanese
-# disc's hashes, packed and decoded, and follows the pointers from each root
+# archives (tools/chao_banks.py). make dc checks the retail hashes, packed
+# and decoded, and follows the pointers from each root
 # and header, failing where one leaves its archive
 # (tools/check_chao_banks.py). Without the archives, in orig/ or from
 # DISC_FILES or the .gdi, make dc says it skips the check. disc.txt names

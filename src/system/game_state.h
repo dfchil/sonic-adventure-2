@@ -22,6 +22,10 @@
 #define VOICE_JAPANESE 0
 #define VOICE_ENGLISH 1
 
+#define REGION_JAPAN 0
+#define REGION_US 1
+#define REGION_EUROPE 2
+
 /* the values of game_state.paused but 0. PAUSED_BY_PLAYER_0 and
  * PAUSED_BY_PLAYER_1 name the player who holds the pause menu.
  * PAUSED_BY_GAME holds the game for a message of the stage's */
@@ -344,9 +348,7 @@ struct game_state {
      * holds the result of save.h's save_check that the stage's step last took
      * or set. an error there leaves play for a message about the save */
     Sint8 card_warning;
-    /* while it isn't 0, the title and the logos of OTHER_PRINT_LOGOS show
-     * SEGA's logo in its US form */
-    Uint8 us_sega_logo;
+    Uint8 region; /* REGION_* from the retail executable */
     /* 0 in play. otherwise 1 more than a player's slot: each of the stage's
      * steps then runs only the tasks of level 0 and that player's task */
     Sint8 solo_player;

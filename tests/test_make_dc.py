@@ -17,8 +17,8 @@ from pathlib import Path
 
 import split
 from support import ROOT, SH_ELF as TOOLCHAIN
-from test_make import (COMMANDS, COMPILERS, LINUX, MACS, MOVED, PORT_GOALS, RAN, append, checkout, host,
-                       macos_sha256sum, make, replace, settle, stand_in, touch)
+from test_make import (COMMANDS, COMPILERS, DEFINED, LINUX, MACS, MOVED, PORT_GOALS, RAN, RELEASES, append, checkout,
+                       host, macos_sha256sum, make, replace, settle, stand_in, touch)
 
 # the toolchain's files make dc's stamps hash and its checks look for, by
 # their paths in SH_ELF
@@ -393,6 +393,21 @@ class Compile(unittest.TestCase):
         self.assertEqual(built['build/dc/modules/stg13/b.o'][1:],
                          ['--isa=sh4', '--fatal-warnings', '--little', '--no-pad-sections', '-o',
                           'build/dc/modules/stg13/b.o', 'build/dc/modules/stg13/b.s'])
+
+    def test_defines_for_gcc_what_a_source_s_route_defines_for_shc_but_dreamcast(self):
+        files = {**RELEASES, 'config/compilers.mk': COMPILERS + DEFINED,
+                 'SHA256SUMS': f'{"0" * 64}  build/link/1st_read/src/main.bin\n{"0" * 64}  orig/1ST_READ.BIN\n'}
+        with stood_in(files) as root:
+            for given, defined in (((), []), (('REGION=jp',), []), (('REGION=us',), ['-DREGION=1'])):
+                with self.subTest(given=given):
+                    status, output = make(root, '-n', '-B', 'dc', SH_ELF, *given)
+                    self.assertEqual(status, 0, output)
+                    built = commands(output)
+                    regions = {path: [word for word in words if word.startswith('-DREGION')]
+                               for path, words in built.items() if path.endswith('.o')}
+                    self.assertEqual(regions.pop('build/dc/src/main.o'), defined)
+                    self.assertEqual({path for path, words in regions.items() if words}, set())
+                    self.assertEqual(built['build/dc/src/main.o'].count('-DDREAMCAST'), 1)
 
     def test_compiles_a_drawing_source_of_an_unoptimized_route_at_its_level(self):
         # main.c's route takes -optimize=0, and GCC_DRAWN keeps GCC's -O0 from a source that only draws, so that
@@ -1665,6 +1680,25 @@ class Mac(unittest.TestCase):
                     self.assertRegex(output, r"\n  Without the disc, make dc-check builds and sums the port's "
                                              r'objects\.\nMakefile:\d+: \*\*\* no disc in orig/\.  Stop\.\n\Z')
             self.assertEqual(make(root, '-n', 'dc-check', SH_ELF, uname=MACS[0])[0], 0)
+
+
+class Disc(unittest.TestCase):
+    def test_builds_the_disc_of_the_release_region_names_from_a_gdi_or_an_extraction(self):
+        files = {**IMAGES, **RELEASES,
+                 'SHA256SUMS': f'{"0" * 64}  build/link/1st_read/src/main.bin\n{"0" * 64}  orig/1ST_READ.BIN\n'}
+        builders = (((), "tools/disc.py build/dc/manifest.txt 'orig'"),
+                    (('DISC_FILES=files',), "tools/dc_extracted.py build/dc/manifest.txt 'files'"))
+        with stood_in(files) as root:
+            for given, region in (((), ''), (('REGION=jp',), ''), (('REGION=us',), ' --region us')):
+                for source, builder in builders:
+                    with self.subTest(given=given, source=source):
+                        status, output = make(root, '-n', 'dc-disc', SH_ELF, *given, *source)
+                        self.assertEqual(status, 0, output)
+                        self.assertIn(f'python3 {builder} build/dc/disc{region}\n', output)
+            (root / 'config/us-disc.sha256').unlink()
+            status, output = make(root, '-n', 'dc-disc', SH_ELF, 'REGION=us', 'DISC_FILES=files')
+            self.assertNotEqual(status, 0, output)
+            self.assertIn('config/us-disc.sha256', output)
 
 
 class Matching(unittest.TestCase):

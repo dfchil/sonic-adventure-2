@@ -9,8 +9,9 @@ from unittest import mock
 import dc_extracted
 import dc_iso
 from disc import MARK, disc_map, sha256, work
+import regions
 from support import ROOT, TreeTest
-from test_dc_disc import compile_gdi, compile_prskit, compress_prs, loads_table
+from test_dc_disc import as_us_release, compile_gdi, compile_prskit, compress_prs, loads_table
 
 
 def digest(data):
@@ -65,6 +66,7 @@ class ExtractedDiscTests(TreeTest):
         dc_extracted.build(manifest, base, output)
         record = json.loads((output / 'disc.txt').read_text())
         self.assertEqual(record['source'], 'extracted')
+        self.assertEqual(record['region'], 'jp')
         self.assertEqual(record['source_identity'],
                          {'file_count': len(originals), 'bootstrap_sha256': digest(bootstrap),
                           'catalog_sha256': sha256(dc_extracted.CATALOG)})
@@ -107,6 +109,27 @@ class ExtractedDiscTests(TreeTest):
         with mock.patch.object(dc_extracted, 'disc_map', return_value=({}, [])):
             with self.assertRaisesRegex(ValueError, 'boot entry differs'):
                 dc_extracted.verify_track(output, {}, {}, bootstrap)
+
+    def test_an_extraction_of_another_release_builds_as_its_region_and_is_named_under_any_other(self):
+        base = Path('retail')
+        output = Path('build/dc/disc')
+        manifest, bootstrap, originals, _ = self.extraction(base)
+        as_us_release(self, digest(originals['1ST_READ.BIN']), digest(bootstrap))
+        # Both catalogs list the same paths. The bootstrap distinguishes them.
+        with self.assertRaisesRegex(ValueError, r'^retail/IP\.BIN: bootstrap differs from IP\.BIN in '
+                                                r'config/jp-disc\.sha256: it is IP\.BIN of the US release, '
+                                                r'MK-51117, and this build is of the Japanese release, HDR-0165: '
+                                                r'give make REGION=us for that disc$'):
+            dc_extracted.build(manifest, base, output)
+        self.assertFalse(output.exists())
+        dc_extracted.build(manifest, base, output, 'us')
+        record = json.loads((output / 'disc.txt').read_text())
+        self.assertEqual(record['region'], 'us')
+        self.assertEqual(record['source_identity']['catalog_sha256'], sha256(regions.catalog('us')))
+        self.assertEqual((output / 'track03.bin').read_bytes()[:len(bootstrap)], bootstrap)
+        (base / 'IP.BIN').unlink()
+        with self.assertRaisesRegex(ValueError, r'^retail/IP\.BIN: missing from the extraction'):
+            dc_extracted.build(manifest, base, output, 'us')
 
     def test_an_extraction_whose_file_outgrows_its_room_is_refused(self):
         base = Path('retail')

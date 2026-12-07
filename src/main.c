@@ -127,6 +127,10 @@ static void *texture_buffer = NULL;
 NJS_TEXMEMLIST *texmemlist = NULL;
 static void *shape_buffer = NULL;
 
+#ifndef REGION
+#define REGION REGION_JAPAN
+#endif
+
 struct game_state game_state = {
     0, /* demo */
     0, /* next_demo */
@@ -186,7 +190,7 @@ struct game_state game_state = {
     7, /* edition */
     0, /* trial_screen */
     CARD_WARNING_ALERT, /* card_warning */
-    0, /* us_sega_logo */
+    REGION, /* region */
     0, /* solo_player */
     1, /* vibration */
     0, /* active_player */

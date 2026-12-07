@@ -53,6 +53,7 @@ COMMANDS = {
     'names': ([], outside('config/')),
     'polygon_lists': (['src/a.c', 'out.c'], 'src/a.c: No such file or directory'),
     'progress': ([], outside('config/')),
+    'regions': (['us', 'build/sums/us.txt'], 'config/regions.txt: No such file or directory'),
     'relink': (['stg01', 'original.bin', 'spliced.bin'], outside('config/')),
     'relocate': ([], outside('offsets/')),
     'splice': (['--check'], outside('config/')),

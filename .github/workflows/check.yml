@@ -24,6 +24,12 @@ jobs:
         run: make -j"$(nproc)" check
         env:
           RETRY_WIBO_TIMEOUT: '1'
+      - name: Check the US and European releases' links
+        run: |
+          make -j"$(nproc)" check REGION=us
+          make -j"$(nproc)" check REGION=eu
+        env:
+          RETRY_WIBO_TIMEOUT: '1'
       # without the disc, nothing else builds these
       - run: make build/gdi build/prskit
 

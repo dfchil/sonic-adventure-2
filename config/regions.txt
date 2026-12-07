@@ -1,0 +1,4 @@
+# REGION  game_state.region  release  product  SHA-256 of build/link/1st_read/src/main.bin
+jp  0  Japanese  HDR-0165     4374831f823732c7a2bb23a114560c406dde26522c3f29ccf92451a53e069d2f
+us  1  US        MK-51117     99436a046224533662dd10531bbbe7b6a50c09fa50e01ea016795d154837d490
+eu  2  European  MK-51117-50  12cd84f9a9f02517f895766d2ce710dd9b4ed58c79835cab77ac7a5c6ef60f84

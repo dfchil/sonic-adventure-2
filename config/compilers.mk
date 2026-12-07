@@ -42,12 +42,20 @@ vertex_colors.flags    := $(subst -cpu=sh4,-cpu=sh3e,$(TARGET)) -speed -macsave=
 vertex_colors.includes := sdk/include,src,modules
 vertex_colors.sources  := modules/shared/vertex_colors.c
 
+# Only src/main.c initializes the region byte. Use the game's usual flags
+# with the selected value in SHC's -define argument.
+region.sources := src/main.c
+
 # The rest of the game's own code: every other C source under src/ and
 # modules/
 game.release  := R13
 game.flags    := $(TARGET) -speed -macsave=0 -extra=a=1800
 game.includes := sdk/include,src,modules
-game.sources  := $(filter-out $(plain.sources) $(plain_aggressive.sources) $(aggressive.sources) $(noinline.sources) $(vertex_colors.sources),$(shell find src modules -name '*.c' 2>/dev/null))
+game.sources  := $(filter-out $(plain.sources) $(plain_aggressive.sources) $(aggressive.sources) $(noinline.sources) $(vertex_colors.sources) $(region.sources),$(shell find src modules -name '*.c' 2>/dev/null))
+
+region.release  := $(game.release)
+region.flags    := $(patsubst -define=DREAMCAST,-define=DREAMCAST$(REGION_DEFINE),$(game.flags))
+region.includes := $(game.includes)
 
 # Sofdec's video decoder members that match the disc under -speed, not the
 # SDK's -size
@@ -130,7 +138,7 @@ runtime.flags    := $(TARGET)
 runtime.includes := sdk/include
 runtime.sources  := $(filter-out $(runtime64.sources),$(shell find sdk/runtime -name '*.c' 2>/dev/null))
 
-ROUTES := game vertex_colors plain plain_aggressive aggressive noinline sdk mpvspeed mpvlib rnv2 kamui ninja modem backup network network_lcp network_data runtime64 runtime
+ROUTES := game region vertex_colors plain plain_aggressive aggressive noinline sdk mpvspeed mpvlib rnv2 kamui ninja modem backup network network_lcp network_data runtime64 runtime
 
 # The sources whose assembly build/shckit patches before asmsh assembles it,
 # each with its patches, which shckit applies in its own order. Such a source

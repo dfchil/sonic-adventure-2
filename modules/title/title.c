@@ -741,7 +741,7 @@ static void sega_start(void)
 {
     struct task *task;
 
-    if (game_state.us_sega_logo == 0) {
+    if (game_state.region == REGION_JAPAN) {
         texture_load_pvm("LOGOTEX", &logo_texlist);
     } else {
         texture_load_pvm("LOGOTEXE", &logo_texlist);
@@ -761,7 +761,7 @@ static void sega_draw(struct task *task)
     int i;
 
     njSetTexture(&logo_texlist);
-    if (game_state.us_sega_logo == 0) {
+    if (game_state.region == REGION_JAPAN) {
         texture = SEGA_TEXTURE;
     } else {
         texture = SEGA_US_TEXTURE;

@@ -116,7 +116,7 @@ class ChaoBanksTest(unittest.TestCase):
             work = Path(directory)
             source = work / 'other.prs'
             source.write_bytes(b'other edition')
-            with self.assertRaisesRegex(ValueError, 'Japanese disc'):
+            with self.assertRaisesRegex(ValueError, 'retail disc'):
                 read_disc(source, MODELS, work / 'unused-decoder', work)
         with self.assertRaisesRegex(ValueError, 'outside'):
             offset(MODELS, MODELS.base + MODELS.size - 4, 52)

@@ -116,13 +116,18 @@ def original_image(path, directory):
     """The image that the original file at path holds, where path is the file's name in SHA256SUMS, from the root.
     The image is the file itself, or for a .PRS, the file decoded to the same path under directory but ending .BIN.
     The first .PRS decoded in directory builds tools/prskit there. A file that has no line in SHA256SUMS, or whose
-    SHA-256 differs from its line, raises AssertionError."""
+    SHA-256 differs from its line, raises AssertionError. 1ST_READ.BIN may be any release's instead, as its disc's
+    inventory in config/ records it (TOOLCHAIN.md#regions)."""
     # a decoder named relative to the working directory would be sought on PATH
     path, directory = Path(path), Path(directory).resolve()
     sums = {name: digest for digest, name in map(str.split, (ROOT / 'SHA256SUMS').read_text().splitlines())}
     if path.as_posix() not in sums:
         raise AssertionError(f'{path}: not in SHA256SUMS')
-    if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != sums[path.as_posix()]:
+    expected = {sums[path.as_posix()]}
+    if path.as_posix() == 'orig/1ST_READ.BIN':
+        expected.update(line.split()[0] for catalog in sorted(ROOT.glob('config/*-disc.sha256'))
+                        for line in catalog.read_text().splitlines() if line.endswith('  1ST_READ.BIN'))
+    if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() not in expected:
         raise AssertionError(f'{path}: not the original file')
     if path.suffix != '.PRS':
         return ROOT / path

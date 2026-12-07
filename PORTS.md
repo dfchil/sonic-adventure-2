@@ -62,7 +62,7 @@ For literal normal binary32 fields in disc-derived initializers, the generator e
 
 ### The entry mode
 
-The Japanese bootstrap enters the game with `FPSCR = 0x00040000` (single precision, round-to-nearest-even, denormals flushed to zero, 32-bit transfers, bank 0), and the port disc keeps that bootstrap. Compile-time folding in GCC (including across `static const` values) does not flush denormals.
+The retail bootstrap starts the game with `FPSCR = 0x00040000` (single precision, round-to-nearest-even, denormals flushed to zero, 32-bit transfers, bank 0). GCC constant folding, including across `static const` values, does not flush denormals.
 
 ## Inline assembly
 
@@ -165,7 +165,11 @@ Disc read buffers reserve whole 2,048-byte sectors, and asynchronous GD reads re
 
 `build/dc/manifest.txt` records every program's disc path and the SHA-256 hashes of its ELF, decoded image and program file; the disc builder verifies these before replacing programs.
 
-- **From a retail GDI:** [`tools/disc.py`](tools/disc.py) preserves the boot program's original last sector so it finishes at the same LBA, keeps overlays at their original first sectors whenever they fit, and copies untouched tracks verbatim.
-- **From a complete extraction (`DISC_FILES`):** make copies any missing retail files into `orig/`, and [`tools/dc_extracted.py`](tools/dc_extracted.py) verifies the extraction against the Japanese retail inventory, keeps the extracted bootstrap and unreplaced files, builds fresh ISO directories, and writes a silent low-density audio track.
+Set [`REGION`](TOOLCHAIN.md#regions) to match the source disc. Both disc builders check its bootstrap against the selected inventory.
 
-Both routes read back every file and the bootstrap from the finished disc, checking rebuilt programs against the manifest and all other files against the Japanese inventory; the GDI route also verifies copied tracks and checks that no source file changed during the build. The receipt in `build/dc/disc/` records program hashes and sectors, plus either the original GDI/track hashes or the extraction's inventory hash, file count and bootstrap hash.
+- **From a retail GDI:** [`tools/disc.py`](tools/disc.py) preserves the boot program's original last sector so it finishes at the same LBA, keeps overlays at their original first sectors whenever they fit, and copies untouched tracks verbatim.
+- **From a complete extraction (`DISC_FILES`):** `make` copies missing build inputs into `orig/`. [`tools/dc_extracted.py`](tools/dc_extracted.py) keeps the original bootstrap and all files except the rebuilt programs. It writes new ISO directories and a silent low-density audio track.
+
+Both builders read back the bootstrap and every file on the finished disc. They check the programs against the manifest and the rest against the retail inventory. The GDI builder also verifies the copied tracks and checks that the source disc stayed unchanged during the build.
+
+The receipt in `build/dc/disc/` records the release, program hashes and sector locations. For GDI input it includes the descriptor and track hashes. For an extraction it includes the inventory hash, file count and bootstrap hash.

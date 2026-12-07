@@ -9,6 +9,7 @@ import tempfile
 from unittest import mock
 
 import disc
+import regions
 from support import CC, ROOT, TreeTest
 
 
@@ -44,6 +45,16 @@ def loads_table(test, name, form, room):
                                      f'#define WORK_AREA_END ((Uint8 *)0x8c500000)\n#define FILE_BYTES {room}\n')
     test.write('src/load.c', 'FILE_BYTES\n')
     test.write('config/loads.txt', f'{name}  {form}  within  src/system/areas.h  FILE_BYTES  src/load.c  the file\n')
+
+
+def as_us_release(test, program, bootstrap):
+    """Use the fixture as the US disc and give the Japanese boot files distinct hashes."""
+    ours = Path(disc.CATALOG).read_text()
+    test.write(regions.catalog('us'), ours)
+    test.write(disc.CATALOG, ours.replace(program, '0' * 64).replace(bootstrap, '1' * 64))
+    test.write('SHA256SUMS', Path('SHA256SUMS').read_text().replace(program, '0' * 64)
+               + f'{"2" * 64}  {regions.LINK}\n')
+    test.write(regions.TABLE, f'jp  0  Japanese  HDR-0165  {"2" * 64}\nus  1  US  MK-51117  {"3" * 64}\n')
 
 
 def fixture(directory):
@@ -193,6 +204,7 @@ class DiscTests(TreeTest):
         disc.build(manifest, image.parent, out)
         record = json.loads((out / disc.RECEIPT).read_text())
         self.assertEqual(record['manifest_sha256'], disc.sha256(manifest))
+        self.assertEqual(record['region'], 'jp')
         self.assertEqual(record['source_identity']['files_sha256'],
                          {path.name: disc.sha256(path) for path in image.parent.iterdir()})
         self.assertEqual(disc.sector_count(record['programs']['STAGE.PRS']['bytes']), 2)
@@ -221,6 +233,23 @@ class DiscTests(TreeTest):
         with self.assertRaisesRegex(ValueError, 'STAGE.PRS SHA-256'):
             disc.build(manifest, image, out)
         self.assertEqual(disc.sha256(image.parent / 'track 3.bin'), source_track)
+
+    def test_a_disc_of_another_release_builds_as_its_region_and_is_named_under_any_other(self):
+        image, originals, manifest = self.release()
+        out = manifest.parent / 'disc'
+        system_area = (image.parent / 'track 3.bin').read_bytes()[:16 * disc.SECTOR]
+        as_us_release(self, hashlib.sha256(originals['1ST_READ.BIN']).hexdigest(),
+                      hashlib.sha256(system_area).hexdigest())
+        with self.assertRaisesRegex(ValueError, r'/original disc/track 3\.bin: bootstrap differs from IP\.BIN in '
+                                                r'config/jp-disc\.sha256: it is IP\.BIN of the US release, '
+                                                r'MK-51117, and this build is of the Japanese release, HDR-0165: '
+                                                r'give make REGION=us for that disc$'):
+            disc.build(manifest, image, out)
+        self.assertFalse(out.exists())
+        disc.build(manifest, image, out, 'us')
+        record = json.loads((out / disc.RECEIPT).read_text())
+        self.assertEqual(record['region'], 'us')
+        self.assertEqual((out / 'track 3.bin').read_bytes()[:len(system_area)], system_area)
 
     def test_a_disc_whose_other_bytes_differ_is_not_published(self):
         image, _, manifest = self.release()

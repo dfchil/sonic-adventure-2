@@ -174,7 +174,7 @@ static void logos_step(struct task *task)
         break;
     case MODE_SEGA_IN:
         task->draw = logos_draw_logo;
-        if (game_state.us_sega_logo == 0) {
+        if (game_state.region == REGION_JAPAN) {
             work->submode = LOGO_SEGA;
         } else {
             work->submode = LOGO_SEGA_US;

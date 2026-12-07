@@ -1,4 +1,4 @@
-"""Check the Japanese disc's two external Chao archives against the SH-4 layout.
+"""Check the retail disc's two external Chao archives against the SH-4 layout.
 
 Run make build/prskit first. Pass the two original PRS paths, model followed by
 motion. Validation uses the compressed and decoded SHA-256 from the disc
@@ -88,12 +88,12 @@ def motions(data, entries):
 def read_disc(path, bank, decoder, directory):
     size, packed_hash, raw_hash = DISC[bank]
     if path.stat().st_size != size or hashlib.sha256(path.read_bytes()).hexdigest() != packed_hash:
-        raise ValueError(f'{path}: does not match the Japanese disc')
+        raise ValueError(f'{path}: does not match the retail disc')
     raw = directory / bank.name
     run([decoder, 'decompress', path, raw], check=True)
     data = raw.read_bytes()
     if len(data) != bank.size or hashlib.sha256(data).hexdigest() != raw_hash:
-        raise ValueError(f'{path}: decoded archive does not match the Japanese disc')
+        raise ValueError(f'{path}: decoded archive does not match the retail disc')
     return data
 
 

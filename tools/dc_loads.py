@@ -22,8 +22,8 @@ Without DIRECTORY, a run holds the table to the tree. It fails where:
   room as a Uint32;
 - a row's source, as make dc's GCC compiles it, doesn't name each macro of
   the row's room;
-- a row's pattern names no file of config/jp-disc.sha256, the disc's
-  inventory.
+- a row's pattern matches no file in config/jp-disc.sha256. All releases
+  share the same SONIC2/ files.
 
 With DIRECTORY, an extraction of the disc's files as make dc-disc's
 DISC_FILES names one, a run then reads each file a row names. It fails
@@ -169,7 +169,7 @@ def problems(found, directory, prskit):
                 if name not in checked:
                     path = directory / name
                     checked[name] = (f'{path}: missing from the extraction' if not path.is_file()
-                                     else f"{path}: not the Japanese disc's file, by {CATALOG}"
+                                     else f"{path}: not the retail disc's file, by {CATALOG}"
                                      if sha256(path) != digests[name] else None)
                     if checked[name]:
                         faults.append(checked[name])

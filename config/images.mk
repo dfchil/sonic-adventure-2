@@ -82,10 +82,12 @@ $(DC_MANIFEST): $(addprefix build/dc/,$(FILES)) $(DC_IMAGES:%=build/dc/receipts/
 
 dc-files: $(DC_MANIFEST)
 
-dc-disc: $(DC_MANIFEST) build/gdi tools/disc.py tools/tool_process.py $(if $(DISC_FILES),tools/dc_extracted.py tools/dc_iso.py config/jp-disc.sha256)
+DC_REGION := $(or $(FOREIGN),jp)
+dc-disc: $(DC_MANIFEST) build/gdi tools/disc.py tools/regions.py tools/tool_process.py \
+		$(if $(DISC_FILES),tools/dc_extracted.py tools/dc_iso.py config/$(DC_REGION)-disc.sha256)
 	@$(call status,gdi,build/dc/disc)
 ifneq ($(strip $(DISC_FILES)),)
-	$(Q)python3 tools/dc_extracted.py $(DC_MANIFEST) $(call quoted,$(DISC_FILES)) build/dc/disc
+	$(Q)python3 tools/dc_extracted.py $(DC_MANIFEST) $(call quoted,$(DISC_FILES)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
 else
-	$(Q)python3 tools/disc.py $(DC_MANIFEST) $(call quoted,$(or $(GDI),orig)) build/dc/disc
+	$(Q)python3 tools/disc.py $(DC_MANIFEST) $(call quoted,$(or $(GDI),orig)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
 endif

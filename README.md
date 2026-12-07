@@ -28,7 +28,7 @@
   </p>
 </div>
 
-A complete matching decompilation of *Sonic Adventure 2* for the Dreamcast (the original Japanese release, HDR-0165, version 1.008), together with a [GCC Dreamcast port](#gcc-port) built from the same sources with GCC 16.2 and SH4ZAM.
+A complete matching decompilation of the Japanese, US and European releases of *Sonic Adventure 2* for the Dreamcast (v1.008). The [GCC Dreamcast port](#gcc-port) builds from the same sources with GCC 16.2 and SH4ZAM.
 
 <!-- progress -->
 **100% of the game's code builds from source, byte for byte.**
@@ -51,14 +51,16 @@ Most of the remaining assembly is handwritten, not compiled from C. Compiler ana
 
 The matching build runs on x86-64 Linux with GNU make 4.3 or later, Python 3.8 or later, a C compiler, `sha256sum` and `timeout`. The first build downloads [wibo](https://github.com/decompals/wibo) and five releases of Hitachi's SHC, so it also needs `curl`, `tar` and `gzip`. Each download is verified against [`tools/SHA256SUMS`](tools/SHA256SUMS) before installation.
 
-Bring your own disc: the Japanese release, HDR-0165, version 1.008. None of the disc's files are in this repository. Put `1ST_READ.BIN` and `SONIC2/` in `orig/`, named as on the disc, or put the disc's `.gdi` and its tracks there. For a `.gdi` elsewhere, set `GDI=/path/to/disc.gdi`. Then:
+The repository contains no disc files. Put your disc's `.gdi` and tracks in `orig/`, or set `GDI=/path/to/disc.gdi`. If you have already extracted the disc, put `1ST_READ.BIN` and `SONIC2/` in `orig/` with their original names.
+
+The default release is Japan. For a US or European disc, add `REGION=us` or `REGION=eu` to each build command.
 
 ```sh
 make          # rebuild every binary and check it against your disc
 make check    # check the linked sources without the disc
 ```
 
-`make` checks `1ST_READ.BIN` and each file it uses from `SONIC2/` against [`SHA256SUMS`](SHA256SUMS) before using them in the build. It compiles every binary's code, reads the data its sources declare from your disc, and checks each rebuilt binary against the original, PRS compression and all. Rebuilt binaries land under `build/` at their disc paths. Any byte difference fails the build.
+`make` verifies the files it reads from your disc against the [hashes for that release](TOOLCHAIN.md#regions). It compiles the code, fills in the disc-derived data and checks each rebuilt binary byte for byte, including PRS compression. The binaries appear under `build/` at their original disc paths.
 
 `make check` doesn't require the disc. It uses placeholders for disc-derived data and checks each linked source it builds against its recorded hash. It doesn't rebuild complete binaries. `make help` lists goals and variables; [Checks](CONTRIBUTING.md#checks) lists what a change needs.
 
@@ -68,7 +70,7 @@ Run one `make` invocation at a time per checkout (`-j` within it is fine). SHC i
 
 The GCC port compiles the same sources for the Dreamcast with GCC 16.2 and SH4ZAM on x86-64 Linux or macOS. On macOS, install GNU make with `brew install make` and use `gmake dc-disc` for the build below (tested on Apple silicon with macOS 26.6, GNU make 4.4.1 and Python 3.12). The `test`, `lint` and `format` goals also work with `gmake`.
 
-Use the Japanese `.gdi` and tracks as above, or set `DISC_FILES=/path/to/files` to a complete extraction including `IP.BIN`. The first build fetches SH4ZAM and builds the [cross-toolchain](PORTS.md#toolchain), requiring `c++` and, if `tar` can't unpack `.xz` directly, `xz`.
+Use your disc's `.gdi` and tracks as above, or set `DISC_FILES=/path/to/files` to a complete extraction including `IP.BIN`. The first build fetches SH4ZAM and builds the [cross-toolchain](PORTS.md#toolchain), requiring `c++` and, if `tar` can't unpack `.xz` directly, `xz`.
 
 ```sh
 make dc-disc    # build the port's GDI in build/dc/disc/

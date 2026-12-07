@@ -315,7 +315,7 @@ class Host(unittest.TestCase):
 GOALS = {'all', 'check', 'relink', 'shift', 'offsets', 'test', 'lint', 'format', 'review', 'stub-includes',
          'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'accept'}
 VARIABLES = {'V', 'CC', 'WIBO', 'R08', 'R11', 'R13', 'R26', 'R32', 'SH_ELF', 'SH4ZAM', 'SOURCE', 'GDI', 'DISC_FILES',
-             'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT'}
+             'REGION', 'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT'}
 
 
 def written(root):
@@ -635,6 +635,21 @@ class Accept(unittest.TestCase):
                 self.assertEqual(status, 0, output)
                 self.assertEqual((bin / 'disc.txt').read_text().splitlines(),
                                  [f"{disc['DISC_FILES']}|{disc['GDI']}"] * len(self.GATES))
+                self.assertEqual((bin / 'gates.txt').read_text().splitlines(),
+                                 [f'-j1 {gate} SH4ZAM' for gate in self.GATES])
+
+    def test_hands_each_gate_the_release_its_disc_is_where_it_is_another_than_the_trees_own(self):
+        # An explicit jp uses the same gate defaults as an omitted REGION.
+        for region, given, reached in (('us', 'command line', 'us'), ('us', 'environment', 'us'),
+                                       ('jp', 'command line', '')):
+            with self.subTest(region, given=given), self.candidate() as (root, commit, path, bin):
+                stand_in(bin, 'during', f'#!/bin/sh\nprintf "%s\\n" "$REGION" >> {bin}/region.txt\n')
+                if given == 'command line':
+                    status, output = make(root, 'accept', f'REGION={region}', path=path)
+                else:
+                    status, output = make(root, 'accept', path=path, environ={'REGION': region})
+                self.assertEqual(status, 0, output)
+                self.assertEqual((bin / 'region.txt').read_text().splitlines(), [reached] * len(self.GATES))
                 self.assertEqual((bin / 'gates.txt').read_text().splitlines(),
                                  [f'-j1 {gate} SH4ZAM' for gate in self.GATES])
 
@@ -2490,6 +2505,109 @@ class Bytecode(unittest.TestCase):
         self.assertTrue(calls)
         for call in calls:
             self.assertNotRegex(call, r'(?<![\w(])python3(?![\w-])', call)
+
+
+# BUILT represents Japan. The US fixture changes the boot executable and main link.
+US_PROGRAM = b'the US program'
+US_LINK = bytes(63) + b'\x01'
+RELEASES = {
+    'config/regions.txt': (f'jp  0  Japanese  HDR-0165  {hashlib.sha256(bytes(64)).hexdigest()}\n'
+                           f'us  1  US  MK-51117  {hashlib.sha256(US_LINK).hexdigest()}\n'),
+    'config/jp-disc.sha256': f'{hashlib.sha256(ORIGINALS["orig/1ST_READ.BIN"]).hexdigest()}  1ST_READ.BIN\n',
+    'config/us-disc.sha256': f'{hashlib.sha256(US_PROGRAM).hexdigest()}  1ST_READ.BIN\n',
+}
+DEFINED = MOVED.replace('-cpu=sh4 -optimize=0', '-cpu=sh4 -define=DREAMCAST$(REGION_DEFINE)')
+OTHERS = ('orig/1ST_READ.BIN: it is 1ST_READ.BIN of the {} release, {}, and this build is of the {} release, {}: '
+          'give make REGION={} for that disc\n').format
+
+
+class Region(unittest.TestCase):
+    def test_refuses_a_release_the_table_does_not_name_before_it_writes_anything(self):
+        with checkout({**PINNED, **RELEASES}) as root:
+            for goals in ((), ('check',)):
+                with self.subTest(goals=goals):
+                    status, output = make(root, '-n', *goals, 'REGION=uk')
+                    self.assertNotEqual(status, 0, output)
+                    self.assertRegex(output, r'\AMakefile:\d+: \*\*\* REGION=uk: config/regions.txt names no such '
+                                             r'release; it names jp us\.  Stop\.\n\Z')
+            # jp beside another word is no release's name, whichever comes first
+            for given in ('jp us', 'us jp', 'jp jp', 'us eu'):
+                with self.subTest(given=given):
+                    status, output = make(root, '-n', 'check', f'REGION={given}')
+                    self.assertNotEqual(status, 0, output)
+                    self.assertIn(f'*** REGION={given}: config/regions.txt names no such release', output)
+            self.assertEqual(written(root), set())
+            self.assertEqual(make(root, 'help', 'REGION=uk')[0], 0)
+
+    def test_the_trees_own_release_reads_no_table_and_writes_no_sums(self):
+        for given in ((), ('REGION=jp',), ('REGION=',)):
+            with self.subTest(given=given), built('CC=true') as root:
+                self.assertEqual(make(root, 'check', 'CC=true', *given),
+                                 (0, '  sums   3 files match SHA256SUMS\n'))
+                self.assertFalse((root / 'build/sums').exists())
+                self.assertEqual((root / 'build/region.txt').read_text(), 'jp\n')
+
+    def test_holds_another_release_to_its_own_two_lines(self):
+        us, jp = ('US', 'MK-51117'), ('Japanese', 'HDR-0165')
+        with built('CC=true', files={**BUILT, **RELEASES}) as root:
+            # The cached Japanese link must fail the US checksum.
+            status, output = make(root, 'check', 'CC=true', 'REGION=us')
+            self.assertNotEqual(status, 0, output)
+            self.assertIn(f'{LINKS[0]}: FAILED\n', output)
+            sums = (root / 'build/sums/us.txt').read_text()
+            self.assertEqual(sums, BUILT['SHA256SUMS']
+                             .replace(hashlib.sha256(bytes(64)).hexdigest() + f'  {LINKS[0]}',
+                                      hashlib.sha256(US_LINK).hexdigest() + f'  {LINKS[0]}')
+                             .replace(hashlib.sha256(ORIGINALS['orig/1ST_READ.BIN']).hexdigest(),
+                                      hashlib.sha256(US_PROGRAM).hexdigest()))
+            (root / LINKS[0]).write_bytes(US_LINK)
+            self.assertEqual(make(root, 'check', 'CC=true', 'REGION=us'),
+                             (0, '  sums   3 files match build/sums/us.txt\n'))
+            # A Japanese verification stamp must not carry over to a US build.
+            status, output = make(root, 'CC=true', 'REGION=us')
+            self.assertNotEqual(status, 0, output)
+            self.assertIn('orig/1ST_READ.BIN: not the original file; replace it\n' + OTHERS(*jp, *us, 'jp'), output)
+            for path in ('orig/1ST_READ.BIN', 'build/1ST_READ.BIN'):
+                (root / path).write_bytes(US_PROGRAM)
+            status, output = make(root, 'CC=true', 'REGION=us')
+            self.assertEqual(status, 0, output)
+            self.assertTrue(output.endswith('  sums   5 files match build/sums/us.txt\n'), output)
+            status, output = make(root, 'CC=true')
+            self.assertNotEqual(status, 0, output)
+            self.assertIn('orig/1ST_READ.BIN: not the original file; replace it\n' + OTHERS(*us, *jp, 'us'), output)
+
+    def test_another_release_compiles_main_c_again_with_its_value_and_no_other_source(self):
+        files = {**BUILT, **RELEASES, 'config/compilers.mk': COMPILERS + DEFINED}
+        with built(files=files) as root:
+            status, output = make(root, '-n', 'all')
+            self.assertEqual(status, 0, output)
+            self.assertEqual([step for step in STEPS if step in output], [], output)
+            status, output = make(root, '-n', 'all', 'REGION=us')
+            self.assertEqual(status, 0, output)
+            self.assertEqual([step for step in STEPS if step in output], [MAIN_SHC, MAIN_LINK, MAIN_SPLICE], output)
+            compiles = [line for line in output.splitlines() if MAIN_SHC in line]
+            self.assertEqual(len(compiles), 1, output)
+            self.assertIn(' -define=DREAMCAST,REGION=1', compiles[0])
+            self.assertIn('"orig/1ST_READ.BIN"\' build/sums/us.txt | sha256sum -c', output)
+            self.assertNotIn('"orig/SONIC2/STG13.PRS"', output)
+
+    def test_the_trees_routes_give_main_c_alone_the_define_and_the_games_flags_without_it(self):
+        flags = ("route:\n\t@printf '%s\\n' '$(region.sources)' '$(filter src/main.c,$(game.sources))' "
+                 "'$(region.release) $(region.includes)' '$(game.release) $(game.includes)' '$(region.flags)' "
+                 "'$(game.flags)'")
+        with checkout({'config/compilers.mk': (ROOT / 'config/compilers.mk').read_text()}) as root:
+            for define, added in (('', ''), ('REGION_DEFINE=,REGION=2', ',REGION=2')):
+                with self.subTest(define=define):
+                    status, output = make(root, '-f', 'config/compilers.mk', '--eval', flags, *filter(None, [define]),
+                                          'route')
+                    self.assertEqual(status, 0, output)
+                    sources, in_game, route, game_route, region_flags, game_flags = output.splitlines()
+                    self.assertEqual((sources, in_game, route), ('src/main.c', '', game_route))
+                    self.assertIn(' -define=DREAMCAST ', game_flags + ' ')
+                    self.assertEqual(region_flags,
+                                     game_flags.replace('-define=DREAMCAST', '-define=DREAMCAST' + added))
+        self.assertIn('region', re.search(r'^ROUTES := (.*)$', (ROOT / 'config/compilers.mk').read_text(),
+                                          re.M)[1].split())
 
 
 class Quiet(unittest.TestCase):
