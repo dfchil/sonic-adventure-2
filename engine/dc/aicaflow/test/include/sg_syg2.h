@@ -1,7 +1,7 @@
 /* the PC test's stand-in for Shinobi's G2 library */
 #ifndef FAKE_SG_SYG2_H
 #define FAKE_SG_SYG2_H
-#include <sg_xpt.h>
+#include "sg_xpt.h"
 
 typedef enum {
     SYE_G2_ERR_NOTHING,

@@ -2,7 +2,7 @@
  * mask register the layer writes */
 #ifndef FAKE_SG_CHAIN_H
 #define FAKE_SG_CHAIN_H
-#include <sg_xpt.h>
+#include "sg_xpt.h"
 
 #define SYD_CHAIN_EVENT_IML4_EXT 0x0b00
 typedef Uint32 SYCHAIN;
