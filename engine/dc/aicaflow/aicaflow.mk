@@ -1,0 +1,76 @@
+# Builds AICAflow's SH4 library and its Shinobi layer with the port's flags,
+# from the tree's root:
+#
+#   make -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=/path/to/AICAflow
+#
+# make dc doesn't read this file, and no image links what it builds. The
+# check goal runs the layer on the PC, against a stand-in for the SDK over
+# AICAflow's software sound chip (test/fake_shinobi.c)
+AICAFLOW ?= $(error set AICAFLOW to an AICAflow checkout)
+SH_ELF ?= tools/sh-elf
+OUT ?= build/aicaflow
+
+# config/gcc.mk, whose GCCFLAGS the port's objects take, needs this
+quoted = '$(subst ','\'',$1)'
+include config/gcc.mk
+
+LAYER := engine/dc/aicaflow
+AF := $(AICAFLOW)/driver
+AF_INCLUDES := -I$(AF)/host/shim -I$(AF)/sh4/include -I$(AF)/include -I$(AF)/format/include
+# the SH4 library's sources, less dsp_prefabs.c: its effects are computed
+# with a C library's math, and nothing else here calls it
+AF_SOURCES := $(addprefix $(AF)/sh4/src/,allocator.c bank.c dma.c dsp.c dsp_scene.c flow.c instance.c \
+	ipc.c scene.c stream.c) $(AF)/format/src/codec.c $(AF)/common/firmware.c
+SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c
+OBJECTS := $(addprefix $(OUT)/,$(notdir $(SOURCES:.c=.o)))
+DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO
+FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES)
+
+all: $(OUT)/libaicaflow.a
+
+$(OUT):
+	mkdir -p $@
+
+define compile
+$(OUT)/$(notdir $(1:.c=.o)): $1 $(wildcard $(LAYER)/*.h $(LAYER)/include/*.h $(AF)/*/include/aicaflow/*.h \
+		$(AF)/include/aicaflow/*.h $(AF)/sh4/src/*.h $(AF)/host/shim/*.h) | $(OUT)
+	$(SH_ELF)/bin/sh-elf-gcc $$(FLAGS) -frandom-seed=$(notdir $1) -c $$< -o $$@
+endef
+$(foreach source,$(SOURCES),$(eval $(call compile,$(source))))
+
+$(OUT)/libaicaflow.a: $(OBJECTS)
+	rm -f $@
+	$(SH_ELF)/bin/sh-elf-gcc-ar rcsD $@ $(OBJECTS)
+
+# The same sources and the layer on the PC, running AICAflow's console checks.
+# The software chip is AICAflow's PC backend with its platform calls renamed,
+# so that the layer's own take their place
+HOSTCC ?= cc
+CHECKS := check_commands check_banks check_scenes check_song check_timer check_stream
+PLATFORM_CALLS := g2_read_32 g2_write_32 spu_disable spu_enable spu_memload spu_memset spu_dma_transfer \
+	asic_request_threaded_handler asic_remove_handler asic_enable asic_disable thd_pass thd_sleep \
+	timer_ms_gettime64
+HOST := $(OUT)/host
+HOSTFLAGS := -std=gnu2x -O1 -g -Wall -Werror -D_GNU_SOURCE -fno-strict-aliasing -pthread
+CHIP_FLAGS := $(HOSTFLAGS) $(foreach call,$(PLATFORM_CALLS),-Dafx_host_$(call)=chip_$(call)) \
+	-I$(AF)/host/emu -I$(AF)/host/include -I$(AF)/host/src $(AF_INCLUDES)
+
+$(HOST):
+	mkdir -p $@
+
+check: | $(HOST)
+	$(MAKE) -C $(AICAFLOW)/driver/host $(CHECKS:%=build/test/src/%.c)
+	cd $(HOST) && for source in $(abspath $(AF)/host/emu/aica.c $(AF)/host/src/firmware.c \
+			$(AF)/host/src/platform.c); do \
+		$(HOSTCC) $(subst -I$(AF),-I$(abspath $(AF)),$(CHIP_FLAGS)) -c $$source || exit 1; done
+	for name in $(CHECKS); do \
+		$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -Wno-unused-function -DAFX_HOST_THREADS=0 \
+			-DAFX_VALIDATE_ASSETS=0 -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
+			$(AF)/host/build/test/src/$$name.c $(AF_SOURCES) $(AF)/sh4/src/dsp_prefabs.c $(LAYER)/aicaflow_shinobi.c \
+			$(LAYER)/test/fake_shinobi.c $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
+			-lm -o $(HOST)/$$name && echo "== $$name" && $(HOST)/$$name || exit 1; done
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: all check clean
