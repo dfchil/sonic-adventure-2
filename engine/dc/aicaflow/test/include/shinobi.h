@@ -2,7 +2,7 @@
  * its heap gives blocks on 32 bytes, as Shinobi's does */
 #ifndef FAKE_SHINOBI_H
 #define FAKE_SHINOBI_H
-#include <sg_xpt.h>
+#include "sg_xpt.h"
 #include <stddef.h>
 #include <stdlib.h>
 

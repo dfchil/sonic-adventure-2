@@ -17,8 +17,8 @@
 #include <sg_xpt.h>
 #include <shinobi.h>
 #include <stdlib.h>
-#include <string.h>
-#include <malloc.h>
+/* by its path, as the AICAflow sources find it under this directory */
+#include "include/malloc.h"
 
 #define SOUND_REG(offset) (0xa0700000U + (offset))
 #define SOUND_RAM 0xa0800000U
@@ -360,7 +360,7 @@ void afx_host_thd_sleep(uint32_t milliseconds)
     } while (afx_host_timer_ms_gettime64() - start <= milliseconds);
 }
 
-/* the SDK's C library has neither of the two below.
+/* the SDK's C library has no memalign.
  *
  * Shinobi's heap gives blocks on 32 bytes, which is all AICAflow asks. a
  * program that gives the heap's calls functions of its own may not, and then
@@ -374,16 +374,4 @@ void *memalign(size_t alignment, size_t size)
         block = NULL;
     }
     return block;
-}
-
-void *memchr(const void *s, int c, size_t n)
-{
-    const unsigned char *p = s;
-
-    for (; n != 0; n--, p++) {
-        if (*p == (unsigned char)c) {
-            return (void *)p;
-        }
-    }
-    return NULL;
 }

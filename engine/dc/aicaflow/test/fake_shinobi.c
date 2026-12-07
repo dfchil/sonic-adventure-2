@@ -4,10 +4,12 @@
  */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
 
-#include <machine.h>
-#include <sg_chain.h>
-#include <sg_syg2.h>
-#include <shinobi.h>
+/* the stand-ins, by their paths, and the KOS calls of the checks this runs */
+#include "include/kos.h"
+#include "include/machine.h"
+#include "include/sg_chain.h"
+#include "include/sg_syg2.h"
+#include "include/shinobi.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -34,8 +36,8 @@ void chip_asic_enable(uint16_t code, uint8_t level);
 void chip_asic_disable(uint16_t code, uint8_t level);
 int check_main(void);
 
-static _Thread_local int imask;
-static _Thread_local int dma_end_pending;
+static int imask;
+static int dma_end_pending;
 static SYE_G2_CALLBACK_FUNC dma_callback;
 static void *dma_arg;
 static const void *dma_source;
