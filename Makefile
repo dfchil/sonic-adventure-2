@@ -29,11 +29,15 @@ RELEASES := R08 R11 R13 R26 R32
 ## V=1: print commands, and each image's bytes by what writes them
 VERBOSE := $(filter-out 0,$(V))
 Q := $(if $(VERBOSE),,@)
+# $1 as one shell word, whatever it holds, as a person's .gdi name may
+quoted = '$(subst ','\'',$1)'
+## PYTHON=path: run this Python interpreter instead of python3
+python_cmd := $(if $(value PYTHON),$(call quoted,$(value PYTHON)),python3)
 # Python bytecode for tools/ goes under build/, not beside the sources. make
 # before 4.4 passes no exported variable to $(shell), so a $(shell) that runs
 # Python sets it there too
 export PYTHONPYCACHEPREFIX := build/pycache
-python := PYTHONPYCACHEPREFIX=$(PYTHONPYCACHEPREFIX) python3
+python := PYTHONPYCACHEPREFIX=$(PYTHONPYCACHEPREFIX) $(python_cmd)
 
 # Stop before a goal runs on a host that lacks what it needs, and name what
 # it lacks; README.md#build lists it. A goal that names a file gets no check
@@ -68,26 +72,8 @@ ifneq ($(filter $(MATCHING_GOALS),$(GOALS)),)
 $(error $(call no_shc,$(filter $(MATCHING_GOALS),$(GOALS))))
 endif
 endif
-# A python3 can be a shim that finds which Python to run and then runs it,
-# as pyenv's is: on a Mac its scripts take some 0.6 s each time, and a build
-# runs Python some 4000 times. Where python3 isn't the interpreter it runs,
-# and it put that interpreter's directory first in the PATH it gave it, as
-# pyenv exec does, make's PATH takes it first too, so each later python3
-# starts the interpreter itself. A $(shell) before make 4.4 gets no exported
-# variable, so python names the interpreter too. The shell finds python3,
-# as the interpreter's PATH is the shim's. A directory with a space in its
-# name stays out
-python_found := $(shell $(python) -c 'import os, sys; here = os.path.dirname(sys.executable); \
-	interpreter = os.path.join(here, os.path.basename(sys.argv[1])); \
-	first = os.environ.get("PATH", "").split(os.pathsep)[0]; \
-	shim = first == here and os.path.isfile(interpreter) and not os.path.samefile(sys.argv[1], interpreter); \
-	print(sys.version_info >= (3, 8), here if shim and " " not in here else "")' "$$(command -v $(lastword $(python)))")
-ifneq ($(firstword $(python_found)),True)
-$(error the build needs Python 3.8 or later, as python3)
-endif
-ifneq ($(word 2,$(python_found)),)
-export PATH := $(word 2,$(python_found)):$(PATH)
-python := PYTHONPYCACHEPREFIX=$(PYTHONPYCACHEPREFIX) $(word 2,$(python_found))/python3
+ifneq ($(shell $(python) -c 'import sys; print(sys.version_info >= (3, 8))'),True)
+$(error the build needs Python 3.8 or later, as $(or $(value PYTHON),python3))
 endif
 # On its command line make takes the settings make help lists, and no other
 # variable. Each setting changes no output, or make stamps or sums what it
@@ -97,7 +83,7 @@ endif
 # would not say so. The settings are spelt out in the check, not kept in a
 # variable a command line could widen, and override keeps a command line's
 # UNLISTED from emptying the check's, while it is named among the unlisted
-override UNLISTED := $(filter-out CC WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES REGION V HUNG \
+override UNLISTED := $(filter-out CC PYTHON WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES REGION V HUNG \
 	GRACE SOURCE FETCH_TIMEOUT,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
 ifneq ($(UNLISTED),)
 $(error $(UNLISTED): make takes no such setting; make help lists those it takes)
@@ -334,8 +320,6 @@ define newline
 
 
 endef
-# $1 as one shell word, whatever it holds, as a person's .gdi name may
-quoted = '$(subst ','\'',$1)'
 # Print a step's status line: its label, $1, padded to the longest label's
 # six characters, then $2 as given. tools/splice.py prints its line in this
 # column too
@@ -431,12 +415,12 @@ endif
 ## build every binary and check each against its release's sums
 all: $(REBUILT) $(STUB_LINKS)
 ifneq ($(BODY_LINKS),)
-	$(Q)python3 tools/body_links.py
+	$(Q)$(python_cmd) tools/body_links.py
 	$(file >build/body-links.txt,$(BODY_LINKS) $(STUB_LINKS))
 	$(Q)awk 'NR == FNR {for (i=1; i<=NF; i++) full[$$i]=1; next} $$2 in full' build/body-links.txt $(SUMS) | sha256sum -c --quiet -
 endif
 	$(file >build/expected.txt,$(EXPECTED))
-	$(Q)python3 tools/sums.py build/expected.txt
+	$(Q)$(python_cmd) tools/sums.py build/expected.txt
 	$(Q)awk '$$2 ~ "^orig/" { sub("^orig", "build", $$2); print $$1 "  " $$2 }' $(SUMS) | sha256sum -c --quiet -
 	@$(call status,sums,$(words $(EXPECTED)) files match $(SUMS))
 
@@ -448,13 +432,13 @@ check: $(CHECK_LINKS) $(MEASURED:.txt=.ok)
 	$(if $(ORPHAN_BINDINGS),$(error $(ORPHAN_BINDINGS): bindings without a native body source))
 	$(if $(ORPHAN_OFFSETS),$(error $(ORPHAN_OFFSETS): offsets without a body source; run make offsets))
 	$(file >build/check-expected.txt,$(EXPECTED))
-	$(Q)python3 tools/sums.py build/check-expected.txt
+	$(Q)$(python_cmd) tools/sums.py build/check-expected.txt
 	$(file >build/checked.txt,$(CHECK_LINKS))
 	$(Q)awk 'NR == FNR {for (i=1; i<=NF; i++) check[$$i]=1; next} $$2 in check' build/checked.txt $(SUMS) | sha256sum -c --quiet -
 	@$(call status,sums,$(words $(CHECK_LINKS)) files match $(SUMS))
-	$(Q)python3 tools/splice.py --check
-	$(Q)python3 tools/names.py
-	$(Q)python3 tools/progress.py --check
+	$(Q)$(python_cmd) tools/splice.py --check
+	$(Q)$(python_cmd) tools/names.py
+	$(Q)$(python_cmd) tools/progress.py --check
 
 ## link each binary whole, and compare it with its splice
 relink: $(RELINKED)
@@ -483,9 +467,9 @@ ifneq ($(origin SH_ELF),file)
 	$(Q)test -f $(call quoted,$(or $(SH4ZAM),tools/sh4zam))/include/sh4zam/shz_xmtrx.h || \
 		{ echo "make test needs SH4ZAM headers. Run make tools/sh4zam/fetched.txt or set SH4ZAM." >&2; exit 1; }
 endif
-	$(Q)MAKE=$(call quoted,$(running_make)) PYTHONPATH=tools:tests python3 -m unittest discover -s tests \
+	$(Q)MAKE=$(call quoted,$(running_make)) PYTHONPATH=tools:tests $(python_cmd) -m unittest discover -s tests \
 		$(if $(VERBOSE),-v,-q)
-	$(Q)python3 tools/vendor.py --check
+	$(Q)$(python_cmd) tools/vendor.py --check
 
 # Lint what changed since the last run that passed: clang-format the files
 # edited since, or all of them when the style or the tool changes, and
@@ -501,7 +485,7 @@ format: | $(LLVM)/clang-format
 
 ## list the open assembly, and count the @asm tags by kind
 review:
-	$(Q)python3 tools/tags.py --review $(C_FILES) $(ASM_SOURCES)
+	$(Q)$(python_cmd) tools/tags.py --review $(C_FILES) $(ASM_SOURCES)
 
 COMPILE_FLAGS := $(file <compile_flags.txt)
 # $(call compile_arguments,FILE,SOURCES) is the command that compiles FILE,
@@ -534,8 +518,8 @@ stub-includes: $(foreach s,$(BODY_C),$(call body_includes,$s,build/stub))
 # links make check builds
 ## report what writes the code, and write README.md's numbers
 progress: $(CHECK_LINKS)
-	$(Q)python3 tools/progress.py
-	$(Q)python3 tools/progress.py --write
+	$(Q)$(python_cmd) tools/progress.py
+	$(Q)$(python_cmd) tools/progress.py --write
 
 ## remove build/
 clean:
@@ -686,7 +670,7 @@ endif
 $(LINKS): build/link/%.bin: $$(call object,$$*) build/link/%.rows tools/link.py tools/sysrof.py tools/config.py tools/tool_process.py \
 		$(R32_ID)
 	@$(call status,link,$@)
-	$(Q)python3 tools/link.py $< $(call image,$*)
+	$(Q)$(python_cmd) tools/link.py $< $(call image,$*)
 # An empty recipe lets a link's rows go missing without stopping make: the
 # link, which depends on them, then runs again and writes them
 $(LINKS:.bin=.rows): ;
@@ -706,7 +690,7 @@ SPLICE_TOOLS := tools/splice.py tools/body_data.py tools/body_bindings.py tools/
 # such a row's start
 pool_tables = $(shell awk '{sub(/\043.*/, "")} FNR == NR {if ($$1 == "disc" && $$2 == "C" && $$3 ~ /[048c]$$/) {start[$$3]; starts++}; next} \
     ($$1 in start) && $$2 == "layout" {print "layouts/" $$3 ".txt"} END {if (starts) print "config/$1/data.txt"}' config/$1/splits.txt config/$1/data.txt)
-splice = python3 tools/splice.py $1 $< $@ $(if $(VERBOSE),--verbose)
+splice = $(python_cmd) tools/splice.py $1 $< $@ $(if $(VERBOSE),--verbose)
 # The tables image $1's splice reads where the image has them: its fill, and
 # with it its bounds. Its whole link reads its names and its bounds
 splice_tables = $(if $(wildcard config/$1/fill.txt),config/$1/fill.txt $(wildcard config/$1/bounds.txt))
@@ -731,10 +715,10 @@ define relinked
 build/relink/$1.bin: build/$(2:.PRS=.BIN) $(call original,$2) config/$1/splits.txt $(call relink_tables,$1) \
 		config/1st_read/symbols.txt $(RELINK_TOOLS) $(R32_ID)
 	@$$(call status,relink,$$@)
-	$$(Q)python3 tools/relink.py $1 $(firstword $(call original,$2)) build/$(2:.PRS=.BIN) $$(if $$(VERBOSE),--verbose)
+	$$(Q)$$(python_cmd) tools/relink.py $1 $(firstword $(call original,$2)) build/$(2:.PRS=.BIN) $$(if $$(VERBOSE),--verbose)
 build/relink/$1/fixed.txt: build/relink/$1.bin config/kept.txt tools/kept.py
 	@$$(call status,shift,$$@)
-	$$(Q)python3 tools/relink.py --shift $1 $(firstword $(call original,$2)) build/$(2:.PRS=.BIN) \
+	$$(Q)$$(python_cmd) tools/relink.py --shift $1 $(firstword $(call original,$2)) build/$(2:.PRS=.BIN) \
 		$$(if $$(VERBOSE),--verbose)
 endef
 $(foreach i,$(IMAGES),$(eval $(call relinked,$(firstword $(subst :, ,$i)),$(lastword $(subst :, ,$i)))))
@@ -767,7 +751,7 @@ build/%.PRS: build/%.BIN build/prskit
 
 # Recheck the cached boot executable when REGION changes. The SONIC2/ files
 # have the same hashes across releases.
-another_release = python3 tools/regions.py --whose $1 --for $(or $(FOREIGN),jp)
+another_release = $(python_cmd) tools/regions.py --whose $1 --for $(or $(FOREIGN),jp)
 .PRECIOUS: build/verified/%.ok
 build/verified/%.ok: orig/% SHA256SUMS
 	$(Q)mkdir -p $(@D)
@@ -865,7 +849,7 @@ endif
 ## build and check SOURCE: its links, its words and its hashes
 source: $(SOURCE_LINKS) $(if $(SOURCE_LACKS),,$(foreach f,$(SOURCE_FILES),$(call original,$f)))
 	$(Q)$(if $(SOURCE_LACKS),echo 'make source counts no words: orig/ lacks $(firstword $(SOURCE_LACKS:orig/%=%))', \
-		for i in $(SOURCE_IMAGES); do python3 tools/words.py $$i $(SOURCE) || [ $$? = 3 ] || exit 1; done)
+		for i in $(SOURCE_IMAGES); do $(python_cmd) tools/words.py $$i $(SOURCE) || [ $$? = 3 ] || exit 1; done)
 	$(Q)$(if $(SOURCE_LISTED),printf '%s\n' $(SOURCE_LISTED) | \
 		awk 'NR == FNR { listed[$$1]; next } $$2 in listed' - $(SUMS) | sha256sum -c --quiet -)
 	@$(call status,sums,$(words $(SOURCE_LISTED)) of $(words $(SOURCE_LINKS)) links match $(SUMS))
@@ -876,7 +860,7 @@ source: $(SOURCE_LINKS) $(if $(SOURCE_LACKS),,$(foreach f,$(SOURCE_FILES),$(call
 # prerequisites too: adding or removing a file reruns it
 VENDORED := gdi prskit shckit
 build/tools/vendored.ok: tools/SHA256SUMS $(VENDORED:%=tools/%) $(wildcard $(VENDORED:%=tools/%/*)) tools/vendor.py tools/tool_process.py
-	$(Q)python3 tools/vendor.py --check
+	$(Q)$(python_cmd) tools/vendor.py --check
 	$(Q)mkdir -p $(@D) && touch $@
 
 # CC builds the vendored tools, and writes each C object's and lint target's
@@ -974,7 +958,7 @@ $(CLANG_TOOLS) &: $(if $(UNINSTALLED),FORCE)
 	@$(call status,fetch,$(CLANG_TIDY_WHEEL))
 	$(Q)$(call fetch,https://files.pythonhosted.org/packages/py2.py3/c/clang-tidy/$(notdir $(CLANG_TIDY_WHEEL)),$(CLANG_TIDY_WHEEL))
 	@$(call status,venv,tools/llvm)
-	$(Q)python3 -m venv tools/llvm
+	$(Q)$(python_cmd) -m venv tools/llvm
 	$(Q)rm -f $(INSTALLED)
 	$(Q)$(LLVM)/pip install -q --no-index --no-deps --force-reinstall $(CLANG_FORMAT_WHEEL) $(CLANG_TIDY_WHEEL)
 	$(Q)rm $(CLANG_FORMAT_WHEEL) $(CLANG_TIDY_WHEEL)
@@ -1004,7 +988,7 @@ vfs = {"version": 0, "use-external-names": false, \
 # body_data.py --lint writes it (with_bodies). The overlay puts that copy
 # at the source's path, so the source's quoted includes resolve from its
 # own directory, and a warning names the source's path and line
-tidy_includes = python3 tools/body_data.py $(TIDY_BODY_ROOT) $< $(@:.tidy=) --lint && \
+tidy_includes = $(python_cmd) tools/body_data.py $(TIDY_BODY_ROOT) $< $(@:.tidy=) --lint && \
 	printf '%s\n' '$(call vfs,$<,$(@:.tidy=))' > $(@:.tidy=.vfs) && \
 	$(LLVM)/clang-tidy --quiet --checks='-*,misc-include-cleaner' --vfsoverlay=$(@:.tidy=.vfs) $< \
 	    --extra-arg-before=-I$(TIDY_BODY_ROOT)
@@ -1032,12 +1016,12 @@ endif
 build/lint/decls.ok: $(C_FILES) tools/decls.py tools/split.py tools/csource.py tools/inline.py tools/guards.py \
 		tools/config.py tools/layout.py
 	@$(call status,decls,$(words $(C_FILES)) files)
-	$(Q)python3 tools/decls.py $(C_FILES)
+	$(Q)$(python_cmd) tools/decls.py $(C_FILES)
 	$(Q)mkdir -p $(@D) && touch $@
 
 build/lint/guards.ok: $(C_FILES) tools/guards.py tools/csource.py tools/inline.py tools/config.py tools/layout.py
 	@$(call status,guards,$(words $(C_FILES)) files)
-	$(Q)python3 tools/guards.py $(C_FILES)
+	$(Q)$(python_cmd) tools/guards.py $(C_FILES)
 	$(Q)mkdir -p $(@D) && touch $@
 
 # tools/asms.py reads config/asms.txt for the reason each asm statement that
@@ -1046,7 +1030,7 @@ build/lint/guards.ok: $(C_FILES) tools/guards.py tools/csource.py tools/inline.p
 build/lint/asms.ok: $(C_FILES) config/asms.txt tools/asms.py tools/csource.py tools/inline.py tools/config.py \
 		tools/layout.py
 	@$(call status,asms,$(words $(C_FILES)) files)
-	$(Q)python3 tools/asms.py --all $(C_FILES)
+	$(Q)$(python_cmd) tools/asms.py --all $(C_FILES)
 	$(Q)mkdir -p $(@D) && touch $@
 
 # tools/tags.py reads every image's tables for the addresses a tag cites. A
@@ -1055,7 +1039,7 @@ build/lint/asms.ok: $(C_FILES) config/asms.txt tools/asms.py tools/csource.py to
 build/lint/tags.ok: $(C_FILES) $(ASM_SOURCES) $(TAG_TABLES) build/lint/tables.txt \
 		tools/tags.py tools/inline.py tools/split.py tools/csource.py tools/guards.py tools/config.py tools/layout.py
 	@$(call status,tags,$(words $(C_FILES) $(ASM_SOURCES)) files)
-	$(Q)python3 tools/tags.py $(C_FILES) $(ASM_SOURCES)
+	$(Q)$(python_cmd) tools/tags.py $(C_FILES) $(ASM_SOURCES)
 	$(Q)mkdir -p $(@D) && touch $@
 
 # shckit holds each assembly source to its check and to its lint
@@ -1170,7 +1154,8 @@ accept:
 		echo "build/accept.txt: the tree differs from $$commit"; exit 1; fi; \
 	for gate in $(ACCEPT_GATES); do \
 		printf '  %-6s %s\n' gate "$(ACCEPT_MAKE) $$gate"; \
-		env $(addprefix -u ,$(ACCEPT_UNSET)) $(ACCEPT_DISC) $(ACCEPT_MAKE) $$gate; status=$$?; \
+		env $(addprefix -u ,$(ACCEPT_UNSET)) $(ACCEPT_DISC) $(if $(value PYTHON),PYTHON=$(python_cmd)) \
+			$(ACCEPT_MAKE) $$gate; status=$$?; \
 		echo "gate     $$status  $(ACCEPT_MAKE) $$gate" >> build/accept.txt || exit 1; \
 		[ $$status = 0 ] || exit $$status; \
 	done; \

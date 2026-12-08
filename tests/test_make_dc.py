@@ -302,7 +302,8 @@ class Host(unittest.TestCase):
         files = {**SOURCES, 'config/terrain.ld': '', 'sh-elf/bin/sh-elf-ld': AS,
                  'config/dreamcast.mk': NEEDS['config/dreamcast.mk'] + 'DC_TERRAIN_LAYOUT := config/terrain.ld\n'}
         linked = replace('config/dc_links.mk', '-EL -r -T $(DC_TERRAIN_LAYOUT)', '-EL -r -s -T $(DC_TERRAIN_LAYOUT)')
-        counted = replace('config/dc_links.mk', '$$(Q)python3 tools/census.py', '$$(Q)python3 -B tools/census.py')
+        counted = replace('config/dc_links.mk', '$$(python_cmd) tools/census.py',
+                          '$$(python_cmd) -B tools/census.py')
         edits = [('a comment', append('config/dc_links.mk', '# a comment\n'), False),
                  ("the terrain's link", linked, True), ("the census's command", counted, True)]
         for name, edit, runs in edits:
@@ -456,9 +457,9 @@ class Compile(unittest.TestCase):
             assembled = (root / 'build/dc/modules/stg13/b.cmd').read_text()
             split_c = (root / 'build/dc/src/main.cmd').read_text()
         for text in (assembled, split_c):
-            self.assertIn('python3 tools/tags.py --abi', text)
+            self.assertIn('$(python_cmd) tools/tags.py --abi', text)
         self.assertIn('build/shckit translate -o build/dc/$*.s $<', assembled)
-        self.assertIn('python3 tools/split.py', split_c)
+        self.assertIn('$(python_cmd) tools/split.py', split_c)
 
     def test_translates_no_text_where_every_body_is_shcs(self):
         with stood_in({'src/main.c': SHCS}) as root:

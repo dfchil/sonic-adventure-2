@@ -278,7 +278,7 @@ $(DC_COMPILED:.o=.d): ;
 # it fails unless config/gcc.mk's CONTRACTS names it, with how GCC's callers
 # meet its contract (PORTS.md#inline-assembly). ABI_NEEDS is what the check
 # reads
-abi = python3 tools/tags.py --abi $(addprefix --contract ,$(call contracts,$<)) $<
+abi = $(python_cmd) tools/tags.py --abi $(addprefix --contract ,$(call contracts,$<)) $<
 ABI_NEEDS := tools/tags.py tools/split.py tools/inline.py tools/csource.py tools/guards.py tools/config.py
 
 # GCC compiles each route's C sources with the route's include directories
@@ -289,7 +289,7 @@ ABI_NEEDS := tools/tags.py tools/split.py tools/inline.py tools/csource.py tools
 # to include. Where every body lies on the matching side of a guard, the
 # text is empty. shckit refuses an empty text, so the split translates none,
 # and the C includes none
-split = $(abi) && python3 tools/split.py $< $(@:.o=.c) $(@:.o=_inline.src) && \
+split = $(abi) && $(python_cmd) tools/split.py $< $(@:.o=.c) $(@:.o=_inline.src) && \
 	if [ -s $(@:.o=_inline.src) ]; then build/shckit translate -o $(@:.o=_inline.s) $(@:.o=_inline.src); \
 	else rm -f $(@:.o=_inline.s); fi
 SPLIT_NEEDS := $(ABI_NEEDS) build/shckit
@@ -336,7 +336,7 @@ build/dc/$(1:.c=.o) build/dc/check/$(1:.c=.o): build/dc/$(1:.c=.lists.c)
 build/dc/$(1:.c=.lists.c): $1 $(wildcard offsets/$(basename $1).txt) $(call body_binding_inputs,$1) \
 		$(body_headers.$1) $(POLYGON_LISTS)
 	@$$(call status,lists,$1)
-	$$(Q)python3 tools/polygon_lists.py $1 $$@
+	$$(Q)$$(python_cmd) tools/polygon_lists.py $1 $$@
 endef
 $(foreach s,$(DC_BODY_OBJ:build/dc/%.o=%.c),$(eval $(call dc_body,$s)))
 endif
@@ -480,7 +480,7 @@ $(eval dc_content_inputs.$1 := config/$(DC_MAIN)/symbols.txt $(CONTENT_TOOLS) \
 $(if $(DC_GOALS),$(shell mkdir -p build/dc/content)$(call keep,build/dc/content/$1.in,$(dc_content_inputs.$1))$(call \
 	keep,build/dc/content/$1.cmd,$(GAS_CHECKS) $(value dc_content_as)))
 build/dc/content/$1.s: $(call original,$2) build/dc/content/$1.in $(dc_content_inputs.$1)
-	$$(Q)python3 tools/content.py $1 $$< $$@
+	$$(Q)$$(python_cmd) tools/content.py $1 $$< $$@
 build/dc/content/$1.o: build/dc/content/$1.s $(call original,$2) build/dc/content/$1.cmd $(GCC_ID)
 	@$$(call status,as,$$@)
 	$$(Q)$$(dc_content_as)
@@ -615,7 +615,7 @@ $(call keep,build/dc/chao/read.txt,$(CHAO_READ))
 endif
 $(CHAO_CHECK): build/dc/chao/read.txt $(CHAO_READ) build/prskit tools/check_chao_banks.py tools/chao_banks.py \
 		tools/config.py tools/tool_process.py config/chao/symbols.txt config/chaostgrace/symbols.txt
-	$(Q)mkdir -p $(@D) && python3 tools/check_chao_banks.py $(CHAO_READ) --prskit build/prskit > $@
+	$(Q)mkdir -p $(@D) && $(python_cmd) tools/check_chao_banks.py $(CHAO_READ) --prskit build/prskit > $@
 	@printf '  %-6s %s\n' chao "$$(cat $@)"
 endif
 
@@ -648,11 +648,11 @@ $(call keep,build/dc/addresses/gen.txt,$(ADDRESS_GEN))
 endif
 build/dc/addresses/stub.ok: build/dc/addresses/stub.txt $(ADDRESS_STUB) $(ADDRESS_NEEDS)
 	@$(call status,addrs,config/addresses.txt)
-	$(Q)python3 tools/addresses.py --bodies $< && touch $@
+	$(Q)$(python_cmd) tools/addresses.py --bodies $< && touch $@
 build/dc/addresses/gen.ok: build/dc/addresses/gen.txt $(ADDRESS_GEN) $(ADDRESS_NEEDS) \
 		$(CONTENT_IMAGES:%=build/dc/content/%.s)
 	@$(call status,addrs,config/addresses.txt)
-	$(Q)python3 tools/addresses.py --bodies $< $(CONTENT_IMAGES:%=build/dc/content/%.s) && touch $@
+	$(Q)$(python_cmd) tools/addresses.py --bodies $< $(CONTENT_IMAGES:%=build/dc/content/%.s) && touch $@
 
 # make dc builds every object, the archives and each image's census, and
 # checks the Chao archives and the addresses
@@ -700,7 +700,7 @@ dc-check: build/dc/check.txt build/dc/addresses/stub.ok
 		END { for (n = 1; n <= rows; n++) if ((n in name) && !((image[n] " " name[n]) in held)) { \
 			print ARGV[1] ":" n ": " name[n] ": the census of " image[n] " holds no such name"; failed = 1 } \
 			exit failed }' config/imports.txt $(DC_CHECK_REPORTS)
-	$(Q)$(foreach i,$(CONTENT_IMAGES),python3 tools/content.py $i &&) :
+	$(Q)$(foreach i,$(CONTENT_IMAGES),$(python_cmd) tools/content.py $i &&) :
 	@printf '  %-6s %s names in %s censuses, %s of them distinct\n' census \
 		"$$(cat $(DC_CHECK_REPORTS) | wc -l | tr -d ' ')" $(words $(DC_IMAGES)) \
 		"$$(cat $(DC_CHECK_REPORTS) | sort -u | wc -l | tr -d ' ')"
