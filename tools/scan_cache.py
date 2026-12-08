@@ -9,11 +9,12 @@ second change of the same size: then the digest decides, as git's index
 does for a racily clean file.
 
 The whole store holds while each directory of the tree, but build/, .git/,
-orig/ and Python's caches, has the modification time it had, and each of
-tools/'s Python files the digest it had. So a file made, removed or renamed
-in the tree, which a search for an include could find, drops the store, as
-does a change to the scanning code. A directory's time taken within RACY_NS
-of its change is no time the next run can match. A store that can't be
+orig/ and Python's caches, holds the names it held, and each of tools/'s
+Python files has the digest it had. So a file made, removed or renamed in
+the tree, which a search for an include could find, drops the store, as
+does a change to the scanning code, but a file git or an editor writes
+again in place of itself, which changes its directory's modification time,
+doesn't. A store that can't be
 read is empty, and one that can't be written is lost, so either costs a
 full scan and no more. A store goes only into a directory there already, so
 that a scan writes nothing under build/ that make itself didn't make, as a
@@ -27,7 +28,7 @@ import time
 from config import save
 
 # the stores' shape, so that a store of another reads as empty
-VERSION = 1
+VERSION = 2
 SKIPPED = {'build', '.git', 'orig'}
 CACHES = '__pycache__'
 RACY_NS = 2_000_000_000
@@ -62,15 +63,15 @@ def stamp(seen):
 
 
 def tree():
-    """The modification time of each directory of the tree but the skipped
-    ones, or a mark no other run gives for one too new to tell a change by,
-    and the digest of each of tools/'s Python files, by path."""
+    """The digest of the names in each directory of the tree but the skipped
+    ones, and the digest of each of tools/'s Python files, by path."""
     # New headers outside the walked directories can change include resolution.
     found = {}
-    for top, directories, _ in os.walk('.'):
+    for top, directories, files in os.walk('.'):
+        names = '\0'.join(sorted(name for name in directories + files if name != CACHES))
         directories[:] = [name for name in directories
                           if name != CACHES and (top != '.' or name not in SKIPPED)]
-        found[top] = settled(os.stat(top).st_mtime_ns) or f'racy {os.getpid()} {time.time_ns()}'
+        found[top] = hashlib.sha256(names.encode(errors='surrogateescape')).hexdigest()
     for path in sorted(Path('tools').glob('*.py')):
         found[str(path)] = digest(path)
     return found

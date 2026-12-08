@@ -9,8 +9,8 @@ import scan_cache
 from scan_cache import Store
 from support import TreeTest
 
-# a time long past, which the tests give the tree's files and directories so
-# that nothing in the tree changed lately, and give again as it was
+# a time long past, which the tests give the tree's files so that none of
+# them changed lately
 PAST = 1_000_000_000
 
 
@@ -18,11 +18,6 @@ def age(*paths):
     """Give the files or directories at paths PAST as their times."""
     for path in paths:
         os.utime(path, (PAST, PAST))
-
-
-def age_tree():
-    """Give each directory of the tree PAST as its time."""
-    age(*(top for top, _, _ in os.walk('.')))
 
 
 class ScanCache(TreeTest):
@@ -35,7 +30,6 @@ class ScanCache(TreeTest):
         self.write('src/a.c', '#include "a.h"\n')
         self.write('src/a.h', 'int a;\n')
         age('src/a.c', 'src/a.h')
-        age_tree()
 
     def put(self, *read):
         """Keep the finding 'found' for src/a.c, found by reading the files
@@ -113,18 +107,26 @@ class ScanCache(TreeTest):
     def test_a_new_file_in_the_tree_drops_every_finding(self):
         self.put('src/a.c', 'src/a.h')
         self.write('src/b.h', 'int b;\n')
-        os.utime('src', (PAST + 1, PAST + 1))
         self.assertIsNone(Store(self.store).get('src/a.c'))
 
-    def test_a_directory_changed_lately_has_no_time_a_later_run_matches(self):
+    def test_a_renamed_file_drops_every_finding(self):
+        # one the finding didn't read: an include could now find it
+        self.write('src/b.h', 'int b;\n')
         self.put('src/a.c', 'src/a.h')
-        os.utime('src')
+        os.rename('src/b.h', 'src/c.h')
         self.assertIsNone(Store(self.store).get('src/a.c'))
+
+    def test_a_file_written_again_in_place_of_itself_keeps_every_finding(self):
+        # as git and editors do: a new file renamed over the old, which
+        # changes the directory's time and not its names
+        self.put('src/a.c', 'src/a.h')
+        self.write('src/a.h.new', 'int a;\n')
+        os.replace('src/a.h.new', 'src/a.h')
+        self.assertEqual(Store(self.store).get('src/a.c'), 'found')
 
     def test_a_change_to_the_scanning_code_drops_every_finding(self):
         self.write('tools/scan.py', 'SCAN = 1\n')
         age('tools/scan.py')
-        age_tree()
         self.put('src/a.c', 'src/a.h')
         self.write('tools/scan.py', 'SCAN = 2\n')
         age('tools/scan.py')
@@ -185,7 +187,6 @@ class BodyInputs(TreeTest):
         self.image('1st_read', 'file 1ST_READ.BIN\nD 0x00001000 0x00001010\nsrc/grid.c D 0x00001000 0x00001010\n')
         self.write('src/grid.c', 'static int first[2] = {\n#include "grid/first.inc"\n};\n')
         age('src/grid.c', 'config/1st_read/splits.txt')
-        age_tree()
         rules = Path('build/body-inputs/sources.mk')
         body_inputs.write_rules(rules, [Path('src/grid.c')])
         first = rules.read_bytes()
@@ -198,7 +199,6 @@ class BodyInputs(TreeTest):
         self.image('1st_read', 'file 1ST_READ.BIN\nD 0x00001000 0x00001010\nsrc/grid.c D 0x00001000 0x00001010\n')
         self.write('src/grid.c', 'static int first[2] = {\n#include "grid/first.inc"\n};\n')
         age('src/grid.c', 'config/1st_read/splits.txt')
-        age_tree()
         rules = Path('build/body-inputs/sources.mk')
         scan = body_inputs.source_inputs
 
