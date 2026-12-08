@@ -31,6 +31,8 @@ VERSION = 1
 SKIPPED = {'build', '.git', 'orig'}
 CACHES = '__pycache__'
 RACY_NS = 2_000_000_000
+# None records a missing file. CHANGED invalidates the cached result.
+CHANGED = object()
 
 
 def digest(path):
@@ -43,30 +45,27 @@ def settled(mtime_ns):
     return mtime_ns if time.time_ns() - mtime_ns >= RACY_NS else None
 
 
-def stamp(path):
-    """The size, the settled modification time and the digest of the file at
-    path, or None for no file."""
+def look(path):
+    """Read the digest before the mtime so a save during hashing is visible in the timestamp."""
     try:
+        found = digest(path)
         status = os.stat(path)
-        return [status.st_size, settled(status.st_mtime_ns), digest(path)]
     except OSError:
         return None
+    return [status.st_size, status.st_mtime_ns, found]
 
 
-def same(path, then):
-    """Whether the file at path is as then, the stamp it had, says."""
-    try:
-        status = os.stat(path)
-        return then is not None and status.st_size == then[0] and (
-            status.st_mtime_ns == then[1] or digest(path) == then[2])
-    except OSError:
-        return then is None
+def stamp(seen):
+    """The size, the settled modification time and the digest of the file
+    seen, as look() gives it, or None for no file."""
+    return seen and [seen[0], settled(seen[1]), seen[2]]
 
 
 def tree():
     """The modification time of each directory of the tree but the skipped
     ones, or a mark no other run gives for one too new to tell a change by,
     and the digest of each of tools/'s Python files, by path."""
+    # New headers outside the walked directories can change include resolution.
     found = {}
     for top, directories, _ in os.walk('.'):
         directories[:] = [name for name in directories
@@ -82,41 +81,91 @@ class Store:
 
     def __init__(self, path):
         self.path = Path(path)
-        self.shape = tree()
+        self.began = time.time_ns()
         self.findings = {}
         self.kept = {}
         # whether each file is as a stamp says, by its path and the stamp, so
         # that a run reads each file once however many findings read it
         self.checked = {}
+        # Recent files need a second check after scanning.
+        self.before = {}
+        try:
+            self.shape = tree()
+        except OSError:
+            self.shape = None
+            return
         try:
             held = json.loads(self.path.read_bytes())
         except (OSError, ValueError):
             return
         if isinstance(held, dict) and held.get('version') == VERSION and held.get('tree') == self.shape:
-            self.findings = held.get('findings', {})
+            findings = held.get('findings')
+            if isinstance(findings, dict):
+                self.findings = findings
+
+    def recent(self, mtime_ns):
+        """Could a write during this run have the same timestamp?"""
+        return mtime_ns > self.began - RACY_NS
 
     def get(self, key):
         """The finding for key, if each file it read is as it was."""
         held = self.findings.get(key)
-        if held is None or not all(self.same(path, then) for path, then in held['read']):
+        if held is None:
             return None
-        self.kept[key] = held
-        return held['value']
+        try:
+            value = held['value']
+            # Even on a miss, put() needs the pre-scan stamps for recent files.
+            read = [[path, self.same(path, then)] for path, then in held['read']]
+        except (LookupError, TypeError, ValueError):
+            return None
+        if any(now is CHANGED for _, now in read):
+            return None
+        self.kept[key] = {'value': value, 'read': read}
+        return value
 
     def same(self, path, then):
+        """Return the current stamp if the file still matches, or CHANGED."""
+        if not isinstance(path, str):
+            raise TypeError(path)
         checked = (path, None if then is None else tuple(then))
         if checked not in self.checked:
-            self.checked[checked] = same(path, then)
+            self.checked[checked] = self.compare(path, then)
         return self.checked[checked]
+
+    def compare(self, path, then):
+        try:
+            status = os.stat(path)
+            if then is None:
+                return CHANGED
+            size, mtime, held = then
+            if self.recent(status.st_mtime_ns):
+                if path not in self.before:
+                    self.before[path] = look(path)
+                seen = self.before[path]
+                return stamp(seen) if seen and seen[0] == size and seen[2] == held else CHANGED
+            if status.st_size != size:
+                return CHANGED
+            if status.st_mtime_ns == mtime:
+                return then
+            return [size, status.st_mtime_ns, held] if digest(path) == held else CHANGED
+        except OSError:
+            return None if then is None else CHANGED
 
     def put(self, key, value, read):
         """Hold value, a JSON value, for key, found by reading the files at the
         paths read."""
-        self.kept[key] = {'value': value, 'read': [[path, stamp(path)] for path in sorted(set(map(str, read)))]}
+        found = []
+        for path in sorted(set(map(str, read))):
+            seen = look(path)
+            # A recent file needs matching stamps before and after the scan.
+            if seen and self.recent(seen[1]) and seen != self.before.get(path):
+                return
+            found.append([path, stamp(seen)])
+        self.kept[key] = {'value': value, 'read': found}
 
     def write(self):
         """Keep the findings got or put since the store was read."""
-        if not self.path.parent.is_dir():
+        if self.shape is None or not self.path.parent.is_dir():
             return
         data = json.dumps({'version': VERSION, 'tree': self.shape, 'findings': self.kept}, sort_keys=True).encode()
         try:
