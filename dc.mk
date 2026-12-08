@@ -189,14 +189,16 @@ DC_SH4ZAM_LIB := build/dc/sh4zam/libsh4zam.a
 DC_DIVIDE_OBJ := build/dc/engine/dc/divide.o
 DC_DIVIDE_LIB := build/dc/engine/dc/libdivide.a
 # AICAFLOW, an AICAflow checkout, builds the AICAflow sound driver's library
-# and its Shinobi layer (engine/dc/aicaflow), with the layer's hardware
-# self-test (engine/dc/aicaflow/selftest.c), into each link, ahead of
-# SH4ZAM's. src/main.c runs the self-test at boot, before the SDK's sound
-# library starts. Without AICAFLOW, no link takes the library
+# and its Shinobi layer (engine/dc/aicaflow) into each link, ahead of
+# SH4ZAM's, and AICAflow takes the sound processor in place of the SDK's
+# sound library (engine/dc/aicaflow/aicaflow_sound.h). AICAFLOW_SELFTEST=1
+# adds the layer's hardware self-test (engine/dc/aicaflow/selftest.c), which
+# src/main.c runs at boot. Without AICAFLOW, no link takes the library
 ifneq ($(AICAFLOW),)
 DC_AICAFLOW_LIB := build/aicaflow/libaicaflow.a
 $(DC_AICAFLOW_LIB): FORCE
-	$(Q)$(MAKE) -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=$(AICAFLOW) SH_ELF=$(SH_ELF) SELFTEST=1 $@
+	$(Q)$(MAKE) -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=$(AICAFLOW) SH_ELF=$(SH_ELF) \
+		SELFTEST=$(AICAFLOW_SELFTEST) $@
 FORCE:
 .PHONY: FORCE
 endif

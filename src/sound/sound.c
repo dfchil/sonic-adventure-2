@@ -11,6 +11,11 @@
 #include "engine/dc/crash.h"
 /* readout_sound_wait, by which the port's sound page shows the port's wait */
 #include "engine/dc/port.h"
+#ifdef AICAFLOW_SOUND
+/* the SDK's sound calls, which AICAflow's stand-ins take in dc.mk's AICAFLOW
+ * builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #endif
 
 #include "camera/camera.h"

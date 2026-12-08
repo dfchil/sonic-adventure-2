@@ -15,6 +15,11 @@
 #ifdef NONMATCHING
 /* the port's calls at a frame's end, a serve of the pads and a blank */
 #include "engine/dc/port.h"
+#ifdef AICAFLOW_SOUND
+/* sdSysServer, which AICAflow's stand-in takes in dc.mk's AICAFLOW builds,
+ * and aicaflow_sound_frame */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #endif
 
 int frame_interval;
@@ -91,6 +96,11 @@ void frame_wait(void)
     /* this side starts the next frame for the port, which reads its chord
      * before the game reads the pads */
     frame_begin();
+    /* in dc.mk's AICAFLOW builds, AICAflow's work for the frame, which its
+     * lock keeps out of the blank's interrupt */
+#ifdef AICAFLOW_SOUND
+    aicaflow_sound_frame();
+#endif
 #endif
 }
 
@@ -104,6 +114,13 @@ void frame_wait_step(int left)
     port_pad();
 #endif
     sound_update();
+#ifdef NONMATCHING
+    /* in dc.mk's AICAFLOW builds, AICAflow's work for the frame, which its
+     * lock keeps out of the blank's interrupt */
+#ifdef AICAFLOW_SOUND
+    aicaflow_sound_frame();
+#endif
+#endif
 }
 
 static void frame_vsync(void)

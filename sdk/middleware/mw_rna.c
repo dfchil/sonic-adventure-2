@@ -15,6 +15,14 @@
 #include <sj.h>
 #include <string.h>
 
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* afx_mw_sound_library, the sound buffers over AICAflow's streams, which the
+ * renderer takes in dc.mk's AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
+#endif
+
 #define RENDERERS 8
 #define MAX_CHANNELS 2
 /* a stopsmpl that ndata never reaches, so that MW_RNA_SW_AUTO turns play on
@@ -103,6 +111,15 @@ void mwRnaInit(void)
         for (i = 0; i < words; i++) {
             *silence++ = ADPCM_SILENCE;
         }
+#ifdef NONMATCHING
+        /* in dc.mk's AICAFLOW builds, AICAflow owns the sound processor, and
+         * the renderer's sound buffers are its streams */
+#ifdef AICAFLOW_SOUND
+        if (mwg_sndlib_vtbl == NULL) {
+            mwg_sndlib_vtbl = afx_mw_sound_library();
+        }
+#endif
+#endif
         if (mwg_sndlib_vtbl == NULL) {
             mwg_sndlib_vtbl = mwSndGetLibHn();
         }

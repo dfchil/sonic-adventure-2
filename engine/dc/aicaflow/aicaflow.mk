@@ -21,15 +21,18 @@ AF_INCLUDES := -I$(AF)/host/shim -I$(AF)/sh4/include -I$(AF)/include -I$(AF)/for
 # with a C library's math, and nothing else here calls it
 AF_SOURCES := $(addprefix $(AF)/sh4/src/,allocator.c bank.c dma.c dsp.c dsp_scene.c flow.c instance.c \
 	ipc.c scene.c stream.c) $(AF)/format/src/codec.c $(AF)/common/firmware.c
-SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c
+# the layer, and AICAflow in place of the SDK's sound library, which embeds
+# AICAflow's firmware (aicaflow_sound.h)
+SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/aicaflow_sound.c $(LAYER)/mw_afx.c
 # realloc: see afx_shinobi_realloc in aicaflow_shinobi.c
 DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
-FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES)
-# SELFTEST=1 adds the layer's hardware self-test, which embeds AICAflow's
-# firmware (dc.mk's AICAFLOW)
+FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES) \
+	--embed-dir=$(AICAFLOW)/firmware
+# SELFTEST=1 adds the layer's hardware self-test, which embeds a bank of
+# AICAflow's too (dc.mk's AICAFLOW_SELFTEST)
 ifeq ($(SELFTEST),1)
 SOURCES += $(LAYER)/selftest.c
-FLAGS += -DAICAFLOW_SELFTEST --embed-dir=$(AICAFLOW)/firmware --embed-dir=$(AICAFLOW)/driver/build
+FLAGS += -DAICAFLOW_SELFTEST --embed-dir=$(AICAFLOW)/driver/build
 endif
 OBJECTS := $(addprefix $(OUT)/,$(notdir $(SOURCES:.c=.o)))
 
@@ -44,6 +47,7 @@ $(OUT)/$(notdir $(1:.c=.o)): $1 $(wildcard $(LAYER)/*.h $(LAYER)/include/*.h $(A
 	$(SH_ELF)/bin/sh-elf-gcc $$(FLAGS) -frandom-seed=$(notdir $1) -c $$< -o $$@
 endef
 $(foreach source,$(SOURCES),$(eval $(call compile,$(source))))
+$(OUT)/aicaflow_sound.o: $(AICAFLOW)/firmware/aicaflow.drv
 ifeq ($(SELFTEST),1)
 $(OUT)/selftest.o: $(AICAFLOW)/firmware/aicaflow.drv $(AICAFLOW)/driver/build/long.afb
 endif

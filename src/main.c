@@ -16,6 +16,10 @@
 /* aicaflow_selftest, for the self-test dc.mk's AICAFLOW builds */
 #include "engine/dc/aicaflow/aicaflow_shinobi.h"
 #endif
+#ifdef AICAFLOW_SOUND
+/* sdSysFinish, which AICAflow's stand-in takes in dc.mk's AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #endif
 
 #include "draw/fade.h"

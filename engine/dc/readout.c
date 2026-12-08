@@ -9,6 +9,10 @@
 #include <string.h>
 
 #include "engine/dc/port.h"
+#ifdef AICAFLOW_SOUND
+/* afx_mw_counts, what AICAflow's sound counted in dc.mk's AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #include "system/frame.h"
 #include "system/game_state.h"
 
@@ -309,16 +313,35 @@ static void sound_write(void)
     sprintf(sound_lines[1], "ADX %2u.%02u MS  MOST %2u.%02u",
             (unsigned)(mean / 100), (unsigned)(mean % 100),
             (unsigned)(most / 100), (unsigned)(most % 100));
+#ifdef AICAFLOW_SOUND
+    /* with AICAflow's sound, the streams' underruns, skips and refused calls
+     * since boot follow */
+    sprintf(sound_lines[2], "G2 %u UND %u SKP %u REF %u",
+            (unsigned)at_most(reads / sample.frames, 99),
+            (unsigned)at_most(afx_mw_counts.underruns, 999),
+            (unsigned)at_most(afx_mw_counts.skips, 999),
+            (unsigned)at_most(afx_mw_counts.refused, 999));
+#else
     sprintf(sound_lines[2], "G2 READS %u",
             (unsigned)at_most(reads / sample.frames, 9999));
+#endif
     if (counts == 0 && wait == 0) {
         return;
     }
     masked = at_most(counts_hundredths(counts) / 100, 99999);
     sprintf(sound_lines[3], "LOAD %uK %u MS",
             (unsigned)at_most(bytes / 1024, 99999), (unsigned)masked);
+#ifdef AICAFLOW_SOUND
+    /* with AICAflow's sound, the port's wait is none: AICAflow's start-up,
+     * and the banks uploaded and failed since boot, take its line */
+    sprintf(sound_lines[4], "AFX %u MS BANKS %u FAIL %u",
+            (unsigned)at_most(afx_mw_counts.init_ms, 9999),
+            (unsigned)at_most(afx_mw_counts.uploads, 999),
+            (unsigned)at_most(afx_mw_counts.upload_failures, 999));
+#else
     sprintf(sound_lines[4], "PORT WAIT %u MS",
             (unsigned)at_most(wait / 1000, 99999));
+#endif
     sound_seen.transfer_counts = sound.transfer_counts;
     sound_seen.transfer_bytes = sound.transfer_bytes;
     sound_seen.wait_micro = sound.wait_micro;
