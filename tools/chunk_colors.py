@@ -34,7 +34,7 @@ import chunk_poses
 import content
 from config import Image, fail, save
 from kinds import NJD_MATOFF, NJD_VERTOFF, ChunkError, polygon_chunks, walk
-from polygon_lists import polygon_lists
+from polygon_lists import polygon_lists, recorded
 from sh_elf import ET_EXEC, SHT_NOBITS, STB_GLOBAL, ElfTables
 
 SHF_ALLOC = 2
@@ -46,6 +46,8 @@ MAT_DIFFUSE, MAT_AMBIENT, MAT_SPECULAR = 1, 2, 4
 MAT_COLORS = MAT_DIFFUSE | MAT_AMBIENT | MAT_SPECULAR
 # a material chunk's colors start at this byte, after its head and its size
 COLORS_OFFSET = 4
+# where make dc writes each body source's declarations (dc.mk's dc_body)
+LISTS = Path('build/dc')
 
 
 def content_lists(image):
@@ -67,11 +69,14 @@ def content_lists(image):
 def body_lists(image):
     """Each polygon list of a body source image places, as polygon_lists()
     gives it: (the body that holds it, the body's size, the list's offset
-    in the body)."""
+    in the body). make dc wrote them for each source, in the declarations
+    its objects compile (dc.mk), which the image's ELF waits on; a source
+    with none there is parsed again."""
     found = []
     for source in map(Path, image.sources()):
         if source.suffix == '.c' and (Path('offsets') / source.with_suffix('.txt')).is_file():
-            found.extend(polygon_lists(source))
+            lists = recorded(LISTS / source.with_suffix('.lists.c'))
+            found.extend(polygon_lists(source) if lists is None else lists)
     return found
 
 

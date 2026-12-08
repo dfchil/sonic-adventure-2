@@ -3,6 +3,7 @@ content's lists and in each list a body's chunk model points into, and fails on 
 
 import struct
 from pathlib import Path
+from unittest import mock
 
 import chunk_colors
 from config import Image
@@ -87,6 +88,16 @@ class ChunkColors(TreeTest):
         moved = [('_lights', GLOBAL, LINKED, 10), ('_bank', GLOBAL, LINKED + 34, 22)]
         self.assertEqual(self.report(moved, data[:32] + bytes(2) + data[32:54] + bytes(8))[1][1:],
                          ["bank+12: chunk type 17's colors at 0x8c700032\n"])
+
+    def test_takes_a_body_sources_lists_from_its_declarations_where_make_wrote_them(self):
+        # the declarations record record and not flat: the check reads record's colors, 2 bytes past a multiple of 4,
+        # and parses no source
+        data = (self.lists + bytes(2) + struct.pack('<5H', *MATERIAL)).ljust(0x40, b'\0')
+        symbols = [('_lights', GLOBAL, LINKED, 10), ('_flat', LOCAL, LINKED + 22, 10), ('_record', LOCAL, LINKED + 22, 10)]
+        self.write('build/dc/sdk/sample/provider.lists.c', '/* polygon lists: 1 */\n/* polygon list record 10 0 */\n')
+        with mock.patch.object(chunk_colors, 'polygon_lists', side_effect=AssertionError('parsed the source')):
+            self.assertEqual(self.report(symbols, data), (3, [".shade+0: chunk type 17's colors at 0x8c70000e\n",
+                                                              "record+0: chunk type 17's colors at 0x8c70001a\n"]))
 
     def test_a_bodys_list_must_reach_its_end_in_its_datum(self):
         data = (self.lists + bytes(2) + struct.pack('<5H', 17, 2, 0, 0, 0)).ljust(0x40, b'\0')

@@ -47,13 +47,31 @@ class PolygonLists(TreeTest):
         self.write('offsets/sdk/sample/provider.bindings', BINDINGS + 'pointer more 0x00000008 bank\n')
         polygon_lists.main([str(SOURCE), 'out/provider.lists.c'])
         self.assertEqual(Path('out/provider.lists.c').read_text(),
+                         '/* polygon lists: 3 */\n/* polygon list bank 22 12 */\n'
+                         '/* polygon list flat 10 0 */\n/* polygon list record 10 0 */\n'
                          'extern __typeof__(bank) bank __attribute__((aligned(4)));\n'
                          'extern __typeof__(flat) flat __attribute__((aligned(4)));\n'
                          'extern __typeof__(record) record __attribute__((aligned(4)));\n')
 
     def test_a_source_whose_models_reach_no_list_declares_none(self):
         self.write('offsets/sdk/sample/provider.bindings', '')
-        self.assertEqual(polygon_lists.declarations_text(SOURCE), '')
+        self.assertEqual(polygon_lists.declarations_text(SOURCE), '/* polygon lists: 0 */\n')
+
+    def test_the_declarations_record_the_lists_they_were_written_for(self):
+        polygon_lists.main([str(SOURCE), 'out/provider.lists.c'])
+        self.assertEqual(polygon_lists.recorded('out/provider.lists.c'), polygon_lists.polygon_lists(SOURCE))
+        self.write('out/none.lists.c', polygon_lists.COUNT.format(0))
+        self.assertEqual(polygon_lists.recorded('out/none.lists.c'), [])
+
+    def test_declarations_that_record_no_whole_list_give_none(self):
+        polygon_lists.main([str(SOURCE), 'out/provider.lists.c'])
+        whole = Path('out/provider.lists.c').read_text()
+        cut = whole.replace('/* polygon list flat 10 0 */\n', '')
+        for text in ('', 'extern int flat;\n', cut, whole.replace('flat 10 0', 'flat 10')):
+            with self.subTest(text=text):
+                self.write('out/provider.lists.c', text)
+                self.assertIsNone(polygon_lists.recorded('out/provider.lists.c'))
+        self.assertIsNone(polygon_lists.recorded('out/missing.lists.c'))
 
     def test_fails_on_a_list_in_a_functions_block(self):
         self.write(SOURCE, TYPES + 'void draw(void)\n{\n    static Sint16 inner[5] = {\n'

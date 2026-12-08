@@ -18,8 +18,10 @@ takes a datum's alignment from its declarations alone, and the greatest of
 them. A static keeps its linkage under the later extern.
 
 polygon_lists() gives the lists, which tools/chunk_colors.py reads in each
-image's ELF. The run fails on a list in a datum that a function's block
-declares, which no declaration at file scope reaches.
+image's ELF. OUT records them too, ahead of its declarations, a comment for
+each, which recorded() reads back, so that the check needn't parse each
+source again for each image. The run fails on a list in a datum that a
+function's block declares, which no declaration at file scope reaches.
 """
 import argparse
 from pathlib import Path
@@ -63,10 +65,39 @@ def polygon_lists(source):
     return sorted(found)
 
 
+# the comment that starts OUT, with the count of lists, and the one that
+# records each list, as polygon_lists() gives it
+COUNT = '/* polygon lists: {} */\n'
+LIST = '/* polygon list {} {} {} */\n'
+
+
 def declarations_text(source):
-    """The text of source's declarations: a line for each datum that holds a polygon list."""
-    names = sorted({name for name, _, _ in polygon_lists(source)})
-    return ''.join(f'extern __typeof__({name}) {name} __attribute__((aligned({WORD})));\n' for name in names)
+    """The text of source's declarations: the lists it holds, as comments,
+    and a line for each datum that holds one."""
+    found = polygon_lists(source)
+    names = sorted({name for name, _, _ in found})
+    return (COUNT.format(len(found)) + ''.join(LIST.format(*each) for each in found)
+            + ''.join(f'extern __typeof__({name}) {name} __attribute__((aligned({WORD})));\n' for name in names))
+
+
+def recorded(path):
+    """The lists the declarations at path record, as polygon_lists() gave
+    them, or None where there's no such file, or it records none whole."""
+    try:
+        lines = Path(path).read_text().splitlines(keepends=True)
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not lines or not lines[0].startswith('/* polygon lists: '):
+        return None
+    found = []
+    for line in lines[1:]:
+        words = line.split()
+        if words[:3] != ['/*', 'polygon', 'list']:
+            break
+        if len(words) != 7 or words[6] != '*/' or not (words[4].isdigit() and words[5].isdigit()):
+            return None
+        found.append((words[3], int(words[4]), int(words[5])))
+    return found if lines[0] == COUNT.format(len(found)) else None
 
 
 def main(argv=None):
