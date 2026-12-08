@@ -11,5 +11,9 @@ Uint32 syTmrDiffCount(Uint32 count1, Uint32 count2);
 
 void *fake_syMalloc(size_t size);
 #define malloc(size) fake_syMalloc(size)
+/* Shinobi's heap calls the layer makes. syRealloc's block must not be null,
+ * as on the console */
+void *syMalloc(Uint32 size);
+void *syRealloc(void *ptr, Uint32 size);
 
 #endif

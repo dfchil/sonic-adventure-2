@@ -360,6 +360,18 @@ void afx_host_thd_sleep(uint32_t milliseconds)
     } while (afx_host_timer_ms_gettime64() - start <= milliseconds);
 }
 
+/* AICAflow's realloc, by aicaflow.mk's define. the SDK's realloc is
+ * syRealloc, whose block must not be null, where the C standard's realloc of
+ * null is malloc. AICAflow's tables start null and grow by realloc, and
+ * syRealloc of null hung the SH4 in afx_init on hardware */
+void *afx_shinobi_realloc(void *block, size_t size)
+{
+    if (block == NULL) {
+        return syMalloc((Uint32)size);
+    }
+    return syRealloc(block, (Uint32)size);
+}
+
 /* the SDK's C library has no memalign.
  *
  * Shinobi's heap gives blocks on 32 bytes, which is all AICAflow asks. a

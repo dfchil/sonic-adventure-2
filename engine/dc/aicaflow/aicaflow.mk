@@ -23,7 +23,8 @@ AF_SOURCES := $(addprefix $(AF)/sh4/src/,allocator.c bank.c dma.c dsp.c dsp_scen
 	ipc.c scene.c stream.c) $(AF)/format/src/codec.c $(AF)/common/firmware.c
 SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c
 OBJECTS := $(addprefix $(OUT)/,$(notdir $(SOURCES:.c=.o)))
-DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO
+# realloc: see afx_shinobi_realloc in aicaflow_shinobi.c
+DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
 FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES)
 
 all: $(OUT)/libaicaflow.a
@@ -63,11 +64,15 @@ check: | $(HOST)
 	cd $(HOST) && for source in $(abspath $(AF)/host/emu/aica.c $(AF)/host/src/firmware.c \
 			$(AF)/host/src/platform.c); do \
 		$(HOSTCC) $(subst -I$(AF),-I$(abspath $(AF)),$(CHIP_FLAGS)) -c $$source || exit 1; done
+	# the fake Shinobi on its own: its syRealloc calls the C library's realloc,
+	# which the others' -Drealloc renames
+	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
+		-c $(LAYER)/test/fake_shinobi.c -o $(HOST)/fake_shinobi.o
 	for name in $(CHECKS); do \
 		$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -Wno-unused-function -DAFX_HOST_THREADS=0 \
-			-DAFX_VALIDATE_ASSETS=0 -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
+			-DAFX_VALIDATE_ASSETS=0 -Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
 			$(AF)/host/build/test/src/$$name.c $(AF_SOURCES) $(AF)/sh4/src/dsp_prefabs.c $(LAYER)/aicaflow_shinobi.c \
-			$(LAYER)/test/fake_shinobi.c $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
+			$(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
 			-lm -o $(HOST)/$$name && echo "== $$name" && $(HOST)/$$name || exit 1; done
 
 clean:

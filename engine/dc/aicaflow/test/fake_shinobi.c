@@ -70,6 +70,21 @@ void *fake_syMalloc(size_t size)
     return aligned_alloc(32, (size + 31) & ~(size_t)31);
 }
 
+void *syMalloc(Uint32 size)
+{
+    return fake_syMalloc(size);
+}
+
+/* a null block hangs the console's syRealloc: here it stops the check */
+void *syRealloc(void *ptr, Uint32 size)
+{
+    if (ptr == NULL) {
+        fprintf(stderr, "syRealloc of a null block\n");
+        abort();
+    }
+    return realloc(ptr, size);
+}
+
 SYE_G2_ERR syG2Read(void *g2_adr, void *buf_ptr, SYE_G2_DATA_WIDTH width,
                     Sint32 num, SYE_G2_ADR_MODE src_mode,
                     SYE_G2_ADR_MODE dst_mode)
