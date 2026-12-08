@@ -1272,6 +1272,12 @@ static void ports_set_up(void)
         elapsed = syTmrGetCount();
         elapsed = syTmrDiffCount(start, elapsed);
         elapsed = syTmrCountToMicro(elapsed);
+#ifdef NONMATCHING
+        /* this side repairs the tag above: it reads the port anew on each
+         * pass, so the wait ends when the port stops, and never runs longer
+         * than RESET_WAIT, as the original's does */
+        sdMidiGetStat(sound_work->ports[CHARACTER_PORT], &stat);
+#endif
     }
 #ifdef NONMATCHING
     /* the port's sound page shows how long the wait for the port took */
