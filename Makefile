@@ -68,8 +68,26 @@ ifneq ($(filter $(MATCHING_GOALS),$(GOALS)),)
 $(error $(call no_shc,$(filter $(MATCHING_GOALS),$(GOALS))))
 endif
 endif
-ifneq ($(shell $(python) -c 'import sys; print(sys.version_info >= (3, 8))'),True)
+# A python3 can be a shim that finds which Python to run and then runs it,
+# as pyenv's is: on a Mac its scripts take some 0.6 s each time, and a build
+# runs Python some 4000 times. Where python3 isn't the interpreter it runs,
+# and it put that interpreter's directory first in the PATH it gave it, as
+# pyenv exec does, make's PATH takes it first too, so each later python3
+# starts the interpreter itself. A $(shell) before make 4.4 gets no exported
+# variable, so python names the interpreter too. The shell finds python3,
+# as the interpreter's PATH is the shim's. A directory with a space in its
+# name stays out
+python_found := $(shell $(python) -c 'import os, sys; here = os.path.dirname(sys.executable); \
+	interpreter = os.path.join(here, os.path.basename(sys.argv[1])); \
+	first = os.environ.get("PATH", "").split(os.pathsep)[0]; \
+	shim = first == here and os.path.isfile(interpreter) and not os.path.samefile(sys.argv[1], interpreter); \
+	print(sys.version_info >= (3, 8), here if shim and " " not in here else "")' "$$(command -v $(lastword $(python)))")
+ifneq ($(firstword $(python_found)),True)
 $(error the build needs Python 3.8 or later, as python3)
+endif
+ifneq ($(word 2,$(python_found)),)
+export PATH := $(word 2,$(python_found)):$(PATH)
+python := PYTHONPYCACHEPREFIX=$(PYTHONPYCACHEPREFIX) $(word 2,$(python_found))/python3
 endif
 # On its command line make takes the settings make help lists, and no other
 # variable. Each setting changes no output, or make stamps or sums what it

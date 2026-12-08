@@ -310,6 +310,20 @@ class Host(unittest.TestCase):
                 self.assertEqual(status != 0, needed, output)
                 self.assertEqual('the build needs Python 3.8 or later, as python3' in output, needed, output)
 
+    def test_runs_the_interpreter_a_shim_puts_first_in_path_without_the_shim(self):
+        # pyenv's python3 runs pyenv's scripts and then the interpreter, with the interpreter's directory first
+        # in PATH; Apple's /usr/bin/python3 runs one and leaves PATH as it was, and so does make
+        here = os.path.dirname(sys.executable)
+        if not os.path.isfile(os.path.join(here, 'python3')):
+            self.skipTest(f'{here} holds no python3')
+        for put, first in ((f'PATH="{here}{os.pathsep}$PATH" ', True), ('', False)):
+            with self.subTest(first=first), checkout() as root:
+                stand_in(root, 'bin/python3', f'#!/bin/sh\n{put}exec "{sys.executable}" "$@"\n')
+                status, output = make(root, '-n', '-p', 'test', path=f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}')
+                self.assertEqual(status, 0, output)
+                path = re.findall(r'^PATH :?= (.*)$', output, re.M)[-1]
+                self.assertEqual(path.split(os.pathsep)[0] == here, first, path)
+
 
 # the goals a person types and the variables a person sets
 GOALS = {'all', 'check', 'relink', 'shift', 'offsets', 'test', 'lint', 'format', 'review', 'stub-includes',
