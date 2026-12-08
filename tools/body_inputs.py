@@ -2,8 +2,26 @@
 import argparse
 from pathlib import Path
 
+import body_bindings
 from body_data import declares_automatic, include_root, source_inputs
 from config import SOURCE, fail, rows, save
+from scan_cache import Store
+
+
+def scanned(source, store):
+    """What write_rules takes from source's includes, as (whether it declares
+    an automatic body, its headers, its generated includes), from store where
+    no file the scan read has changed since."""
+    found = store.get(str(source))
+    if found is not None:
+        automatic, headers, generated = found
+        return automatic, list(map(Path, headers)), list(map(Path, generated))
+    texts = {}
+    headers, generated = source_inputs(source, generated_headers=True, texts=texts)
+    automatic = declares_automatic(source, texts)
+    store.put(str(source), [automatic, list(map(str, headers)), list(map(str, generated))],
+              [*texts, *headers, body_bindings.path(source)])
+    return automatic, headers, generated
 
 
 def write_rules(output, sources):
@@ -18,14 +36,14 @@ def write_rules(output, sources):
                 owners.setdefault(fields[0], table.parent.name)
 
     rules = []
+    store = Store(output.with_name(output.name + '.scan'))
     for source in sources:
         if not SOURCE.fullmatch(str(source)) or source.suffix != '.c':
             fail(f'{source}: expected a project C translation unit')
         if str(source) not in owners:
             fail(f'{source}: no placement in config/*/splits.txt')
-        texts = {}
-        headers, generated = source_inputs(source, generated_headers=True, texts=texts)
-        if declares_automatic(source, texts):
+        automatic, headers, generated = scanned(source, store)
+        if automatic:
             rules.append(f'body_listing.{source} := source,object')
         if not generated:
             fail(f'{source}: no initializer found in its includes')
@@ -36,6 +54,7 @@ def write_rules(output, sources):
     data = ('\n'.join(rules) + '\n').encode()
     if not output.is_file() or output.read_bytes() != data:
         save(output, data)
+    store.write()
 
 
 if __name__ == '__main__':

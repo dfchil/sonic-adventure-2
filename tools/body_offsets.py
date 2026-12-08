@@ -12,12 +12,24 @@ import shc_listing
 from config import SOURCE, code, fail, hexa, images, rows, save, zeroed
 from csource import SPLICE, includes
 from decls import declarations
+from scan_cache import Store
 
 # An inexpensive superset for the reverse index. Only includes() below
 # decides whether a candidate really includes the provider. The lookahead
 # retains overlapping candidates, including a '<' in a quoted basename.
 # A basename that holds a '>' or a '"' is missed: the tree names none.
 POSSIBLE_PARENT = re.compile(r'(?=[</"]([^/">\n]+\.[ch])[">])')
+
+
+def included_by(path, store):
+    """The files path includes, as includes() finds them, from store where
+    path is as it was."""
+    key = f'includes {path}'
+    found = store.get(key)
+    if found is None:
+        found = [os.path.normpath(item) for item in includes(path, path.read_text(errors='replace'))]
+        store.put(key, found, [path])
+    return {Path(item) for item in found}
 
 
 def sources():
@@ -35,24 +47,30 @@ def sources():
     # can reach that provider through another source or header.
     parents = defaultdict(list)
     direct = set()
+    store = Store('build/body-inputs/placed.scan')
     for path in files:
-        source = path.read_text(errors='replace')
-        spliced = SPLICE.sub('', source)
-        # an include the build generates names a .inc under the file's own directory, once the splices go
-        directory = path.with_suffix('').relative_to(path.parts[0]).as_posix() + '/'
-        if directory in spliced and '.inc' in spliced and next(body_data.generated({path: source}), None):
+        found = store.get(str(path))
+        if found is None:
+            source = path.read_text(errors='replace')
+            spliced = SPLICE.sub('', source)
+            # an include the build generates names a .inc under the file's own directory, once the splices go
+            directory = path.with_suffix('').relative_to(path.parts[0]).as_posix() + '/'
+            generates = directory in spliced and '.inc' in spliced and next(body_data.generated({path: source}), None)
+            found = [bool(generates), sorted(set(POSSIBLE_PARENT.findall(spliced)))]
+            store.put(str(path), found, [path])
+        if found[0]:
             direct.add(path)
-        for name in set(POSSIBLE_PARENT.findall(spliced)):
+        for name in found[1]:
             parents[name].append(path)
     consumers = set(direct)
     pending = list(direct)
     while pending:
         target = pending.pop()
         for path in parents[target.name]:
-            if path not in consumers and any(Path(os.path.normpath(item)) == target
-                                             for item in includes(path, path.read_text(errors='replace'))):
+            if path not in consumers and target in included_by(path, store):
                 consumers.add(path)
                 pending.append(path)
+    store.write()
     return sorted(units & consumers)
 
 
