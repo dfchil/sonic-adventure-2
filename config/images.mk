@@ -26,7 +26,7 @@ $(DC_EXEC)/$1.elf: $(call dc_terminal,$1) $(DC_RESIDENT) $(DC_OVERLAY_TOOLS) $(D
 		$(if $(filter chao,$1),config/chao/image.ld,config/overlay.ld) \
 		$(if $(filter $1,$(CHAO_AREAS)),$(DC_EXEC)/chao.elf config/chao/symbols.txt config/$1/symbols.txt) $(LD_ID)
 	@$$(call status,ld,$$@)
-	$$(Q)python3 tools/dc_overlay.py $1 $$< $(DC_RESIDENT) $$@ --toolchain $(SH_ELF) \
+	$$(Q)$$(python_cmd) tools/dc_overlay.py $1 $$< $(DC_RESIDENT) $$@ --toolchain $(SH_ELF) \
 		$(if $(filter $1,$(CHAO_AREAS)),--chao $(DC_EXEC)/chao.elf)
 endef
 $(foreach image,$(DC_OVERLAYS),$(eval $(call dc_overlay,$(image))))
@@ -43,7 +43,7 @@ DC_COLORS := $(DC_IMAGES:%=$(DC_EXEC)/%.colors.txt)
 $(DC_COLORS): $(DC_EXEC)/%.colors.txt: $(DC_EXEC)/%.elf tools/chunk_colors.py tools/polygon_lists.py tools/sh_elf.py \
 		$(CONTENT_TOOLS)
 	@$(call status,colors,$@)
-	$(Q)python3 tools/chunk_colors.py $* $< $@
+	$(Q)$(python_cmd) tools/chunk_colors.py $* $< $@
 
 # tools/dc_memory.py holds each image to the memory contract, and writes the
 # owners of RAM live beside it to the image's report. A Chao area's state
@@ -53,7 +53,7 @@ DC_MEMORY_SOURCES := src/system/areas.h sdk/shinobi/strt2.c src/system/sbinit.c 
 $(DC_MEMORY): build/dc/memory/%.txt: $(DC_EXEC)/%.elf $(DC_RESIDENT) $(DC_MEMORY_SOURCES) tools/dc_memory.py \
 		$(DC_OVERLAY_TOOLS) tools/csource.py tools/inline.py tools/layout.py $(DC_IMAGE_RULES)
 	@$(call status,memory,$@)
-	$(Q)python3 tools/dc_memory.py $* build/dc
+	$(Q)$(python_cmd) tools/dc_memory.py $* build/dc
 $(CHAO_AREAS:%=build/dc/memory/%.txt): $(DC_EXEC)/chao.elf
 
 dc-images: $(DC_RESIDENT) $(addprefix $(DC_EXEC)/,$(addsuffix .elf,$(DC_OVERLAYS))) $(DC_COLORS) $(DC_MEMORY)
@@ -72,13 +72,13 @@ define dc_program
 build/dc/$2 build/dc/receipts/$1.txt &: $(DC_EXEC)/$1.elf $(DC_EXEC)/$1.colors.txt build/dc/memory/$1.txt \
 		$(DC_STATES.$1) tools/dc_publish.py $(DC_OVERLAY_TOOLS) config/$1/splits.txt $(DC_IMAGE_RULES) build/prskit
 	@$$(call status,pack,$2)
-	$$(Q)python3 tools/dc_publish.py $1 build/dc
+	$$(Q)$$(python_cmd) tools/dc_publish.py $1 build/dc
 endef
 $(foreach i,$(IMAGES),$(eval $(call dc_program,$(firstword $(subst :, ,$i)),$(lastword $(subst :, ,$i)))))
 
 DC_MANIFEST := build/dc/manifest.txt
 $(DC_MANIFEST): $(addprefix build/dc/,$(FILES)) $(DC_IMAGES:%=build/dc/receipts/%.txt) tools/dc_manifest.py tools/config.py tools/tool_process.py $(DC_IMAGE_RULES)
-	$(Q)python3 tools/dc_manifest.py $@
+	$(Q)$(python_cmd) tools/dc_manifest.py $@
 
 dc-files: $(DC_MANIFEST)
 
@@ -87,7 +87,7 @@ dc-disc: $(DC_MANIFEST) build/gdi tools/disc.py tools/regions.py tools/tool_proc
 		$(if $(DISC_FILES),tools/dc_extracted.py tools/dc_iso.py config/$(DC_REGION)-disc.sha256)
 	@$(call status,gdi,build/dc/disc)
 ifneq ($(strip $(DISC_FILES)),)
-	$(Q)python3 tools/dc_extracted.py $(DC_MANIFEST) $(call quoted,$(DISC_FILES)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
+	$(Q)$(python_cmd) tools/dc_extracted.py $(DC_MANIFEST) $(call quoted,$(DISC_FILES)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
 else
-	$(Q)python3 tools/disc.py $(DC_MANIFEST) $(call quoted,$(or $(GDI),orig)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
+	$(Q)$(python_cmd) tools/disc.py $(DC_MANIFEST) $(call quoted,$(or $(GDI),orig)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
 endif

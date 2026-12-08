@@ -310,11 +310,29 @@ class Host(unittest.TestCase):
                 self.assertEqual(status != 0, needed, output)
                 self.assertEqual('the build needs Python 3.8 or later, as python3' in output, needed, output)
 
+    def test_selects_python_without_changing_path_for_other_tools(self):
+        with checkout({'tools/tags.py': 'import subprocess; subprocess.run(["helper"], check=True)\n'}) as root:
+            executable = root / "Python's bin/python3"
+            for kind, script in [('chosen', executable), ('shim', root / 'bin/python3')]:
+                stand_in(root, script, f'#!/bin/sh\necho {kind} >> calls\nexec "{sys.executable}" "$@"\n')
+            stand_in(root, 'bin/helper', '#!/bin/sh\necho caller\n')
+            stand_in(root, executable.parent / 'helper', '#!/bin/sh\necho shadowed\n')
+            path = f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}'
+            for settings, expected in (((), 'shim'), ((f'PYTHON={executable}',), 'chosen')):
+                with self.subTest(expected=expected):
+                    (root / 'calls').write_text('')
+                    status, output = make(root, 'review', *settings, path=path)
+                    self.assertEqual(status, 0, output)
+                    self.assertIn('caller', output)
+                    calls = (root / 'calls').read_text().splitlines()
+                    self.assertGreaterEqual(len(calls), 2)
+                    self.assertEqual(set(calls), {expected})
+
 
 # the goals a person types and the variables a person sets
 GOALS = {'all', 'check', 'relink', 'shift', 'offsets', 'test', 'lint', 'format', 'review', 'stub-includes',
          'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'accept'}
-VARIABLES = {'V', 'CC', 'WIBO', 'R08', 'R11', 'R13', 'R26', 'R32', 'SH_ELF', 'SH4ZAM', 'SOURCE', 'GDI', 'DISC_FILES',
+VARIABLES = {'V', 'CC', 'PYTHON', 'WIBO', 'R08', 'R11', 'R13', 'R26', 'R32', 'SH_ELF', 'SH4ZAM', 'SOURCE', 'GDI', 'DISC_FILES',
              'REGION', 'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT'}
 
 
@@ -359,7 +377,8 @@ class Settings(unittest.TestCase):
                     self.assertIsNotNone(named, output)
                     self.assertEqual(set(named[1].split()), {setting.split('=')[0] for setting in given})
             self.assertEqual(written(root), set())
-            status, output = make(root, 'help', *(f'{name}=x' for name in VARIABLES))
+            status, output = make(root, 'help', *(f'{name}=x' for name in VARIABLES - {'PYTHON'}),
+                                  f'PYTHON={sys.executable}')
         self.assertEqual(status, 0, output)
 
     def test_a_test_s_make_takes_no_setting_from_the_environment_but_those_it_is_given(self):
@@ -637,6 +656,13 @@ class Accept(unittest.TestCase):
                                  [f"{disc['DISC_FILES']}|{disc['GDI']}"] * len(self.GATES))
                 self.assertEqual((bin / 'gates.txt').read_text().splitlines(),
                                  [f'-j1 {gate} SH4ZAM' for gate in self.GATES])
+
+    def test_hands_the_selected_python_to_each_gate(self):
+        with self.candidate() as (root, commit, path, bin):
+            stand_in(bin, 'during', f'#!/bin/sh\nprintf "%s\\n" "$PYTHON" >> {bin}/python.txt\n')
+            status, output = make(root, 'accept', f'PYTHON={sys.executable}', path=path)
+            self.assertEqual(status, 0, output)
+            self.assertEqual((bin / 'python.txt').read_text().splitlines(), [sys.executable] * len(self.GATES))
 
     def test_hands_each_gate_the_release_its_disc_is_where_it_is_another_than_the_trees_own(self):
         # An explicit jp uses the same gate defaults as an omitted REGION.
@@ -996,8 +1022,8 @@ class InitializerBodies(unittest.TestCase):
         edits = [('nothing', lambda root: None, None), ("the rules' date", touch('config/bodies.mk'), None),
                  ('a comment', append('config/bodies.mk', '# a comment\n'), None),
                  ('no record', lambda root: (root / record).unlink(), None),
-                 ('body_data', replace('config/bodies.mk', 'python3 tools/body_data.py',
-                                       'python3 -B tools/body_data.py'), command),
+                 ('body_data', replace('config/bodies.mk', '$$(python_cmd) tools/body_data.py',
+                                       '$$(python_cmd) -B tools/body_data.py'), command),
                  ("body_rules' recipe", replace('config/bodies.mk', recipe, f'{recipe} --stub'), command),
                  ("body_source's arguments", image, 'tools/body_data.py stg13 src/main.c'),
                  ('original', replace('Makefile', 'orig/$1 build/verified/$1.ok', 'orig/$(1) build/verified/$(1).ok'),

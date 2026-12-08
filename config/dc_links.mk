@@ -88,7 +88,7 @@ $(call dc_report,$1): $(call dc_terminal,$1) $(DC_LINK_RULES) \
 		tools/census.py tools/sh_elf.py tools/config.py \
 		$(if $(and $(dc_checking),$(dc_content_inputs.$1)),build/dc/content/$1.in $(dc_content_inputs.$1)) \
 		$(if $(filter-out $(DC_MAIN),$1),$(DC_TAKEN))
-	$$(Q)python3 tools/census.py $$< $$@$(if $(filter-out $(DC_MAIN),$1), --main $(word 1,$(DC_TAKEN)) --symbols \
+	$$(Q)$$(python_cmd) tools/census.py $$< $$@$(if $(filter-out $(DC_MAIN),$1), --main $(word 1,$(DC_TAKEN)) --symbols \
 		$(word 2,$(DC_TAKEN)))$(if $(and $(dc_checking),$(filter $1,$(CONTENT_IMAGES))), --content $1)
 endef
 $(foreach i,$(dc_reports),$(eval $(call dc_census_report,$i)))
