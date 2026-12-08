@@ -188,6 +188,18 @@ DC_SH4ZAM_LIB := build/dc/sh4zam/libsh4zam.a
 # image that divides takes its one member
 DC_DIVIDE_OBJ := build/dc/engine/dc/divide.o
 DC_DIVIDE_LIB := build/dc/engine/dc/libdivide.a
+# AICAFLOW, an AICAflow checkout, builds the AICAflow sound driver's library
+# and its Shinobi layer (engine/dc/aicaflow), with the layer's hardware
+# self-test (engine/dc/aicaflow/selftest.c), into each link, ahead of
+# SH4ZAM's. src/main.c runs the self-test at boot, before the SDK's sound
+# library starts. Without AICAFLOW, no link takes the library
+ifneq ($(AICAFLOW),)
+DC_AICAFLOW_LIB := build/aicaflow/libaicaflow.a
+$(DC_AICAFLOW_LIB): FORCE
+	$(Q)$(MAKE) -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=$(AICAFLOW) SH_ELF=$(SH_ELF) SELFTEST=1 $@
+FORCE:
+.PHONY: FORCE
+endif
 # The original translation unit owns its data, including private tables the
 # compiler can fold. Only the disc-free census compiles it with layout bodies.
 DC_BODY_OBJ := $(filter $(DC_C_OBJ) $(DC_INLINE_OBJ),$(BODY_C:%.c=build/dc/%.o))
@@ -515,7 +527,7 @@ endif
 dc_lto = $(dc_lto_prefix)$(dc_lto_env) MAKE=$(call quoted,$(MAKE)) LC_ALL=C $(SH_ELF)/bin/sh-elf-gcc $(GCC_LTO_LINK)
 dc_census = $(dc_lto) $(DC_RELOCATABLE) \
 	$(addprefix -Wl$(comma)-T$(comma),$(DC_SCRIPT.$1)) -o $@ @$(@:.o=.in) \
-	$(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
+	$(DC_AICAFLOW_LIB) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
 # The public links use the original bodies. Only objects and links reached
 # by a body source need a second output path for the disc-free check.
 dc_image_obj = $(if $(dc_checking),$(call dc_checked_objects,$(call dc_members,$1)),$(call dc_members,$1))

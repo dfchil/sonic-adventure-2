@@ -19,4 +19,9 @@ void afx_shinobi_exit(void);
  * that aicaflow/stream.h names as lock-free may be */
 void afx_shinobi_poll(void);
 
+/* the layer's hardware self-test (selftest.c), in the library where dc.mk's
+ * AICAFLOW builds it. it starts AICAflow, plays two streams, and shuts it
+ * down again, so call it while the SDK's sound library is down */
+void aicaflow_selftest(void);
+
 #endif

@@ -18,6 +18,9 @@ SECTIONS
   . = ALIGN(4096);
   .data : { *(.data.resident .data.resident_sdk) *(.data .data.*) } :data
   .bss (NOLOAD) : { *(.bss.resident) *(.bss .bss.*) } :data
+  /* libgcc's 64-bit divisions, which AICAflow's library calls (dc.mk's
+     AICAFLOW), bring their unwind tables, and nothing here unwinds */
+  /DISCARD/ : { *(.eh_frame) }
   .unexpected : { INPUT_SECTION_FLAGS(SHF_ALLOC) *(*) } :data
 }
 ASSERT(_START_SYS == ADDR(.resident_header) && SIZEOF(.resident_header) == 128,

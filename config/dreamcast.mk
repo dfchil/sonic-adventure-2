@@ -38,6 +38,12 @@ DC_ADDED += $(addprefix 1st_read:,$(dc_crash_sources))
 # MCWARN.PRS links a separate copy so it also works under a retail resident.
 DC_ADDED += $(addprefix mcwarn:,$(dc_crash_sources))
 
+# With AICAFLOW (dc.mk), every object sees AICAFLOW_SELFTEST, and
+# src/main.c runs the AICAflow layer's hardware self-test
+ifneq ($(AICAFLOW),)
+GCC_TARGET += -DAICAFLOW_SELFTEST
+endif
+
 # Downloaded kart models are checked against the SimpleDraw chunk format.
 DC_ADDED += cart:engine/dc/cart_chunk.c
 
