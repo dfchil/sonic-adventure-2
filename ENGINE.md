@@ -104,11 +104,13 @@ Start skips movies and most story events, even on first viewing. The hero story'
 
 ### The readout
 
-The readout chord cycles through four states: pictures per second (top right), the times page, the tasks page, and off ([`readout.c`](engine/dc/readout.c)). The rate averages pictures over at least the last half second (a split frame counts as two pictures; 50 Hz PAL reads 50 at one picture per blank, non-PAL reads 60). A frame running at least a second late restarts the window; shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
+The readout chord cycles through five states: pictures per second (top right), the times page, the tasks page, the sound page, and off ([`readout.c`](engine/dc/readout.c)). The rate averages pictures over at least the last half second (a split frame counts as two pictures; 50 Hz PAL reads 50 at one picture per blank, non-PAL reads 60). A frame running at least a second late restarts the window; shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
 
 The times page displays active modes, frame time (color-coded by peak against available budget), steps per frame, draw time, render time, and frames that exhausted their blanks before `frame_wait`.
 
 The tasks page times [tasks](src/system/task.c) with Shinobi's free-running timer. For the half-second sample it lists the four costliest draws and three costliest steps, with task names (or function addresses for unnamed tasks) and mean milliseconds per frame. Tasks sharing a name string share a line; both cameras in split screen and both pictures of a split frame add their draws. Each table holds 64 entries and rolls overflow into `OTHER`. Timing every task adds per-call overhead that can prevent frames from splitting while the page is visible. Level 6 tasks (such as fog) step inside Ninja's end-of-render callback, so their time can be billed to whichever task they interrupted.
+
+The sound page measures the sound libraries on Shinobi's timer. `ADX` is the mean time per frame of CRI's ADX server ([`adx_tlk.c`](sdk/sofdec/adx_tlk.c)), which runs in the vertical-blank interrupt, and `MOST` its longest single pass in the half second. `G2 READS` counts `syG2Read` calls per frame; each suspends G2 DMA and waits for the bus FIFOs. After a load, `LOAD` gives the kilobytes moved by synchronous transfers to sound memory ([`sd_memblk_transfer.c`](sdk/sound/sd_memblk_transfer.c)) and the milliseconds they kept interrupts masked, and `PORT WAIT` the milliseconds `ports_set_up` ([`sound.c`](src/sound/sound.c)) spent waiting for its port. Both load lines count from the moment the page is shown and hold until the next load.
 
 ## Crash screen
 

@@ -110,6 +110,11 @@ Bool gdFsIsTrayOpen(void)
 }
 
 /* keep what the stop shows, and return to expect_stop */
+void readout_sound_wait(Uint32 micro)
+{
+    (void)micro;
+}
+
 void port_stop(const char *what, const char *name, Uint32 number)
 {
     assert(stopping);

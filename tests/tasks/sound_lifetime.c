@@ -169,6 +169,10 @@ SDE_ERR sdMidiGetStat(SDMIDI port, SDS_MIDI_STAT *status)
 {
     abort();
 }
+void readout_sound_wait(Uint32 micro)
+{
+    abort();
+}
 SDE_ERR sdMidiPlay(SDMIDI port, Sint8 bank, Sint8 number, Sint8 priority)
 {
     abort();

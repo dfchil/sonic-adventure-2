@@ -28,6 +28,9 @@
 #define TASK_STEPS 3
 #define TASK_NAME_CHARS 18
 #define TASKS_LINES (1 + TASK_DRAWS + TASK_STEPS)
+/* the sound page: the rate, ADX's server, the G2 reads, and the transfers and
+ * the wait of the last load */
+#define SOUND_LINES 5
 /* each of the tasks page's two tables holds TASK_ROWS rows. a task finds its
  * row within TASK_PROBES rows on from its key's slot, or sums into OTHER */
 #define TASK_ROWS 64
@@ -102,10 +105,57 @@ struct task_table {
 static struct task_table task_draws;
 static struct task_table task_steps;
 int readout_timing;
+/* the sound page's totals since boot: the counts of ADX's server passes, the
+ * G2 reads, and the transfers' counts and bytes and the waits' microseconds.
+ * the hooks only add to them, and the page takes their growth. the longest
+ * pass is the one total the page clears, at each half second's start, so a
+ * pass that ends as it clears can go unseen */
+static volatile struct {
+    Uint32 server;
+    Uint32 server_most;
+    Uint32 g2_reads;
+    Uint32 transfer_counts;
+    Uint32 transfer_bytes;
+    Uint32 wait_micro;
+} sound;
+/* the totals as the half second started, and as the page last showed a load:
+ * its transfers and its wait are what grew after that */
+static struct {
+    Uint32 server;
+    Uint32 g2_reads;
+    Uint32 transfer_counts;
+    Uint32 transfer_bytes;
+    Uint32 wait_micro;
+} sound_seen;
+static char sound_lines[SOUND_LINES][LINE_CHARS + 1];
 
 void port_blank(void)
 {
     blanks++;
+}
+
+void readout_sound_server(Uint32 counts)
+{
+    sound.server += counts;
+    if (counts > sound.server_most) {
+        sound.server_most = counts;
+    }
+}
+
+void readout_sound_transfer(Uint32 counts, Sint32 bytes)
+{
+    sound.transfer_counts += counts;
+    sound.transfer_bytes += (Uint32)bytes;
+}
+
+void readout_sound_wait(Uint32 micro)
+{
+    sound.wait_micro += micro;
+}
+
+void readout_g2_read(void)
+{
+    sound.g2_reads++;
 }
 
 /* value, or most where value passes it. sprintf checks no length, so a
@@ -239,6 +289,41 @@ static void tasks_write(void)
     }
 }
 
+/* write the sound page's lines: the rate, the mean milliseconds of ADX's
+ * server a frame with its longest pass, and the G2 reads a frame. then the
+ * last load's transfers to sound memory, in kilobytes and the milliseconds
+ * they held interrupts masked, and the milliseconds ports_set_up waited.
+ * the load lines hold until transfers or a wait come again */
+static void sound_write(void)
+{
+    Uint32 server = sound.server - sound_seen.server;
+    Uint32 reads = sound.g2_reads - sound_seen.g2_reads;
+    Uint32 mean = at_most(counts_hundredths(server / sample.frames), 9999);
+    Uint32 most = at_most(counts_hundredths(sound.server_most), 9999);
+    Uint32 counts = sound.transfer_counts - sound_seen.transfer_counts;
+    Uint32 bytes = sound.transfer_bytes - sound_seen.transfer_bytes;
+    Uint32 wait = sound.wait_micro - sound_seen.wait_micro;
+    Uint32 masked;
+
+    strcpy(sound_lines[0], fps_line);
+    sprintf(sound_lines[1], "ADX %2u.%02u MS  MOST %2u.%02u",
+            (unsigned)(mean / 100), (unsigned)(mean % 100),
+            (unsigned)(most / 100), (unsigned)(most % 100));
+    sprintf(sound_lines[2], "G2 READS %u",
+            (unsigned)at_most(reads / sample.frames, 9999));
+    if (counts == 0 && wait == 0) {
+        return;
+    }
+    masked = at_most(counts_hundredths(counts) / 100, 99999);
+    sprintf(sound_lines[3], "LOAD %uK %u MS",
+            (unsigned)at_most(bytes / 1024, 99999), (unsigned)masked);
+    sprintf(sound_lines[4], "PORT WAIT %u MS",
+            (unsigned)at_most(wait / 1000, 99999));
+    sound_seen.transfer_counts = sound.transfer_counts;
+    sound_seen.transfer_bytes = sound.transfer_bytes;
+    sound_seen.wait_micro = sound.wait_micro;
+}
+
 /* write the readout's lines for the half second ending at now. the rate is
  * its pictures over its blanks, as pictures a second on this display. 60 fps
  * shows ON where each frame the game held showed two pictures. the times
@@ -261,6 +346,10 @@ static void readout_write(Uint32 now)
     sprintf(fps_line, "%2u FPS", (unsigned)at_most(fps, 999));
     if (readout == READOUT_TASKS) {
         tasks_write();
+        return;
+    }
+    if (readout == READOUT_SOUND) {
+        sound_write();
         return;
     }
     if (readout != READOUT_TIMES) {
@@ -293,6 +382,9 @@ static void sample_start(Uint32 blank)
     memset(&task_steps, 0, sizeof(task_steps));
     sample.started = TRUE;
     sample.blank = blank;
+    sound_seen.server = sound.server;
+    sound_seen.g2_reads = sound.g2_reads;
+    sound.server_most = 0;
 }
 
 void readout_frame(int late, int pictures)
@@ -419,6 +511,13 @@ void readout_draw(void)
     } else if (readout == READOUT_TASKS) {
         lines = tasks_count;
         page_draw(tasks_lines, lines);
+    } else if (readout == READOUT_SOUND) {
+        /* the rate alone until the first half second ends, and the load's
+         * two lines once the page has seen a load */
+        lines = sound_lines[SOUND_LINES - 1][0] != 0 ? SOUND_LINES
+                : sound_lines[1][0] != 0             ? SOUND_LINES - 2
+                                                     : 1;
+        page_draw(sound_lines, lines);
     }
     if (note.level > 0) {
         length = (int)strlen(note.text);
@@ -434,7 +533,7 @@ int readout_step(void)
 {
     int i;
 
-    readout = readout == READOUT_TASKS ? READOUT_OFF : readout + 1;
+    readout = readout == READOUT_SOUND ? READOUT_OFF : readout + 1;
     readout_timing = readout == READOUT_TASKS;
     sample.started = FALSE;
     strcpy(fps_line, "-- FPS");
@@ -445,6 +544,14 @@ int readout_step(void)
     }
     strcpy(tasks_lines[0], fps_line);
     tasks_count = 1;
+    strcpy(sound_lines[0], fps_line);
+    for (i = 1; i < SOUND_LINES; i++) {
+        sound_lines[i][0] = 0;
+    }
+    /* the load lines count from the page's step on, not from boot */
+    sound_seen.transfer_counts = sound.transfer_counts;
+    sound_seen.transfer_bytes = sound.transfer_bytes;
+    sound_seen.wait_micro = sound.wait_micro;
     memset(&task_draws, 0, sizeof(task_draws));
     memset(&task_steps, 0, sizeof(task_steps));
     return readout != READOUT_OFF;
@@ -453,7 +560,8 @@ int readout_step(void)
 void readout_note(int toggle)
 {
     static const char *const names[TOGGLES] = {"READOUT", "16:9", "60 FPS"};
-    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES", "TASKS"};
+    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES", "TASKS",
+                                                "SOUND"};
 
     sprintf(note.text, "%s %s", names[toggle],
             toggle == TOGGLE_READOUT ? pages[readout]

@@ -2,6 +2,10 @@
 #include <sg_syg2.h>
 #include <sg_xpt.h>
 #include <sy_g2_work.h>
+#ifdef NONMATCHING
+/* readout_g2_read, the port's sound page */
+#include "engine/dc/port.h"
+#endif
 
 SYE_G2_ERR syG2Read(void *g2_adr, void *buf_ptr, SYE_G2_DATA_WIDTH data_width,
                     Sint32 data_num, SYE_G2_ADR_MODE src_mode,
@@ -40,6 +44,7 @@ SYE_G2_ERR syG2Read(void *g2_adr, void *buf_ptr, SYE_G2_DATA_WIDTH data_width,
     mask = 0;
     src_step = 0;
     dst_step = 0;
+    readout_g2_read();
 #endif
     if (sygG2WrkPtr->mask_interrupts == TRUE) {
         mask = get_imask();

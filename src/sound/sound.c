@@ -9,6 +9,8 @@
 #ifdef NONMATCHING
 /* port_stop, by which this side stops the game where the driver won't start */
 #include "engine/dc/crash.h"
+/* readout_sound_wait, by which the port's sound page shows the port's wait */
+#include "engine/dc/port.h"
 #endif
 
 #include "camera/camera.h"
@@ -1266,6 +1268,10 @@ static void ports_set_up(void)
         elapsed = syTmrDiffCount(start, elapsed);
         elapsed = syTmrCountToMicro(elapsed);
     }
+#ifdef NONMATCHING
+    /* the port's sound page shows how long the wait for the port took */
+    readout_sound_wait(elapsed);
+#endif
     if (stage_current_id() >= STAGE_CART_1 ||
         stage_current_id() == STAGE_GREEN_HILL) {
         return;
