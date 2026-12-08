@@ -67,7 +67,11 @@ class PolygonLists(TreeTest):
         polygon_lists.main([str(SOURCE), 'out/provider.lists.c'])
         whole = Path('out/provider.lists.c').read_text()
         cut = whole.replace('/* polygon list flat 10 0 */\n', '')
-        for text in ('', 'extern int flat;\n', cut, whole.replace('flat 10 0', 'flat 10')):
+        for text in ('', 'extern int flat;\n', cut, whole.replace('flat 10 0', 'flat 10'),
+                     whole[:whole.index('extern')], whole.replace('flat 10 0', 'other 10 0'),
+                     whole.replace('flat 10 0', 'flat 10 10'), whole.replace('flat 10 0', 'flat 4294967296 0'),
+                     whole.replace('flat 10 0', 'flat ² 0'),
+                     whole.replace('flat 10 0', 'flat ' + '1' * 5000 + ' 0')):
             with self.subTest(text=text):
                 self.write('out/provider.lists.c', text)
                 self.assertIsNone(polygon_lists.recorded('out/provider.lists.c'))

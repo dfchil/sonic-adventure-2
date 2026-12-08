@@ -41,9 +41,10 @@ $(foreach image,$(DC_OVERLAYS),$(eval $(call dc_overlay,$(image))))
 # chunks read, and its pack waits on that
 DC_COLORS := $(DC_IMAGES:%=$(DC_EXEC)/%.colors.txt)
 $(DC_COLORS): $(DC_EXEC)/%.colors.txt: $(DC_EXEC)/%.elf tools/chunk_colors.py tools/polygon_lists.py tools/sh_elf.py \
-		$(CONTENT_TOOLS)
+		$(CONTENT_TOOLS) $(DC_IMAGE_RULES)
 	@$(call status,colors,$@)
-	$(Q)python3 tools/chunk_colors.py $* $< $@
+	$(Q)python3 tools/chunk_colors.py $* $< $@ --recorded \
+		$(patsubst build/dc/%.o,%.c,$(filter $(DC_BODY_OBJ),$(call dc_members,$*)))
 
 # tools/dc_memory.py holds each image to the memory contract, and writes the
 # owners of RAM live beside it to the image's report. A Chao area's state

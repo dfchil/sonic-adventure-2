@@ -61,9 +61,9 @@ class ChunkColors(TreeTest):
                    'pointer more 0x00000004 record\npointer more 0x0000001c bank+0xc\n')
         self.lists = struct.pack('<10H', *MATERIAL, *MATERIAL)
 
-    def report(self, symbols, data=None):
+    def report(self, symbols, data=None, recorded_sources=()):
         self.write('image.elf', executable(self.lists.ljust(0x40, b'\0') if data is None else data, symbols))
-        return chunk_colors.report(Image('stage'), 'image.elf')
+        return chunk_colors.report(Image('stage'), 'image.elf', recorded_sources)
 
     def test_names_content_and_body_lists_whose_colors_arent_4_byte_aligned(self):
         # flat lies 2 bytes past a multiple of 4; plain, which no model reaches, a flat of another size and a function
@@ -90,14 +90,24 @@ class ChunkColors(TreeTest):
                          ["bank+12: chunk type 17's colors at 0x8c700032\n"])
 
     def test_takes_a_body_sources_lists_from_its_declarations_where_make_wrote_them(self):
-        # the declarations record record and not flat: the check reads record's colors, 2 bytes past a multiple of 4,
-        # and parses no source
+        # Both symbols share an address, but the declarations name only record.
         data = (self.lists + bytes(2) + struct.pack('<5H', *MATERIAL)).ljust(0x40, b'\0')
         symbols = [('_lights', GLOBAL, LINKED, 10), ('_flat', LOCAL, LINKED + 22, 10), ('_record', LOCAL, LINKED + 22, 10)]
-        self.write('build/dc/sdk/sample/provider.lists.c', '/* polygon lists: 1 */\n/* polygon list record 10 0 */\n')
+        source = Path('sdk/sample/provider.c')
+        self.write('build/dc/sdk/sample/provider.lists.c', '/* polygon lists: 1 */\n/* polygon list record 10 0 */\n'
+                   'extern __typeof__(record) record __attribute__((aligned(4)));\n')
         with mock.patch.object(chunk_colors, 'polygon_lists', side_effect=AssertionError('parsed the source')):
-            self.assertEqual(self.report(symbols, data), (3, [".shade+0: chunk type 17's colors at 0x8c70000e\n",
-                                                              "record+0: chunk type 17's colors at 0x8c70001a\n"]))
+            self.assertEqual(self.report(symbols, data, {source}), (3, [".shade+0: chunk type 17's colors at 0x8c70000e\n",
+                                                                       "record+0: chunk type 17's colors at 0x8c70001a\n"]))
+
+    def test_standalone_check_ignores_records_from_another_build(self):
+        Path('config/stage/data.txt').unlink()
+        self.write('build/dc/sdk/sample/provider.lists.c', '/* polygon lists: 0 */\n')
+        data = self.lists + bytes(2) + struct.pack('<5H', *MATERIAL)
+        symbols = [('_lights', GLOBAL, LINKED, 10), ('_flat', LOCAL, LINKED + 22, 10)]
+        self.write('image.elf', executable(data, symbols))
+        error = self.fails(chunk_colors.main, ['stage', 'image.elf', 'out.txt'])
+        self.assertIn("flat+0: chunk type 17's colors at 0x8c70001a", error)
 
     def test_a_bodys_list_must_reach_its_end_in_its_datum(self):
         data = (self.lists + bytes(2) + struct.pack('<5H', 17, 2, 0, 0, 0)).ljust(0x40, b'\0')

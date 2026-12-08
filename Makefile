@@ -633,14 +633,14 @@ keep = $(if $(wildcard $1),$(if $(subst x$(file <$1),,x$2)$(subst x$2,,x$(file <
 keep_new = $(if $(wildcard $1),$(call keep,$1,$2),$(shell mkdir -p $(dir $1))$(file >$1,$2)$(shell \
 	TZ=UTC0 touch -t 197001010000 $1))
 # Optional pointer and text bindings can be added, removed or renamed.
-# Record their presence per source so only that source's includes regenerate.
+# Record their presence and resolved headers per source so only that source's includes regenerate.
 # BODY_CMD holds the text of the macros BODY_MACROS names, which write the
 # command that generates every body's includes. A tree without it is taken
 # to have generated its bodies with the command they write now, as one
 # without CC's stamp is taken to have been built with this CC
 ifneq ($(BINDING_IDS),)
 $(shell mkdir -p $(sort $(dir $(BINDING_IDS))))
-$(foreach s,$(BODY_C),$(call keep,build/body-inputs/$(basename $s).id,$(if $(wildcard offsets/$(basename $s).bindings),bindings,none)))
+$(foreach s,$(BODY_C),$(call keep,build/body-inputs/$(basename $s).id,$(if $(wildcard offsets/$(basename $s).bindings),bindings,none) $(body_headers.$s)))
 $(call keep_new,$(BODY_CMD),$(call unexpanded,$(BODY_MACROS)))
 endif
 # A header's directory can supply clang-tidy settings too. Track config file

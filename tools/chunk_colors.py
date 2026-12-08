@@ -1,30 +1,12 @@
-"""Hold each material chunk of a GNU image's polygon lists to colors that are 4-byte aligned.
+"""Check that material colors in a linked Dreamcast image are 4-byte aligned.
 
-    python3 tools/chunk_colors.py IMAGE ELF OUT
+    python3 tools/chunk_colors.py IMAGE ELF OUT [--recorded SOURCE...]
 
-njCnkSetMaterial reads a material chunk's colors from its polygon list as
-Uint32, and the SH-4 faults on a 32-bit load from an address that isn't a
-multiple of 4. SHC's image puts every chunk's colors on a multiple of 4.
-GCC aligns an array of Sint16 to 2, and a struct of them. make dc starts
-each datum of a body source that holds a polygon list on 4 bytes, by the
-declarations tools/polygon_lists.py writes, and this check holds each list
-of the linked image to that.
+Global symbols locate the image's content sections. For body sources, each
+list starts at its offset in a data symbol of the expected name and size.
 
-The lists are content's, of data.txt and its pose banks, and those
-polygon_lists() finds in each body source the image places: each list a
-chunk model's plist points into, in a flat array, a struct of the list's
-parts or a bank of poses. A content list lies where content.py assembles it
-in its section, which the section's global symbols place in ELF. A body's
-list lies at its offset in the ELF symbol of its datum's name and size,
-where the link kept one as data, and runs to its NJD_CE.
-
-The run fails on a material chunk whose colors aren't 4-byte aligned, and
-names each: the datum, the chunk's byte in it, its type and its colors'
-address. Otherwise OUT gets the count of the material chunks with colors
-that the lists hold, on a line. The run fails too on a content list that
-doesn't walk to its end, on a body's list that reaches no NJD_CE in its
-datum, and on a list that no section ELF loads holds, and where the global
-symbols of content's section place it nowhere, or at two addresses.
+On success, OUT holds the number of material chunks with colors. For each
+misaligned load, the error gives the datum, chunk offset, type and color address.
 """
 import argparse
 from pathlib import Path
@@ -46,7 +28,6 @@ MAT_DIFFUSE, MAT_AMBIENT, MAT_SPECULAR = 1, 2, 4
 MAT_COLORS = MAT_DIFFUSE | MAT_AMBIENT | MAT_SPECULAR
 # a material chunk's colors start at this byte, after its head and its size
 COLORS_OFFSET = 4
-# where make dc writes each body source's declarations (dc.mk's dc_body)
 LISTS = Path('build/dc')
 
 
@@ -66,16 +47,12 @@ def content_lists(image):
     return lists, symbols
 
 
-def body_lists(image):
-    """Each polygon list of a body source image places, as polygon_lists()
-    gives it: (the body that holds it, the body's size, the list's offset
-    in the body). make dc wrote them for each source, in the declarations
-    its objects compile (dc.mk), which the image's ELF waits on; a source
-    with none there is parsed again."""
+def body_lists(image, recorded_sources=()):
+    """Read each body's recorded lists if recorded_sources names it, falling back to its source."""
     found = []
     for source in map(Path, image.sources()):
         if source.suffix == '.c' and (Path('offsets') / source.with_suffix('.txt')).is_file():
-            lists = recorded(LISTS / source.with_suffix('.lists.c'))
+            lists = recorded(LISTS / source.with_suffix('.lists.c')) if source in recorded_sources else None
             found.extend(polygon_lists(source) if lists is None else lists)
     return found
 
@@ -121,7 +98,7 @@ def colors(name, address, data, offset=None):
                    address + 2 * chunk.offset + COLORS_OFFSET)
 
 
-def report(image, elf):
+def report(image, elf, recorded_sources=()):
     """image's report, its ELF at elf: how many material chunks of its
     lists hold colors, and a line for each whose colors aren't 4-byte
     aligned."""
@@ -139,7 +116,7 @@ def report(image, elf):
             if section not in bases:
                 fail(f'{elf}: no symbol places content\'s {section}, which holds {name}')
             found.extend(colors(name, bases[section] + offset, linked.read(bases[section] + offset, size)))
-    for name, size, offset in sorted(set(body_lists(image))):
+    for name, size, offset in sorted(set(body_lists(image, recorded_sources))):
         for value, placed in sorted(linked.placed.get('_' + name, ())):
             if placed == size:
                 found.extend(colors(name, value + offset, linked.read(value + offset, size - offset), offset))
@@ -151,8 +128,10 @@ def main(argv=None):
     parser.add_argument('image', metavar='IMAGE', help='an image of config/, such as stg13')
     parser.add_argument('elf', metavar='ELF', help="the image's linked ELF, such as build/dc/images/stg13.elf")
     parser.add_argument('out', metavar='OUT', help='where to write the count')
+    parser.add_argument('--recorded', metavar='SOURCE', type=Path, nargs='*', default=(),
+                        help='body sources whose generated declarations were used to build ELF')
     args = parser.parse_args(argv)
-    count, lines = report(Image(args.image), args.elf)
+    count, lines = report(Image(args.image), args.elf, set(args.recorded))
     if lines:
         fail(f'{args.elf}: {len(lines)} of {count} material chunks hold colors off 4 bytes', *lines)
     save(args.out, f'{count}\n'.encode())

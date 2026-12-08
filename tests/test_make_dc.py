@@ -894,6 +894,27 @@ class Check(unittest.TestCase):
             for obj in (check_obj, real_obj):
                 self.assertEqual(built[obj][-3:], ['-include', f'{stage}.c', f'build/dc/{stage}.lists.c'])
 
+    def test_polygon_list_sizes_follow_a_header_that_loses_its_local_override(self):
+        source = ('#include "element.h"\n'
+                  'typedef struct { int *vlist; short *plist; float center[3]; float r; } NJS_CNK_MODEL;\n'
+                  'static Element flat[5] = {\n#include "shared/a/flat.inc"\n};\n'
+                  'NJS_CNK_MODEL model = {\n#include "shared/a/model.inc"\n};\n')
+        local = 'modules/shared/element.h'
+        lists = 'build/dc/modules/shared/a.lists.c'
+        files = {**SOURCES, 'modules/shared/a.c': source, local: 'typedef long Element;\n',
+                 'sdk/include/element.h': 'typedef short Element;\n', 'offsets/modules/shared/a.txt': '',
+                 'offsets/modules/shared/a.bindings': 'pointer model 0x00000004 flat\n',
+                 'config/bodies.mk': (ROOT / 'config/bodies.mk').read_text()}
+        with stood_in(files) as root:
+            status, output = make(root, lists, SH_ELF)
+            self.assertEqual(status, 0, output)
+            self.assertIn('/* polygon list flat 20 0 */', (root / lists).read_text())
+            settle(root)
+            (root / local).unlink()
+            status, output = make(root, lists, SH_ELF)
+            self.assertEqual(status, 0, output)
+            self.assertIn('/* polygon list flat 10 0 */', (root / lists).read_text())
+
     def test_compiles_a_body_sources_object_again_once_dc_body_changes_and_on_no_other_edit_to_dc_mk(self):
         # the object's .cmd file holds dc_body's text, which gives the object its search path. The object and the
         # disc-free census that links it build again for a new search path, and for a comment nothing does
