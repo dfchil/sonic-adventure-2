@@ -7,7 +7,8 @@
  * sound library go to the stand-ins in aicaflow_sound.c, by the names below,
  * in each file that includes this header after sg_sd.h: the stand-ins start
  * AICAflow, upload the game's sound banks to sound memory through it, and
- * keep the ports' state. they play no effects yet */
+ * play the game's effects from the MIDI messages its ports are sent
+ * (sfx.h) */
 #ifndef AICAFLOW_SOUND_H
 #define AICAFLOW_SOUND_H
 

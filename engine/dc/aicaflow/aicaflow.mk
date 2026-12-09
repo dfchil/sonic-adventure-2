@@ -23,7 +23,8 @@ AF_SOURCES := $(addprefix $(AF)/sh4/src/,allocator.c bank.c dma.c dsp.c dsp_scen
 	ipc.c scene.c stream.c) $(AF)/format/src/codec.c $(AF)/common/firmware.c
 # the layer, and AICAflow in place of the SDK's sound library, which embeds
 # AICAflow's firmware (aicaflow_sound.h)
-SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/aicaflow_sound.c $(LAYER)/mw_afx.c
+SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/aicaflow_sound.c $(LAYER)/mw_afx.c \
+	$(LAYER)/sfx.c
 # realloc: see afx_shinobi_realloc in aicaflow_shinobi.c
 DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
 FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES) \
@@ -93,6 +94,14 @@ check: | $(HOST)
 			$(AF)/host/build/test/src/$$name.c $(AF_SOURCES) $(AF)/sh4/src/dsp_prefabs.c $(LAYER)/aicaflow_shinobi.c \
 			$(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
 			-lm -o $(HOST)/$$name && echo "== $$name" && $(HOST)/$$name || exit 1; done
+	# the effects (sfx.c), whose flows AICAflow validates as it takes them,
+	# and whose check reads the software chip's voices
+	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DAFX_VALIDATE_ASSETS=1 \
+		-Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I$(AF)/host/emu \
+		-I. --embed-dir=$(AICAFLOW)/firmware $(LAYER)/test/check_sfx.c $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c \
+		$(LAYER)/sfx.c $(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
+		-lm -o $(HOST)/check_sfx
+	echo "== check_sfx" && $(HOST)/check_sfx
 
 clean:
 	rm -rf $(OUT)

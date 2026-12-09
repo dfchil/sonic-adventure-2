@@ -6,10 +6,14 @@
  * the game's sound banks, one at a time or by a multi unit, uploads each
  * bank's bytes to sound memory through AICAflow's synchronous DMA, as SDK's
  * did, though with interrupts open: the readout's sound page shows how long
- * each took. the MIDI ports keep their levels and report that nothing
- * plays: no effect plays yet. the remaining calls do nothing */
+ * each took. a program bank's effects then play by sfx.c, from the MIDI
+ * messages the ports are sent. a sequence bank stays in main memory, where
+ * a sequence's start sets its port's channels and plays no note. the ports
+ * keep their levels, which play no part, and report that no sequence plays.
+ * the remaining calls do nothing */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
 #include <engine/dc/aicaflow/aicaflow_sound.h>
+#include <engine/dc/aicaflow/sfx.h>
 
 #include <aicaflow/host.h>
 #include <machine.h>
@@ -138,6 +142,7 @@ SDE_ERR afx_sdSysSetSlotMax(Sint32 midi_slot_max, Sint32 shot_slot_max,
 SDE_ERR afx_sdSysFinish(void)
 {
     if (started) {
+        afx_sfx_shutdown();
         afx_shutdown();
         afx_shinobi_exit();
         started = FALSE;
@@ -167,6 +172,7 @@ void aicaflow_sound_frame(void)
 {
     if (started) {
         afx_shinobi_poll();
+        afx_sfx_frame();
         afx_mw_server();
     }
 }
@@ -257,23 +263,36 @@ static struct bank *bank_find(SDE_DATA_TYPE type, Sint32 number)
 }
 
 /* upload size bytes at data as the bank of type and number, in place of
- * the one there was */
+ * the one there was. a sequence bank stays in main memory, and a program
+ * bank's effects are attached once it is in sound memory */
 static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
                            Sint32 size)
 {
-    struct bank *bank = bank_find(type, number);
+    struct bank *bank;
     Uint32 began;
     int result;
 
     if (!started) {
         return SDE_ERR_NO_INIT;
     }
+    if (type == SDE_DATA_TYPE_MIDI_SEQ_BANK) {
+        return afx_sfx_sequences_attach(number, data, (uint32_t)size) == 0
+                   ? SDE_ERR_NOTHING
+                   : SDE_ERR_DATA_ILLEGAL_TYPE;
+    }
+    bank = bank_find(type, number);
     if (bank == NULL || data == NULL || size <= 0) {
         afx_mw_counts.upload_failures++;
         return SDE_ERR_PRM_ILLEGAL_VALUE;
     }
+    if (type == SDE_DATA_TYPE_MIDI_PRG_BANK) {
+        afx_sfx_programs_detach(number);
+    }
+    /* a bank a flow still holds goes once that flow does */
     if (bank->asset != AFX_ASSET_INVALID) {
-        afx_asset_free(bank->asset);
+        if (afx_asset_free(bank->asset) != 0) {
+            (void)afx_asset_release(bank->asset);
+        }
         bank->asset = AFX_ASSET_INVALID;
     }
     began = syTmrGetCount();
@@ -288,6 +307,11 @@ static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
     bank->number = number;
     afx_mw_counts.uploads++;
     afx_mw_counts.upload_bytes += (Uint32)size;
+    if (type == SDE_DATA_TYPE_MIDI_PRG_BANK &&
+        afx_sfx_programs_attach(number, data, (uint32_t)size, bank->asset) !=
+            0) {
+        return SDE_ERR_DATA_ILLEGAL_TYPE;
+    }
     return SDE_ERR_NOTHING;
 }
 
@@ -374,18 +398,27 @@ static SDE_ERR port_check(SDMIDI handle)
                                    : SDE_ERR_HANDLE_ILLEGAL_VALUE;
 }
 
+/* the sequence's controls set the port's channels. it plays none of its
+ * notes, and GetStat reports that it doesn't play */
 SDE_ERR afx_sdMidiPlay(SDMIDI handle, const Sint8 bank_num,
                        const Sint8 data_num, const Sint8 priority)
 {
-    (void)bank_num;
-    (void)data_num;
     (void)priority;
-    return port_check(handle);
+    if (port_of(handle) == NULL) {
+        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+    }
+    afx_sfx_sequence_start(handle - handles, bank_num, data_num);
+    return SDE_ERR_NOTHING;
 }
 
+/* the port's notes are released */
 SDE_ERR afx_sdMidiStop(SDMIDI handle)
 {
-    return port_check(handle);
+    if (port_of(handle) == NULL) {
+        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+    }
+    afx_sfx_port_stop(handle - handles);
+    return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMidiPause(SDMIDI handle)
@@ -458,12 +491,22 @@ SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr,
     return SDE_ERR_NOTHING;
 }
 
+/* the message as afx_sdMidiSetMes packed it, to the port it names. a note-off
+ * packs a kind of 0. so does a system message, which packs nothing else, and
+ * reads as a note-off of key 0 on port 0's first channel */
 SDE_ERR afx_sdMidiSendMes(SDMIDI handle, const SDS_MIDI_MES *midi_mes_ptr,
                           const Sint8 priority)
 {
-    (void)midi_mes_ptr;
-    (void)priority;
-    return port_check(handle);
+    const Uint8 *member = midi_mes_ptr->m_Member;
+
+    if (port_of(handle) == NULL) {
+        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+    }
+    afx_sfx_midi(
+        member[2] >> 4,
+        (Uint8)(SDD_MIDI_MES_NOTE_OFF | member[3] << 4 | (member[2] & 0x0f)),
+        member[1], member[0], priority < 0 ? 0 : (Uint8)priority);
+    return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMidiSetVol(SDMIDI handle, const Sint8 vol, const Sint32 fade_time)
@@ -529,7 +572,10 @@ SDE_ERR afx_sdSndClearFxPrg(void)
 
 SDE_ERR afx_sdSndSetPanMode(const SDE_PAN_MODE pan_mode)
 {
-    (void)pan_mode;
+    if (pan_mode != SDE_PAN_MODE_MONO && pan_mode != SDE_PAN_MODE_STEREO) {
+        return SDE_ERR_PRM_OVER_RANGE;
+    }
+    afx_sfx_mono(pan_mode == SDE_PAN_MODE_MONO);
     return SDE_ERR_NOTHING;
 }
 

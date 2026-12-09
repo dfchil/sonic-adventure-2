@@ -11,8 +11,9 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
   by the middleware's sound buffer table (`mw_afx.c`).
 - The game's calls of the SDK's sound library go to stand-ins
   (`aicaflow_sound.c`). They start AICAflow, upload the game's sound banks to
-  sound memory through it, and keep the ports' state. They play no sound
-  effects yet.
+  sound memory through it, and keep the ports' state.
+- The game's sound effects play from the MIDI messages it sends its ports,
+  through AICAflow's flows (`sfx.c`, [below](#sound-effects)).
 - ADX's blocks decode in AICAflow's SH-4 assembly (`<aicaflow/adx.h>`,
   `sdk/sofdec/adx_dcd3.c`), which gives the samples of the C it stands in for
   (`tests/test_adx_decode.py`).
@@ -36,7 +37,38 @@ make -f engine/dc/aicaflow/aicaflow.mk check AICAFLOW=/path/to/AICAflow
 The first writes `build/aicaflow/libaicaflow.a` with the port's compiler
 flags. The second runs the layer on the PC, against a stand-in for the SDK
 (`test/`) over AICAflow's software sound chip, and runs AICAflow's console
-checks through it.
+checks through it, then the effects' own (`test/check_sfx.c`).
+
+## Sound effects
+
+The game plays its effects as MIDI notes on the sound library's ports, from
+the program banks (SMPB) it downloads. A program holds up to four layers of
+splits, and a split begins with the sound chip's channel registers, which are
+an AICAflow setup as they stand.
+
+- A program bank, once in sound memory, keeps its tables in main memory, and
+  each split gets a flow of one channel bound to the bank: one note, then
+  park. Splits of the same registers share a flow.
+- A note-on starts the flow of each layer's split for the key and velocity,
+  and patches its pitch, level and pan in before the note sounds: the key
+  from the split's own note, its fine tune, the channel's bend, the
+  velocity by the split's curve, the channel's volume and expression, its
+  pan, or none in mono.
+- A note-off mutes the flow's lane, which keys its channel off, so that the
+  split's release sounds as the chip plays it. The voice stops once that
+  release would have ended, and a split that doesn't loop stops once its
+  sample has.
+- A note that finds no channel takes one from the voice of lowest priority,
+  then one released, then the oldest, but never from one of higher priority.
+- The game's calls only record, and `aicaflow_sound_frame` sends AICAflow
+  the frame's starts, patches and stops, after the game's sound update.
+- A sequence bank (SMSB) stays in main memory. A sequence's start sets its
+  port's channels' banks, programs and controls, which is how the game sets
+  up the ring and character sounds, and plays none of its notes.
+
+Not yet: the notes of sequences, drum banks (SMDB), noise splits, which no
+AICAflow flow can play, the master volume's step down in mono, and the DSP's
+effect program and the ports' sends to it.
 
 ## Using it
 
