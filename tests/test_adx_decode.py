@@ -1,17 +1,19 @@
-"""engine/dc/adx_decode.s's decoders beside the C they stand in for. sdk/sofdec/adx_dcd3.c's port decodes in the
-assembly where its outputs start where the assembly needs them, a cache line for ADX_DecodeSteFloat's two and a
-longword for ADX_DecodeMonoFloat's one, and in its C otherwise, and the assembly's claim is the C's samples and
-predictor state, bit for bit. That claim rests on the order GCC gives the C's sum, a fmul and two fmacs, which no
-flag fixes.
+"""AICAflow's decoding of ADX in SH-4 assembly beside the C it stands in for. In dc.mk's AICAFLOW builds,
+sdk/sofdec/adx_dcd3.c's port decodes in AICAflow's driver/sh4/src/adx_sh4.s where its outputs start where the assembly
+needs them, a cache line for ADX_DecodeSteFloat's two and a longword for ADX_DecodeMonoFloat's one, and in its C
+otherwise. The assembly's sums are a fmul and two fmacs in a fixed order, and the port relies on GCC giving the C's
+sum the same three steps in that order, which no flag fixes.
 
-With an SH-4 toolchain, Decode compiles adx_dcd3.c and adx_qtbl.c at each level under make dc's flags, links them
-with the assembly, as GNU as assembles it for make dc, and runs both decoders in tests/sh4.py. Each case of blocks
-runs twice, with outputs that take the assembly and with outputs 2 bytes on, which take the C. The two runs return the
-same count of blocks, write the same samples and leave the same predictor state, at blocks that saturate and at a
-header that ends the data among them. The first run reaches the assembly and the second doesn't. Each routine, called
-alone as GCC's code calls it, keeps R8 to R15, FR12 to FR15, XMTRX and FPSCR, reads no float it didn't set, writes
-each byte of the cache lines MOVCA.L claims, and stores nothing outside its outputs, its sums and its stack."""
+With an SH-4 toolchain and AICAFLOW naming an AICAflow checkout, Decode compiles adx_dcd3.c, as an AICAFLOW build
+does, and adx_qtbl.c at each level under make dc's flags, links them with the assembly, as aicaflow.mk has GNU as
+assemble it, and runs both decoders in tests/sh4.py. Each case of blocks runs twice, with outputs that take the
+assembly and with outputs 2 bytes on, which take the C. The two runs return the same count of blocks, write the same
+samples and leave the same predictor state, at blocks that saturate and at a header that ends the data among them.
+The first run reaches the assembly and the second doesn't. Each routine, called alone as GCC's code calls it, keeps
+R8 to R15, FR12 to FR15, XMTRX and FPSCR, reads no float it didn't set, writes each byte of the cache lines MOVCA.L
+claims, and stores nothing outside its outputs, its sums and its stack."""
 
+import os
 import random
 import subprocess
 import tempfile
@@ -20,7 +22,7 @@ from pathlib import Path
 
 from support import ROOT, SH_ELF, gcc_flags
 from test_divide import Dividing
-from test_zam import LEVELS, STACK, TEXT, bits, compile_sh4, ffloat, read_linked, toolchain
+from test_zam import LEVELS, STACK, TEXT, bits, ffloat, read_linked, toolchain
 
 # where a run's input, its left or only output, its predictor states and the assembly's sums lie. the right output
 # lies 0x2020 samples after the left, as in ADXT's ring
@@ -35,7 +37,9 @@ COEFFICIENTS = ((7334, -3283), (7999, -3904), (6000, -2500), (0, 0))
 # the cases each decoder runs at each level
 CASES = 24
 # the assembly's routine each decoder reaches
-ROUTINES = {'ADX_DecodeSteFloat': 'adx_decode_ste', 'ADX_DecodeMonoFloat': 'adx_decode_mono'}
+ROUTINES = {'ADX_DecodeSteFloat': 'afx_adx_sh4_stereo', 'ADX_DecodeMonoFloat': 'afx_adx_sh4_mono'}
+# the assembly, in an AICAflow checkout, and the definition dc.mk's AICAFLOW builds give every object
+ASSEMBLY, AICAFLOW_BUILD = 'driver/sh4/src/adx_sh4.s', '-DAICAFLOW_SOUND'
 
 
 class Decoding(Dividing):
@@ -82,20 +86,23 @@ def blocks(rolled, count):
 
 
 class Decode(unittest.TestCase):
-    """adx_dcd3.c's port at each level, linked with adx_qtbl.c and engine/dc/adx_decode.s at TEXT, run in
+    """adx_dcd3.c's port at each level, linked with adx_qtbl.c and AICAflow's assembly at TEXT, run in
     tests/sh4.py."""
 
     @classmethod
     def setUpClass(cls):
         toolchain()
+        checkout = os.environ.get('AICAFLOW')
+        if not checkout or not (Path(checkout).resolve() / ASSEMBLY).is_file():
+            raise unittest.SkipTest(f'no AICAflow checkout that holds {ASSEMBLY} at AICAFLOW')
         work = tempfile.TemporaryDirectory()
         cls.addClassCleanup(work.cleanup)
         work = Path(work.name)
         tools = SH_ELF / 'bin'
-        # the assembly's object, as make dc builds it
-        assembly = work / 'adx_decode.o'
+        # the assembly's object, as engine/dc/aicaflow/aicaflow.mk builds it
+        assembly = work / 'adx_sh4.o'
         subprocess.run([tools / 'sh-elf-as', *gcc_flags(SH_ELF, 'GAS_CHECKS'), '--little', '-o', assembly,
-                        ROOT / 'engine/dc/adx_decode.s'], check=True)
+                        Path(checkout).resolve() / ASSEMBLY], check=True)
         libgcc = subprocess.run([tools / 'sh-elf-gcc', '-ml', '-m4-single-only', '-print-libgcc-file-name'],
                                 stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
         script = work / 'link.ld'
@@ -106,9 +113,11 @@ class Decode(unittest.TestCase):
             objects = []
             for name in ('adx_dcd3', 'adx_qtbl'):
                 objects.append(work / f'{name}{level}.o')
-                complaint = compile_sh4(objects[-1], f'sdk/sofdec/{name}.c', level)
-                if complaint:
-                    raise AssertionError(f'sdk/sofdec/{name}.c at {level}:\n{complaint}')
+                built = subprocess.run([tools / 'sh-elf-gcc', *gcc_flags(SH_ELF), AICAFLOW_BUILD, level,
+                                        '-Isdk/include', '-I.', '-c', '-o', objects[-1], f'sdk/sofdec/{name}.c'],
+                                       cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                if built.returncode or built.stdout:
+                    raise AssertionError(f'sdk/sofdec/{name}.c at {level}:\n{built.stdout}')
             elf = work / f'adx{level}.elf'
             subprocess.run([tools / 'sh-elf-gcc', '-ml', '-m4-single-only', '-nostdlib', f'-Wl,-T,{script}',
                             '-Wl,-e,_ADX_DecodeSteFloat', '-Wl,--no-warn-rwx-segments', '-o', elf, *objects,
@@ -161,7 +170,7 @@ class Decode(unittest.TestCase):
                 # the stereo port has the mono routine decode a left block whose right block ends the data
                 reached = {names[ROUTINES[decoder]]}
                 if channels == 2 and ended < whole and ended % 2:
-                    reached.add(names['adx_decode_mono'])
+                    reached.add(names['afx_adx_sh4_mono'])
                 fast = self.decoded(level, decoder, data, count, OBUF, states, k0, k1)
                 plain = self.decoded(level, decoder, data, count, OBUF + 2, states, k0, k1)
                 if fast[3] != reached:
@@ -192,13 +201,11 @@ class Decode(unittest.TestCase):
         self.compare('ADX_DecodeMonoFloat', 1, 92)
 
     def alone(self, routine, channels, count, seed):
-        """Call routine alone on count blocks to a channel, after a decoding of no blocks has written the table
-        the assembly reads. Returns what the call breaks."""
+        """Call routine alone on count blocks to a channel. Returns what the call breaks."""
         rolled = random.Random(seed)
         level = LEVELS[0]
         names = self.linked[level][2]
         machine = self.machine(level)
-        machine.run(names['ADX_DecodeMonoFloat'], (IBUF, 0, OBUF, DLY))
         data = b''.join(rolled.randrange(0x2000).to_bytes(2, 'big') + rolled.randbytes(BLOCK - 2)
                         for _ in range(count * channels))
         machine.memory.update(enumerate(data, IBUF))
@@ -235,7 +242,7 @@ class Decode(unittest.TestCase):
         return found
 
     def test_each_routine_alone_keeps_the_registers_gcc_s_code_keeps_and_stores_in_its_own_memory(self):
-        for routine, channels in (('adx_decode_ste', 2), ('adx_decode_mono', 1)):
+        for routine, channels in (('afx_adx_sh4_stereo', 2), ('afx_adx_sh4_mono', 1)):
             for count in (0, 1, 3):
                 with self.subTest(routine=routine, count=count):
                     self.assertEqual(self.alone(routine, channels, count, 93 + count), [])

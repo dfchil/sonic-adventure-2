@@ -185,15 +185,15 @@ DC_SH4ZAM_LIB := build/dc/sh4zam/libsh4zam.a
 # compile, in one archive. engine/dc/divide.s wraps libgcc.a's divisions of
 # 32-bit integers, which GCC's code calls, so that a divisor of 0 gives 0, as
 # SHC's runtime gives it: each image's link wraps those config/gcc.mk's
-# GCC_WRAPPED names. engine/dc/adx_decode.s decodes ADX's blocks for
-# sdk/sofdec/adx_dcd3.c's port. The archive goes to each link after SH4ZAM's
-# and ahead of libgcc.a, and an image takes the members it calls
-DC_GAS_OBJ := build/dc/engine/dc/divide.o build/dc/engine/dc/adx_decode.o
+# GCC_WRAPPED names. The archive goes to each link after SH4ZAM's and ahead
+# of libgcc.a, and an image takes the members it calls
+DC_GAS_OBJ := build/dc/engine/dc/divide.o
 DC_GAS_LIB := build/dc/engine/dc/libgas.a
 # AICAFLOW, an AICAflow checkout, builds the AICAflow sound driver's library
 # and its Shinobi layer (engine/dc/aicaflow) into each link, ahead of
 # SH4ZAM's, and AICAflow takes the sound processor in place of the SDK's
-# sound library (engine/dc/aicaflow/aicaflow_sound.h). AICAFLOW_SELFTEST=1
+# sound library (engine/dc/aicaflow/aicaflow_sound.h), and ADX's blocks decode
+# in AICAflow's assembly (sdk/sofdec/adx_dcd3.c). AICAFLOW_SELFTEST=1
 # adds the layer's hardware self-test (engine/dc/aicaflow/selftest.c), which
 # src/main.c runs at boot. Without AICAFLOW, no link takes the library
 ifneq ($(AICAFLOW),)

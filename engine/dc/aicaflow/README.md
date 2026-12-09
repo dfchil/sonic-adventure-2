@@ -13,6 +13,9 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
   (`aicaflow_sound.c`). They start AICAflow, upload the game's sound banks to
   sound memory through it, and keep the ports' state. They play no sound
   effects yet.
+- ADX's blocks decode in AICAflow's SH-4 assembly (`<aicaflow/adx.h>`,
+  `sdk/sofdec/adx_dcd3.c`), which gives the samples of the C it stands in for
+  (`tests/test_adx_decode.py`).
 - ADX's server runs in Kamui's waits for the flip, where the frame has time
   to spare, rather than in the vertical blank's interrupt
   (`src/sound/adx.c`, `sdk/sofdec/adx_inis.c`).
@@ -21,9 +24,9 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
 
 ## Building
 
-From the tree's root, with a checkout of AICAflow's main from a7527fe (its
-pull request 44) on, which has `AFX_NO_FILE_IO` and `aicaflow/stream.h`, and
-with SH4ZAM fetched (`make dc-check` fetches it):
+From the tree's root, with a checkout of AICAflow that has `AFX_NO_FILE_IO`,
+`aicaflow/stream.h` and `aicaflow/adx.h` (its `feature/adx-codec` branch,
+until main holds it), and with SH4ZAM fetched (`make dc-check` fetches it):
 
 ```sh
 make -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=/path/to/AICAflow

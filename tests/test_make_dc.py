@@ -73,15 +73,14 @@ def pinned(library):
 
 
 SUMS = pinned(LIBRARY)
-# engine/dc/divide.s's and engine/dc/adx_decode.s's stand-ins, which a stood-in GNU as copies to its object, and GNU
-# as assembles to an object of no symbol
+# engine/dc/divide.s's stand-in, which a stood-in GNU as copies to its object, and GNU as assembles to an object of
+# no symbol
 DIVIDE = '! the wrappers\n'
-ADX_DECODE = '! the decoder\n'
 # what make dc needs beyond a checkout(): the stood-in toolchain under
 # sh-elf/, build/shckit, which settle() dates after its sources, the census,
 # an empty config/imports.txt, which make dc-check reads, a
 # config/addresses.txt of no rows, which make dc and dc-check read, SH4ZAM's
-# files, engine/dc's assembly, comments GNU as reads, which dc.mk
+# files, engine/dc's assembly, a comment GNU as reads, which dc.mk
 # assembles and archives for every link, and the repository's dc.mk and
 # config/gcc.mk, which read the toolchain through SH_ELF
 NEEDS = {
@@ -91,7 +90,6 @@ NEEDS = {
     'build/shckit': SHCKIT, 'build/tools/vendored.ok': '', 'tools/census.py': CENSUS, 'config/imports.txt': '',
     'config/addresses.txt': '# file  start  end  count  disposition, then the reason\n',
     **LIBRARY, 'tools/SHA256SUMS': SUMS, 'tools/sh4zam/fetched.txt': SUMS, 'engine/dc/divide.s': DIVIDE,
-    'engine/dc/adx_decode.s': ADX_DECODE,
     'dc.mk': (ROOT / 'dc.mk').read_text(), 'config/gcc.mk': (ROOT / 'config/gcc.mk').read_text(),
     'config/dc_links.mk': (ROOT / 'config/dc_links.mk').read_text(),
     'config/dreamcast.mk': 'DC_REPLACED :=\nDC_ADDED :=\n',
@@ -638,8 +636,7 @@ class Census(unittest.TestCase):
             self.assertEqual((census / 'stg13.in').read_text(),
                              'build/dc/modules/shared/a.o build/dc/modules/stg13/b.o\n')
             # each image's link takes its objects, SH4ZAM's archive, engine/dc's assembly's and libgcc.a
-            archive = ('build/dc/sh4zam/sh4/a.o\nbuild/dc/sh4zam/sh4/b.o\nbuild/dc/engine/dc/divide.o\n'
-                       'build/dc/engine/dc/adx_decode.o\n')
+            archive = 'build/dc/sh4zam/sh4/a.o\nbuild/dc/sh4zam/sh4/b.o\nbuild/dc/engine/dc/divide.o\n'
             self.assertEqual((census / 'stg13.o').read_text(), f'a\nU stray\nb\n{archive}libgcc\n')
             self.assertEqual((census / '1st_read.o').read_text(), f'main\n{archive}libgcc\n')
             self.assertEqual((census / 'stg13.txt').read_text(), 'stray\n')
@@ -981,7 +978,7 @@ class Check(unittest.TestCase):
         expected += [f'build/dc/census/{image}.{ext}' for image in ('1st_read', 'stg13') for ext in ('cmd', 'o', 'txt')]
         expected += ['build/dc/modules/shared/a.o', 'build/dc/modules/stg13/b.o', 'build/dc/sh4zam/libsh4zam.a',
                      'build/dc/sh4zam/sh4/a.o', 'build/dc/sh4zam/sh4/b.o', 'build/dc/src/main.o',
-                     'build/dc/engine/dc/divide.o', 'build/dc/engine/dc/adx_decode.o', 'build/dc/engine/dc/libgas.a']
+                     'build/dc/engine/dc/divide.o', 'build/dc/engine/dc/libgas.a']
         self.assertEqual([line.split('  ')[1] for line in lines], sorted(expected))
 
     def test_fails_on_each_name_a_census_holds_that_no_row_of_its_image_expects(self):

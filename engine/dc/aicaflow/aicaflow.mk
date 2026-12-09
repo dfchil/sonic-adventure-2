@@ -34,7 +34,11 @@ ifeq ($(SELFTEST),1)
 SOURCES += $(LAYER)/selftest.c
 FLAGS += -DAICAFLOW_SELFTEST --embed-dir=$(AICAFLOW)/driver/build
 endif
-OBJECTS := $(addprefix $(OUT)/,$(notdir $(SOURCES:.c=.o)))
+# AICAflow's decoding of ADX's blocks in SH-4 assembly, which
+# sdk/sofdec/adx_dcd3.c's port calls. GNU as assembles it, outside the
+# link-time compile, as dc.mk has it assemble engine/dc's
+ASSEMBLY := $(AF)/sh4/src/adx_sh4.s
+OBJECTS := $(addprefix $(OUT)/,$(notdir $(SOURCES:.c=.o) $(ASSEMBLY:.s=.o)))
 
 all: $(OUT)/libaicaflow.a
 
@@ -47,6 +51,8 @@ $(OUT)/$(notdir $(1:.c=.o)): $1 $(wildcard $(LAYER)/*.h $(LAYER)/include/*.h $(A
 	$(SH_ELF)/bin/sh-elf-gcc $$(FLAGS) -frandom-seed=$(notdir $1) -c $$< -o $$@
 endef
 $(foreach source,$(SOURCES),$(eval $(call compile,$(source))))
+$(OUT)/adx_sh4.o: $(ASSEMBLY) | $(OUT)
+	$(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
 $(OUT)/aicaflow_sound.o: $(AICAFLOW)/firmware/aicaflow.drv
 ifeq ($(SELFTEST),1)
 $(OUT)/selftest.o: $(AICAFLOW)/firmware/aicaflow.drv $(AICAFLOW)/driver/build/long.afb
