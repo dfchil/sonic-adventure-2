@@ -12,6 +12,9 @@
 #ifdef AICAFLOW_SOUND
 /* afx_mw_counts, what AICAflow's sound counted in dc.mk's AICAFLOW builds */
 #include "engine/dc/aicaflow/aicaflow_sound.h"
+/* the counts of ADX's server passes, in the main loop's waits and in the
+ * blank's interrupt */
+#include <cri_adxt.h>
 #endif
 #include "system/frame.h"
 #include "system/game_state.h"
@@ -127,6 +130,10 @@ static volatile struct {
 static struct {
     Uint32 server;
     Uint32 g2_reads;
+#ifdef AICAFLOW_SOUND
+    Uint32 idle_passes;
+    Uint32 blank_passes;
+#endif
     Uint32 transfer_counts;
     Uint32 transfer_bytes;
     Uint32 wait_micro;
@@ -314,6 +321,17 @@ static void sound_write(void)
             (unsigned)(mean / 100), (unsigned)(mean % 100),
             (unsigned)(most / 100), (unsigned)(most % 100));
 #ifdef AICAFLOW_SOUND
+    {
+        /* with AICAflow's sound, the percent of the server's passes that
+         * ran in a wait of the main loop's, not in the blank's interrupt */
+        Uint32 idle = adxt_idle_passes - sound_seen.idle_passes;
+        Uint32 passes = idle + adxt_blank_passes - sound_seen.blank_passes;
+
+        sprintf(sound_lines[1] + strlen(sound_lines[1]), " I%3u",
+                (unsigned)(passes == 0 ? 0 : idle * 100 / passes));
+    }
+#endif
+#ifdef AICAFLOW_SOUND
     /* with AICAflow's sound, the streams' underruns, skips and refused calls
      * since boot follow */
     sprintf(sound_lines[2], "G2 %u UND %u SKP %u REF %u",
@@ -407,6 +425,10 @@ static void sample_start(Uint32 blank)
     sample.blank = blank;
     sound_seen.server = sound.server;
     sound_seen.g2_reads = sound.g2_reads;
+#ifdef AICAFLOW_SOUND
+    sound_seen.idle_passes = adxt_idle_passes;
+    sound_seen.blank_passes = adxt_blank_passes;
+#endif
     sound.server_most = 0;
 }
 

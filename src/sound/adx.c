@@ -5,6 +5,12 @@
 #include <sg_xpt.h>
 #include <shinobi.h>
 #include <string.h>
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* njSetWaitVSyncFunction, which lends Kamui's waits to ADX's server */
+#include <ninja.h>
+#endif
+#endif
 
 #include "sound/adx.h"
 #include "system/flags.h"
@@ -75,9 +81,29 @@ static void adx_ignore_error(void *obj, char *msg)
 {
 }
 
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* the port's: Kamui's wait callback, which its waits for the flip, the
+ * render and the tile accelerator call over and over. the frame's spare time
+ * passes in those waits, and ADX's server runs there for the next blank,
+ * where enough of the frame is left (sdk/sofdec/adx_inis.c) */
+static void adx_wait(void *arg)
+{
+    ADXT_ExecIdleServer();
+}
+#endif
+#endif
+
 Bool sound_init(void)
 {
     ADXT_Init();
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+    /* in dc.mk's AICAFLOW builds, this side runs ADX's server in Kamui's
+     * waits, where the blank's interrupt would take it from the next frame */
+    njSetWaitVSyncFunction(adx_wait, NULL);
+#endif
+#endif
     sound_task = NULL;
     sound_streams = NULL;
     return TRUE;
@@ -88,6 +114,12 @@ void sound_exit(void)
     if (sound_task != NULL) {
         task_destroy(sound_task);
     }
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+    /* this side gives Kamui's waits their default callback back */
+    njSetWaitVSyncFunction(NULL, NULL);
+#endif
+#endif
     ADXT_Finish();
 }
 

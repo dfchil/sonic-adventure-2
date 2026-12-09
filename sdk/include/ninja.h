@@ -543,6 +543,11 @@ void njFlipFrameBuffer(void);
 void njSetEORFunction(void (*func)(void));
 /* make func, with arg, Kamui's wait vsync callback */
 void njSetWaitVSyncFunction(void (*func)(void *), void *arg);
+#ifdef NONMATCHING
+/* set *func and *arg to Kamui's wait vsync callback and its argument. the
+ * SDK's member exports it, though no header of the SDK declares it */
+void njGetWaitVSyncFunction(void (**func)(void *), void **arg);
+#endif
 /* make count the vertical blanks to a frame, as njInitSystem's count is */
 void njSetWaitVsyncCount(Int count);
 /* set the texture memory's size in bytes. njInitSystem and njChangeSystem

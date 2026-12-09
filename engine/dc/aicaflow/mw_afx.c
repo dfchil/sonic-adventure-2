@@ -19,13 +19,15 @@
  * frames played, modulo the ring, are the play position, as the hardware's
  * were.
  *
- * the renderer runs in ADX's server, in the vertical blank's interrupt.
- * afx_stream_write and afx_stream_played take no lock, so the interrupt
- * writes and reads at once. the calls that take AICAflow's lock (open, start,
- * stop, close and the levels) run in afx_mw_server, from the main loop, while
- * live keeps the interrupt off that stream. the main loop's lock-free calls
- * run with interrupts masked, so only one context uses a stream at a time,
- * as aicaflow/stream.h asks */
+ * the renderer runs in ADX's server: in the vertical blank's interrupt, or
+ * in a wait of the main loop's (adx_inis.c's ADXT_ExecIdleServer), never in
+ * both at once. afx_stream_write and afx_stream_played take no lock, and
+ * aicaflow/stream.h asks that one context use a stream at a time. in the
+ * main loop AICAflow's own interrupt could come between such a call's reads
+ * and its writes, so the renderer makes them with interrupts masked (held).
+ * the calls that take AICAflow's lock (open, start, stop, close and the
+ * levels) run in afx_mw_server, from the main loop, while live keeps the
+ * renderer off that stream */
 #include <engine/dc/aicaflow/aicaflow_sound.h>
 
 #include <aicaflow/stream.h>
@@ -109,6 +111,25 @@ static Sint32 ring_index(Sint32 position)
     return position < 0 ? position + RING_SAMPLES : position;
 }
 
+/* mask every interrupt, and return the mask to restore */
+static Sint32 held(void)
+{
+    Sint32 mask = get_imask();
+
+    set_imask(15);
+    return mask;
+}
+
+/* how many of the stream's frames have played, with interrupts masked */
+static uint32_t played(struct afx_mw_sb *sb)
+{
+    Sint32 mask = held();
+    uint32_t frames = afx_stream_played(sb->stream);
+
+    set_imask(mask);
+    return frames;
+}
+
 /* send what every channel has, past what has gone, to the stream */
 static void send(struct afx_mw_sb *sb)
 {
@@ -125,6 +146,7 @@ static void send(struct afx_mw_sb *sb)
         Sint32 count = ready - sb->sent;
         const void *data[MW_SB_CHAN_MAX];
         int taken;
+        Sint32 mask;
 
         if (count > RING_SAMPLES - at) {
             count = RING_SAMPLES - at;
@@ -132,7 +154,9 @@ static void send(struct afx_mw_sb *sb)
         for (i = 0; i < sb->num_chan; i++) {
             data[i] = &sb->ring[i][at];
         }
+        mask = held();
         taken = afx_stream_write(sb->stream, data, (uint32_t)count);
+        set_imask(mask);
         if (taken <= 0) {
             if (taken < 0) {
                 afx_mw_counts.refused++;
@@ -215,7 +239,7 @@ static void sb_stop(void *mwsnd)
     struct afx_mw_sb *sb = mwsnd;
 
     if (sb->playing) {
-        sb->stopped_at = (Sint32)afx_stream_played(sb->stream);
+        sb->stopped_at = (Sint32)played(sb);
     }
     sb->want_play = FALSE;
     sb->playing = FALSE;
@@ -253,7 +277,7 @@ static Sint32 sb_get_play_pos(void *mwsnd, Sint32 ch)
     if (!sb->playing) {
         return 0;
     }
-    return ring_index((Sint32)afx_stream_played(sb->stream));
+    return ring_index((Sint32)played(sb));
 }
 
 static void sb_set_sfreq(void *mwsnd, Sint32 sfreq)
