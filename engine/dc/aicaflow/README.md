@@ -1,13 +1,29 @@
 # AICAflow on Shinobi
 
 The platform layer that runs [AICAflow](https://github.com/dfchil/AICAflow)'s
-SH4 library over the SDK in this tree. Nothing in the game uses it yet:
-`make dc` doesn't build it, and no image links it.
+SH4 library over the SDK in this tree, and AICAflow in place of the SDK's
+sound library. `make dc AICAFLOW=/path/to/AICAflow` (or `dc-disc`) builds it
+into every image; without `AICAFLOW`, nothing builds or links it.
+
+With `AICAFLOW` set, the SDK's sound driver never starts:
+
+- ADX's music, voices and movie sound play through AICAflow's stream channels,
+  by the middleware's sound buffer table (`mw_afx.c`).
+- The game's calls of the SDK's sound library go to stand-ins
+  (`aicaflow_sound.c`). They start AICAflow, upload the game's sound banks to
+  sound memory through it, and keep the ports' state. They play no sound
+  effects yet.
+- ADX's server runs in Kamui's waits for the flip, where the frame has time
+  to spare, rather than in the vertical blank's interrupt
+  (`src/sound/adx.c`, `sdk/sofdec/adx_inis.c`).
+- `AICAFLOW_SELFTEST=1` adds a hardware self-test at boot (`selftest.c`),
+  which reports through kos-tool's GD resident.
 
 ## Building
 
-From the tree's root, with an AICAflow checkout that has `AFX_NO_FILE_IO` and
-`aicaflow/stream.h`, and with SH4ZAM fetched (`make dc-check` fetches it):
+From the tree's root, with a checkout of AICAflow's main from a7527fe (its
+pull request 44) on, which has `AFX_NO_FILE_IO` and `aicaflow/stream.h`, and
+with SH4ZAM fetched (`make dc-check` fetches it):
 
 ```sh
 make -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=/path/to/AICAflow
@@ -21,8 +37,8 @@ checks through it.
 
 ## Using it
 
-Link the archive ahead of the SDK's objects and libgcc, embed AICAflow's
-`firmware/aicaflow.drv`, and then:
+dc.mk does this for the game. Elsewhere, link the archive ahead of the SDK's
+objects and libgcc, embed AICAflow's `firmware/aicaflow.drv`, and then:
 
 1. Have Shinobi's hardware and heap up, and its sound library down.
    AICAflow replaces that library's ARM7 driver and takes its DMA channel.
@@ -42,12 +58,13 @@ scene loads. Do both outside play.
 `syTmrGetCount`, the heap, and the C string functions. It writes the level 4
 external interrupt mask and the sound chip's registers itself.
 
-## Not checked
+## Checked on a Dreamcast
 
-Nothing here has run on a Dreamcast. The stand-in moves DMA data at once and
-knows nothing of the G2 bus's FIFO, so these wait for a console:
+- The self-test: `afx_init()` in 24 ms, a PCM16 stereo and an ADPCM mono
+  stream with every frame played and no underrun, and the game running on.
+- The game: the title screen and the attract demo play ADX's music and
+  voices at 60 FPS with no underrun, and 96 to 100% of ADX's server passes
+  run in Kamui's waits. The readout's sound page shows these figures.
 
-- the sound interrupt, masked in the handler and handled later by the poll
-- DMA transfers chained from their end interrupt, while `syG2Read` and
-  `syG2Write` suspend the channel
-- how long uploads of the firmware and of banks mask interrupts
+The PC check's stand-in moves DMA data at once and knows nothing of the G2
+bus's FIFO, so only a console shows timing.
