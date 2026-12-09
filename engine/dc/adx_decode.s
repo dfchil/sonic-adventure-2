@@ -798,11 +798,8 @@ _adx_decode_mono:
     mov.l   r9,@-r15
     mov.l   r10,@-r15
     mov.l   r11,@-r15
-    mov.l   r12,@-r15
     mov.l   r13,@-r15
-    mov.l   r14,@-r15
     fmov.s  fr14,@-r15
-    fmov.s  fr15,@-r15
     mov     r7,r1
     fmov.s  @r1+,fr7        ! newer
     fmov.s  @r1+,fr6        ! older
@@ -811,7 +808,6 @@ _adx_decode_mono:
     mov.l   .Lmono_mid,r8
     mov     #3,r9
     mov.w   .Lmono_mask,r10
-    mov     r2,r12          ! stride
     tst     r5,r5
     bt      .Lmono_done
     fschg
@@ -872,17 +868,14 @@ _adx_decode_mono:
     add     #8,r6
     dt      r5
     bf/s    .Lmono_blk
-    add     r12,r4
+    add     r2,r4
     fschg
 .Lmono_done:
     fmov.s  fr7,@r7
     add     #4,r7
     fmov.s  fr6,@r7
-    fmov.s  @r15+,fr15
     fmov.s  @r15+,fr14
-    mov.l   @r15+,r14
     mov.l   @r15+,r13
-    mov.l   @r15+,r12
     mov.l   @r15+,r11
     mov.l   @r15+,r10
     mov.l   @r15+,r9
