@@ -34,6 +34,10 @@ $(MAIN_CACHE) $(MAIN_SDK): private override DC_GAS_LIB :=
 $(MAIN_CACHE) $(MAIN_SDK): private override LIBGCC :=
 $(MAIN_CACHE): $(main_cache_members)
 $(MAIN_SDK): $(main_sdk_members)
+# dc_census names DC_AICAFLOW_LIB on both links' command lines, and the SDK's
+# takes AICAflow's members its objects call, ADX's decoder among them, so
+# both wait for the library, as each image's link does (dc_links.mk)
+$(MAIN_CACHE) $(MAIN_SDK): $(DC_AICAFLOW_LIB)
 # each partial link's LTO may clone a function under a name the other's
 # clones take too, and the storage link would take the two for one, so each
 # keeps its clones local
