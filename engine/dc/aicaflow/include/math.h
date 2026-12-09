@@ -5,17 +5,22 @@
  * splash's view each frame. the SDK's C library has no C99 math, and its
  * double functions take floats under -m4-single-only, so these run on the
  * runtime's float routines, which the main executable holds, or inline.
+ * a call of fabsf runs SH4ZAM's shz_fabsf, as mathf.h's calls of acosf and
+ * the others run SH4ZAM's.
  *
  * SH4ZAM's headers include math.h too, and mathf.h includes them, so this
- * declares the runtime's routines itself rather than include mathf.h. the
- * SDK's math.h comes first, outside the guard: an includer that names this
- * file by its path finds it again through the search path, and that copy
- * reaches the SDK's. on the PC, in the layer's check, the C library's math.h
- * has all of it */
+ * declares the runtime's routines itself rather than include mathf.h.
+ * shz_scalar.h includes math.h before it declares shz_fabsf, so fabsf is a
+ * macro, which a call expands after both are in. the SDK's math.h comes
+ * first, outside the guard: an includer that names this file by its path
+ * finds it again through the search path, and that copy reaches the SDK's.
+ * on the PC, in the layer's check, the C library's math.h has all of it */
 #include_next <math.h>
 
 #if defined(DREAMCAST) && !defined(AICAFLOW_SHINOBI_MATH_H)
 #define AICAFLOW_SHINOBI_MATH_H
+
+#include <sh4zam/shz_scalar.h>
 
 /* as sdk/include/mathf.h declares them */
 float powf(float x, float y);
@@ -42,6 +47,8 @@ static inline double fabs(double x)
 {
     return x < 0.0 ? -x : x;
 }
+
+#define fabsf(...) shz_fabsf(__VA_ARGS__)
 
 static inline float fminf(float a, float b)
 {

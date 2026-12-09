@@ -1,7 +1,9 @@
 /* AICAflow's splash with Ninja, as splash.h says. It follows AICAflow's own
  * (driver/splash/src/splash.c): the same timeline (splash_timeline.h), the
- * logo as the same centre-line frames (generated/aicaflow_logo.h), and the
- * same strips. Each frame, each stroke becomes an opaque core strip and a
+ * chip alone until the name comes in (NAME_FROM), the drift closer as it
+ * fades out, the logo as the same centre-line frames
+ * (generated/aicaflow_logo.h), and the same strips. Each frame, each stroke
+ * becomes an opaque core strip and a
  * one-pixel translucent edge on each side, whose offsets along the frames'
  * normals follow the zoom, so the edge stays one screen pixel wide however
  * close the view is.
@@ -46,7 +48,7 @@
 /* after the picture, the sound rings out for SOUND_TAIL seconds once its
  * flow has ended, but for no longer than SOUND_TAIL_MAX past the picture */
 #define SOUND_TAIL 1.2F
-#define SOUND_TAIL_MAX 4.2F
+#define SOUND_TAIL_MAX 2.0F
 /* a skip fades out over this long */
 #define SKIP_SECONDS 0.5F
 /* how much nearer each step of paint order draws */
@@ -75,6 +77,7 @@ static struct {
     float flow_ended; /* when the flow was first seen ended, or < 0 */
     Uint32 last; /* syTmrGetCount's count at the last update */
     splash_view_t view;
+    size_t strokes; /* how many strokes to draw: the chip's, or all */
     /* 0 for black, 256 for full colour: the fade and the fog in one */
     Sint32 fade_q;
 } s;
@@ -150,7 +153,7 @@ static void draw_cores(const struct view *m, float k)
     size_t n;
     Uint16 i;
 
-    for (n = 0; n < ARRAY_LEN(aicaflow_strokes); n++) {
+    for (n = 0; n < s.strokes; n++) {
         const logo_stroke_t *stroke = &aicaflow_strokes[n];
         const logo_frame_t *f = &aicaflow_frames[stroke->first];
         const float inner_px = stroke->r * k - 0.5F;
@@ -179,7 +182,7 @@ static void draw_edges(const struct view *m, float k)
     Uint16 i;
     int side;
 
-    for (n = 0; n < ARRAY_LEN(aicaflow_strokes); n++) {
+    for (n = 0; n < s.strokes; n++) {
         const logo_stroke_t *stroke = &aicaflow_strokes[n];
         const logo_frame_t *f = &aicaflow_frames[stroke->first];
         const float r_px = stroke->r * k;
@@ -223,29 +226,6 @@ void aicaflow_splash_draw(void)
     njFogEnable();
 }
 
-/* where each of the sound's lanes lies across the screen, from -1 at its
- * left edge to 1 at its right, through the view that draws the logo. only a
- * sound made to follow the picture reads it */
-static void sound_follow(void)
-{
-    float screen_x[SPLASH_AUDIO_LANES];
-    struct view m;
-    int lane;
-
-    if (!SPLASH_SOUND_FOLLOW) {
-        return;
-    }
-    view_set(&m, px_per_unit());
-    for (lane = 0; lane < SPLASH_AUDIO_LANES; lane++) {
-        float x, y;
-
-        splash_lane_point(lane, SPLASH_AUDIO_TONE_LANES, &x, &y);
-        screen_x[lane] =
-            (m.a * x + m.b * y + m.tx) / (SCREEN_WIDTH * 0.5F) - 1.0F;
-    }
-    splash_audio_follow(screen_x, splash_fog(s.view.zoom));
-}
-
 void aicaflow_splash_begin(void)
 {
     aicaflow_splash_end();
@@ -258,6 +238,7 @@ void aicaflow_splash_begin(void)
     s.picture_over = -1.0F;
     s.flow_ended = -1.0F;
     s.view = splash_view_at(0.0F);
+    s.strokes = AICAFLOW_MARK_STROKES;
     s.fade_q = 0;
     s.active = TRUE;
     if (splash_audio_load() == AFX_OK) {
@@ -286,7 +267,7 @@ static void fade_out_now(void)
 Bool aicaflow_splash_update(Bool skip)
 {
     const Uint32 now = syTmrGetCount();
-    float t, left;
+    float t, left, fade;
 
     if (!s.active) {
         return FALSE;
@@ -306,19 +287,23 @@ Bool aicaflow_splash_update(Bool skip)
         fade_out_now();
     }
     t = s.t;
+    fade = splash_fade(t, s.fade_out_start, s.fade_out_end);
     s.view = splash_view_at(fminf(t, SPLASH_SECONDS));
-    s.fade_q = t >= s.picture_end
-                   ? 0
-                   : (Sint32)(splash_fade(t, s.fade_out_start, s.fade_out_end) *
-                                  (1.0F - splash_fog(s.view.zoom)) * 256.0F +
-                              0.5F);
+    /* the fade-out drifts closer, a skip's too */
+    if (t > s.fade_out_start) {
+        s.view.zoom *= splash_fade_zoom(1.0F - fade);
+    }
+    s.strokes =
+        t >= NAME_FROM ? ARRAY_LEN(aicaflow_strokes) : AICAFLOW_MARK_STROKES;
+    s.fade_q =
+        t >= s.picture_end
+            ? 0
+            : (Sint32)(fade * (1.0F - splash_fog(s.view.zoom)) * 256.0F + 0.5F);
     if (s.sound) {
         if (s.skipped) {
             left =
                 splash_clamp((s.fade_out_end - t) / SKIP_SECONDS, 0.0F, 1.0F);
             splash_audio_gain((uint8_t)lroundf(255.0F * left * left));
-        } else {
-            sound_follow();
         }
         if (s.flow_ended < 0.0F && splash_audio_ended()) {
             s.flow_ended = t;

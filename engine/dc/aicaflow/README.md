@@ -27,15 +27,21 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
 
 ## Building
 
-From the tree's root, with a checkout of AICAflow's main from 3ce7c03 on,
-which has `AFX_NO_FILE_IO`, `aicaflow/stream.h`, `aicaflow/adx.h` and a
-splash that gives its sound's bank back after a skip, and with SH4ZAM
-fetched (`make dc-check` fetches it):
+From the tree's root, with a checkout of AICAflow's main with its splash's
+fanfare and close-up on the chip (dfchil/AICAflow#47), which also has
+`AFX_NO_FILE_IO`,
+`aicaflow/stream.h`, `aicaflow/adx.h` and a splash that gives its sound's
+bank back after a skip, and with SH4ZAM fetched (`make dc-check` fetches
+it):
 
 ```sh
 make -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=/path/to/AICAflow
 make -f engine/dc/aicaflow/aicaflow.mk check AICAFLOW=/path/to/AICAflow
 ```
+
+`make dc-disc` with `AICAFLOW` needs `DISC_FILES`: the boot file outgrows
+the sectors that the retail disc's layout, which `GDI` patches in place,
+leaves it, and a disc built from the files lays its track out afresh.
 
 The first writes `build/aicaflow/libaicaflow.a` with the port's compiler
 flags, and `build/aicaflow/splash_audio.o`, which the main executable links
@@ -78,18 +84,22 @@ effect program and the ports' sends to it.
 
 ## The splash
 
-AICAflow's splash (its `driver/splash`) ends the logos: its logo turns in
-out of the fog while a pulse, struck faster and faster, rings the DSP into a
-chord. It runs about 7.7 s with the sound's tail, by Shinobi's timer, and
-Start fades it out in half a second.
+AICAflow's splash (its `driver/splash`) ends the logos: its chip alone turns
+in out of the fog and comes close until it nearly fills the screen, then
+pulls back to the whole logo, its name now beside it, while a fanfare spells
+the name. It lands at 2 s on the fanfare's chord, which the DSP rings on,
+and drifts closer as it fades out. It runs about 5.5 s with the
+sound's tail, by Shinobi's timer, and Start fades it out in half a second.
 
 - The picture follows AICAflow's timeline and draws its logo's strips with
-  Ninja's `njDrawPolygon` on the logos' black screen (`splash.c`). The fog,
-  which AICAflow's draws with the PVR's table fog, is in the vertices'
-  colours.
+  Ninja's `njDrawPolygon` on the logos' black screen (`splash.c`): the
+  chip's strokes until the name comes in, out of sight past the screen's
+  right edge, which the PVR clips. The fog, which AICAflow's draws with the
+  PVR's table fog, is in the vertices' colours.
 - The sound is AICAflow's DSP program, bank and flow (`splash_audio.c`). It
-  takes 129 KB of sound memory, most of it the DSP's delay ring, and gives it
-  all back at the end. Where it doesn't load, the picture plays alone.
+  takes 149 KB of sound memory, most of it the DSP's delay ring and the 21 KB
+  flow, and gives it all back at the end. The flow plays on up to 57 of the
+  chip's 64 channels. Where it doesn't load, the picture plays alone.
 - `splash.c` is in OTHERPRINT's overlay, which takes it from the archive.
   `splash_audio.c` is in the main executable (dc.mk's
   `DC_AICAFLOW_RESIDENT`), with the DSP presets and the bank and flow it
@@ -133,9 +143,11 @@ also takes `syTmrDiffCount`, `syTmrCountToMicro`, Ninja's `njDrawPolygon`,
 - The game: the title screen and the attract demo play ADX's music and
   voices at 60 FPS with no underrun, and 96 to 100% of ADX's server passes
   run in Kamui's waits. The readout's sound page shows these figures.
-
-The splash isn't, yet: the PC check plays it over the software chip, into a
-stand-in for Ninja's call.
+- The splash, with dfchil/AICAflow#47's fanfare and close-up: after the
+  edition's logo, the chip turns in out of the fog and comes close, the
+  camera pulls back to the whole logo, which lands at 2 s and fades out at
+  4 s, and the fanfare peaks at -3.1 dBFS on the HDMI capture, then rings out
+  before the intro. Start wasn't pressed in that run.
 
 The PC check's stand-in moves DMA data at once and knows nothing of the G2
 bus's FIFO, so only a console shows timing.

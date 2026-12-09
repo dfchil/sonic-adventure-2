@@ -9,6 +9,7 @@
 
 #include <aica.h>
 #include <aicaflow/host.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,9 @@
 /* the stand-ins, by their paths */
 #include "include/kos.h"
 #include "include/ninja.h"
+
+/* AICAflow's timeline, which splash.c follows */
+#include "splash_timeline.h"
 
 /* clang-format, which doesn't know #embed, would split its file name */
 /* clang-format off */
@@ -33,19 +37,33 @@ aica_t *afx_host_debug_chip(void);
 #define SCREEN_HEIGHT 480.0F
 /* the delay ring of the splash's DSP program */
 #define RING_BYTES (128U * 1024U)
-/* the splash's picture, and the most its sound's tail adds */
-#define PICTURE_MS 6200U
-#define TAIL_MOST_MS 4200U
+/* the splash's picture, and the most its sound's tail adds (splash.c's
+ * SOUND_TAIL_MAX) */
+#define PICTURE_MS ((uint32_t)(SPLASH_SECONDS * 1000.0F))
+#define TAIL_MOST_MS 2000U
+/* the chip alone is close, until the name comes in */
+#define CLOSE_FROM_MS ((uint32_t)(splash_moves[0].t1 * 1000.0F))
+#define NAME_FROM_MS ((uint32_t)(NAME_FROM * 1000.0F))
+/* the close chip's centre lines fill most of the screen's height */
+#define CLOSE_LEAST 400.0F
+/* the logo has landed half a second after its last move ends, until it
+ * fades */
+#define LAST_MOVE (sizeof(splash_moves) / sizeof(splash_moves[0]) - 1U)
+#define LANDED_FROM_MS ((uint32_t)(splash_moves[LAST_MOVE].t1 * 1000.0F) + 500U)
+#define LANDED_UNTIL_MS ((uint32_t)(FADE_OUT_START * 1000.0F))
+/* how many screens from the screen's middle a vertex may lie: the close-up on
+ * the chip draws the name past the screen's right edge, which the PVR clips */
+#define FAR_OFF 4.0F
 /* splash.c's most vertices a polygon */
 #define STRIP_VERTICES 128
 /* the landed logo: its centre lines span 746 of the view's 817 units, which
  * zoom 1 draws 600 pixels wide, so 548 pixels, and the strokes add their
- * width; the zoom drifts to 1.04 while it rings */
+ * width; it holds still at zoom 1 while it rings */
 #define LANDED_LEAST 540.0F
 #define LANDED_MOST 600.0F
-/* the DSP's output, on a scale of 32768, that says the sound rings: each
- * strike is a click of a few milliseconds, gone between two frames, and the
- * DSP's resonators ring it on for seconds */
+/* the DSP's output, on a scale of 32768, that says the sound rings: the
+ * fanfare's landing sends its brass into the DSP's resonators, which ring it
+ * on for seconds */
 #define RINGING 256
 
 static int failures;
@@ -58,7 +76,7 @@ static void check(int ok, const char *what)
     }
 }
 
-/* what a frame drew. off counts each vertex off the screen or at no depth,
+/* what a frame drew. off counts each vertex far off the screen or at no depth,
  * each opaque one not opaque, and each polygon drawn with the fog on, under
  * other blending, or of fewer than three vertices */
 static struct {
@@ -109,8 +127,10 @@ void njDrawPolygon(NJS_POLYGON_VTX *polygon, Int count, Int trans)
     for (i = 0; i < count; i++) {
         const NJS_POLYGON_VTX *v = &polygon[i];
 
-        if (v->z <= 0.0F || v->x < 0.0F || v->x > SCREEN_WIDTH || v->y < 0.0F ||
-            v->y > SCREEN_HEIGHT || (!trans && v->col >> 24 != 0xffU)) {
+        if (v->z <= 0.0F ||
+            fabsf(v->x - SCREEN_WIDTH * 0.5F) > SCREEN_WIDTH * FAR_OFF ||
+            fabsf(v->y - SCREEN_HEIGHT * 0.5F) > SCREEN_HEIGHT * FAR_OFF ||
+            (!trans && v->col >> 24 != 0xffU)) {
             drawn.off++;
         }
         drawn.left = v->x < drawn.left ? v->x : drawn.left;
@@ -181,7 +201,7 @@ int main(void)
 {
     uint32_t before, loaded, ms = 0;
     uint64_t start;
-    int running, ringing = 0, off = 0, landed = 0;
+    int running, ringing = 0, off = 0, landed = 0, close_polygons = 0;
 
     check(afx_init(firmware, sizeof(firmware)) == 0, "afx_init");
     before = used_bytes();
@@ -201,9 +221,17 @@ int main(void)
         if (dsp_output() > ringing) {
             ringing = dsp_output();
         }
+        /* close on the chip, before the name comes in */
+        if (close_polygons == 0 && ms >= CLOSE_FROM_MS && ms < NAME_FROM_MS) {
+            close_polygons = drawn.opaque;
+            check(drawn.bottom - drawn.top > CLOSE_LEAST,
+                  "the close chip fills most of the screen's height");
+        }
         /* landed, at full colour, out of the fog */
-        if (!landed && ms >= 4000U && ms < 5000U) {
+        if (!landed && ms >= LANDED_FROM_MS && ms < LANDED_UNTIL_MS) {
             landed = 1;
+            check(drawn.opaque > close_polygons,
+                  "the name comes in after the chip");
             check(drawn.opaque > 0 && drawn.translucent > 0,
                   "the landed logo draws cores and edges");
             check(drawn.longest <= STRIP_VERTICES,
@@ -219,6 +247,7 @@ int main(void)
     printf("== the splash ran %u ms, the DSP rang %d at most, %u bytes of "
            "sound memory\n",
            ms, ringing, loaded - before);
+    check(close_polygons > 0, "the splash comes close on the chip");
     check(landed, "the splash reaches its landing");
     check(!running, "the splash ends");
     check(ms >= PICTURE_MS && ms <= PICTURE_MS + TAIL_MOST_MS + 200U,
