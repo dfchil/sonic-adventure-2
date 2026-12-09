@@ -3,7 +3,8 @@
 #
 #   make -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=/path/to/AICAflow
 #
-# make dc doesn't read this file, and no image links what it builds. The
+# make dc doesn't read this file: dc.mk runs it in an AICAFLOW build, links
+# the library into each image and RESIDENT into the main executable. The
 # check goal runs the layer on the PC, against a stand-in for the SDK over
 # AICAflow's software sound chip (test/fake_shinobi.c)
 AICAFLOW ?= $(error set AICAFLOW to an AICAflow checkout)
@@ -16,15 +17,24 @@ include config/gcc.mk
 
 LAYER := engine/dc/aicaflow
 AF := $(AICAFLOW)/driver
-AF_INCLUDES := -I$(AF)/host/shim -I$(AF)/sh4/include -I$(AF)/include -I$(AF)/format/include
-# the SH4 library's sources, less dsp_prefabs.c: its effects are computed
-# with a C library's math, and nothing else here calls it
+AF_INCLUDES := -I$(AF)/host/shim -I$(AF)/sh4/include -I$(AF)/include -I$(AF)/format/include \
+	-I$(AF)/splash/src -I$(AF)/splash/generated
+# the SH4 library's sources, less dsp_prefabs.c, which only the splash calls
 AF_SOURCES := $(addprefix $(AF)/sh4/src/,allocator.c bank.c dma.c dsp.c dsp_scene.c flow.c instance.c \
 	ipc.c scene.c stream.c) $(AF)/format/src/codec.c $(AF)/common/firmware.c
 # the layer, and AICAflow in place of the SDK's sound library, which embeds
 # AICAflow's firmware (aicaflow_sound.h)
 SOURCES := $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/aicaflow_sound.c $(LAYER)/mw_afx.c \
 	$(LAYER)/sfx.c
+# AICAflow's splash at the end of the logos (splash.h): the layer's picture,
+# and AICAflow's DSP prefabs and the bank and flow of its sound, which work
+# their coefficients out with the layer's math.h (include/math.h)
+SOURCES += $(AF)/sh4/src/dsp_prefabs.c $(AF)/splash/generated/splash_assets.c $(LAYER)/splash.c
+# the splash's sound, which the main executable links whole, outside the
+# library, so that the logos' overlay calls it there, on the main
+# executable's AICAflow, and takes none of its own (dc.mk's
+# DC_AICAFLOW_RESIDENT)
+RESIDENT_SOURCES := $(AF)/splash/src/splash_audio.c
 # realloc: see afx_shinobi_realloc in aicaflow_shinobi.c
 DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
 FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES) \
@@ -40,18 +50,20 @@ endif
 # link-time compile, as dc.mk has it assemble engine/dc's
 ASSEMBLY := $(AF)/sh4/src/adx_sh4.s
 OBJECTS := $(addprefix $(OUT)/,$(notdir $(SOURCES:.c=.o) $(ASSEMBLY:.s=.o)))
+RESIDENT := $(addprefix $(OUT)/,$(notdir $(RESIDENT_SOURCES:.c=.o)))
 
-all: $(OUT)/libaicaflow.a
+all: $(OUT)/libaicaflow.a $(RESIDENT)
 
 $(OUT):
 	mkdir -p $@
 
 define compile
 $(OUT)/$(notdir $(1:.c=.o)): $1 $(wildcard $(LAYER)/*.h $(LAYER)/include/*.h $(AF)/*/include/aicaflow/*.h \
-		$(AF)/include/aicaflow/*.h $(AF)/sh4/src/*.h $(AF)/host/shim/*.h) | $(OUT)
+		$(AF)/include/aicaflow/*.h $(AF)/sh4/src/*.h $(AF)/host/shim/*.h $(AF)/splash/src/*.h \
+		$(AF)/splash/generated/*.h) | $(OUT)
 	$(SH_ELF)/bin/sh-elf-gcc $$(FLAGS) -frandom-seed=$(notdir $1) -c $$< -o $$@
 endef
-$(foreach source,$(SOURCES),$(eval $(call compile,$(source))))
+$(foreach source,$(SOURCES) $(RESIDENT_SOURCES),$(eval $(call compile,$(source))))
 $(OUT)/adx_sh4.o: $(ASSEMBLY) | $(OUT)
 	$(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
 $(OUT)/aicaflow_sound.o: $(AICAFLOW)/firmware/aicaflow.drv
@@ -102,6 +114,16 @@ check: | $(HOST)
 		$(LAYER)/sfx.c $(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
 		-lm -o $(HOST)/check_sfx
 	echo "== check_sfx" && $(HOST)/check_sfx
+	# AICAflow's splash (splash.c): its sound on the chip, as the main
+	# executable plays it, and its strips into a stand-in for Ninja's call,
+	# a frame at a time. It runs in real time, about 12 seconds
+	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DAFX_VALIDATE_ASSETS=1 \
+		-Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I$(AF)/host/emu \
+		-I$(SH4ZAM_INCLUDE) -I. --embed-dir=$(AICAFLOW)/firmware $(LAYER)/test/check_splash.c $(AF_SOURCES) \
+		$(AF)/sh4/src/dsp_prefabs.c $(RESIDENT_SOURCES) $(AF)/splash/generated/splash_assets.c \
+		$(LAYER)/aicaflow_shinobi.c $(LAYER)/splash.c $(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o \
+		$(HOST)/platform.o -lm -o $(HOST)/check_splash
+	echo "== check_splash" && $(HOST)/check_splash
 
 clean:
 	rm -rf $(OUT)

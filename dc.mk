@@ -195,12 +195,20 @@ DC_GAS_LIB := build/dc/engine/dc/libgas.a
 # sound library (engine/dc/aicaflow/aicaflow_sound.h), and ADX's blocks decode
 # in AICAflow's assembly (sdk/sofdec/adx_dcd3.c). AICAFLOW_SELFTEST=1
 # adds the layer's hardware self-test (engine/dc/aicaflow/selftest.c), which
-# src/main.c runs at boot. Without AICAFLOW, no link takes the library
+# src/main.c runs at boot. Without AICAFLOW, no link takes the library.
+# DC_AICAFLOW_RESIDENT is what the main executable links whole, as it does
+# its sources' objects: the sound of AICAflow's splash, which ends the logos
+# (engine/dc/aicaflow/splash.h). An overlay takes what it calls of the
+# library, AICAflow's state among it, so the splash's overlay calls its sound
+# in the main executable, on the AICAflow the main executable runs. The
+# splash's picture draws with SH4ZAM's trigonometry, so the library waits for
+# SH4ZAM's files, as the game's C does
 ifneq ($(AICAFLOW),)
 DC_AICAFLOW_LIB := build/aicaflow/libaicaflow.a
-$(DC_AICAFLOW_LIB): FORCE
+DC_AICAFLOW_RESIDENT := build/aicaflow/splash_audio.o
+$(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT) &: FORCE | $(FETCHED)
 	$(Q)$(MAKE) -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=$(AICAFLOW) SH_ELF=$(SH_ELF) \
-		SELFTEST=$(AICAFLOW_SELFTEST) $@
+		SELFTEST=$(AICAFLOW_SELFTEST) $(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT)
 FORCE:
 .PHONY: FORCE
 endif
@@ -504,6 +512,7 @@ endef
 $(foreach i,$(CONTENT_IMAGES),$(eval $(call dc_content,$i,$(patsubst $i:%,%,$(filter $i:%,$(IMAGES))))))
 dc_members = $(strip $(patsubst build/link/$1/%.bin,build/dc/%.o,$(filter build/link/$1/%,$(LINKS))) \
 	$(patsubst $1:%.c,build/dc/%.o,$(filter $1:%,$(DC_ADDED))) $(if $(filter chao,$1),$(CHAO_BANKS).o) \
+	$(if $(filter $(DC_MAIN),$1),$(DC_AICAFLOW_RESIDENT)) \
 	$(if $(dc_checking),,$(if $(filter $1,$(CONTENT_IMAGES)),build/dc/content/$1.o)))
 # strt1.src records all sixteen Sofdec groups, including the empty ones.
 # Process the linker's section list once for the resident image.

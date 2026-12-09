@@ -8,6 +8,7 @@
 
 Uint32 syTmrGetCount(void);
 Uint32 syTmrDiffCount(Uint32 count1, Uint32 count2);
+Uint32 syTmrCountToMicro(Uint32 count);
 
 void *fake_syMalloc(size_t size);
 #define malloc(size) fake_syMalloc(size)

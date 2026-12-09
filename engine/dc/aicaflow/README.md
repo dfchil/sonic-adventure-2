@@ -20,6 +20,8 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
 - ADX's server runs in Kamui's waits for the flip, where the frame has time
   to spare, rather than in the vertical blank's interrupt
   (`src/sound/adx.c`, `sdk/sofdec/adx_inis.c`).
+- AICAflow's splash ends the logos, after Sofdec's where the edition shows
+  it (`splash.c`, [below](#the-splash)).
 - `AICAFLOW_SELFTEST=1` adds a hardware self-test at boot (`selftest.c`),
   which reports through kos-tool's GD resident.
 
@@ -35,9 +37,12 @@ make -f engine/dc/aicaflow/aicaflow.mk check AICAFLOW=/path/to/AICAflow
 ```
 
 The first writes `build/aicaflow/libaicaflow.a` with the port's compiler
-flags. The second runs the layer on the PC, against a stand-in for the SDK
+flags, and `build/aicaflow/splash_audio.o`, which the main executable links
+whole. The second runs the layer on the PC, against a stand-in for the SDK
 (`test/`) over AICAflow's software sound chip, and runs AICAflow's console
-checks through it, then the effects' own (`test/check_sfx.c`).
+checks through it, then the effects' own (`test/check_sfx.c`) and the
+splash's (`test/check_splash.c`). Both of those run in real time, and a
+loaded PC can fail check_sfx's timing.
 
 ## Sound effects
 
@@ -70,6 +75,28 @@ Not yet: the notes of sequences, drum banks (SMDB), noise splits, which no
 AICAflow flow can play, the master volume's step down in mono, and the DSP's
 effect program and the ports' sends to it.
 
+## The splash
+
+AICAflow's splash (its `driver/splash`) ends the logos: its logo turns in
+out of the fog while a pulse, struck faster and faster, rings the DSP into a
+chord. It runs about 7.7 s with the sound's tail, by Shinobi's timer, and
+Start fades it out in half a second.
+
+- The picture follows AICAflow's timeline and draws its logo's strips with
+  Ninja's `njDrawPolygon` on the logos' black screen (`splash.c`). The fog,
+  which AICAflow's draws with the PVR's table fog, is in the vertices'
+  colours.
+- The sound is AICAflow's DSP program, bank and flow (`splash_audio.c`). It
+  takes 129 KB of sound memory, most of it the DSP's delay ring, and gives it
+  all back at the end. Where it doesn't load, the picture plays alone.
+- `splash.c` is in OTHERPRINT's overlay, which takes it from the archive.
+  `splash_audio.c` is in the main executable (dc.mk's
+  `DC_AICAFLOW_RESIDENT`), with the DSP presets and the bank and flow it
+  takes from the archive, so the overlay calls the main executable's AICAflow
+  and holds none of its own.
+- The game has no DSP program of its own yet (above), so the splash has the
+  DSP to itself, and turns it off as it ends.
+
 ## Using it
 
 dc.mk does this for the game. Elsewhere, link the archive ahead of the SDK's
@@ -80,8 +107,10 @@ objects and libgcc, embed AICAflow's `firmware/aicaflow.drv`, and then:
 2. `afx_shinobi_init()`, then `afx_init()`.
 3. Call `afx_shinobi_poll()` once a frame.
 
-Banks and flows load from memory only; read files with GDFS. AICAflow's DSP
-effect presets are left out.
+Banks and flows load from memory only; read files with GDFS. Of AICAflow's
+DSP effect presets only the splash's sound calls any; they work their
+coefficients out with the SDK's math, and what more of it `include/math.h`
+gives them.
 
 Shinobi has no threads, so a wait inside AICAflow holds the game for its
 length: up to a second in `afx_init()`, and a few milliseconds when a DSP
@@ -91,7 +120,10 @@ scene loads. Do both outside play.
 
 `syG2Read`, `syG2Write`, the `syG2Dma*` calls, `syChainAddHandler`,
 `syTmrGetCount`, the heap, and the C string functions. It writes the level 4
-external interrupt mask and the sound chip's registers itself.
+external interrupt mask and the sound chip's registers itself. The splash
+also takes `syTmrDiffCount`, `syTmrCountToMicro`, Ninja's `njDrawPolygon`,
+`njColorBlendingMode` and fog switches, and the math library's `powf`,
+`cos`, `_in_coss`, `_in_exps` and `_in_pows`.
 
 ## Checked on a Dreamcast
 
@@ -100,6 +132,9 @@ external interrupt mask and the sound chip's registers itself.
 - The game: the title screen and the attract demo play ADX's music and
   voices at 60 FPS with no underrun, and 96 to 100% of ADX's server passes
   run in Kamui's waits. The readout's sound page shows these figures.
+
+The splash isn't, yet: the PC check plays it over the software chip, into a
+stand-in for Ninja's call.
 
 The PC check's stand-in moves DMA data at once and knows nothing of the G2
 bus's FIFO, so only a console shows timing.

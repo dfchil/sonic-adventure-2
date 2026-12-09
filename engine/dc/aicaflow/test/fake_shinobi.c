@@ -225,6 +225,12 @@ Uint32 syTmrDiffCount(Uint32 count1, Uint32 count2)
     return count2 - count1;
 }
 
+/* a count is 1.28 microseconds, as on the console */
+Uint32 syTmrCountToMicro(Uint32 count)
+{
+    return (Uint32)((uint64_t)count * 128U / 100U);
+}
+
 int main(void)
 {
     int result;
