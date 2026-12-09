@@ -30,7 +30,7 @@ $(call keep,$(MAIN_STORAGE:.o=.in),$(main_program_members) $(MAIN_SDK) $(MAIN_CA
 MAIN_RULES := $(call dc_rules,config/1st_read/startup.mk)
 # override keeps these links' settings where the command line sets the variable.
 $(MAIN_CACHE) $(MAIN_SDK): private override DC_SH4ZAM_LIB :=
-$(MAIN_CACHE) $(MAIN_SDK): private override DC_DIVIDE_LIB :=
+$(MAIN_CACHE) $(MAIN_SDK): private override DC_GAS_LIB :=
 $(MAIN_CACHE) $(MAIN_SDK): private override LIBGCC :=
 $(MAIN_CACHE): $(main_cache_members)
 $(MAIN_SDK): $(main_sdk_members)

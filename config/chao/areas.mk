@@ -43,10 +43,10 @@ endif
 define chao_area
 area_bound.$(call dc_base,$1) := $(call dc_base,$1)-resident.o
 $(call dc_base,$1)-interface.o: $(call dc_image_obj,$1) $(call dc_base,$1).in $(call dc_base,$1).cmd \
-		$(CHAO_ARCHIVE) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LD_ID) $(CHAO_RULES)
+		$(CHAO_ARCHIVE) $(DC_SH4ZAM_LIB) $(DC_GAS_LIB) $(LD_ID) $(CHAO_RULES)
 	@$$(call status,lto,$$@)
 	$$(Q)$$(dc_lto) $(DC_RELOCATABLE) -o $$@ @$(call dc_base,$1).in \
-		$(CHAO_ARCHIVE) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LIBGCC) > $$(@:.o=.log) 2>&1 || (cat $$(@:.o=.log); false)
+		$(CHAO_ARCHIVE) $(DC_SH4ZAM_LIB) $(DC_GAS_LIB) $(LIBGCC) > $$(@:.o=.log) 2>&1 || (cat $$(@:.o=.log); false)
 $(call dc_base,$1)-resident.o: $(if $(filter chaostgkinder,$1),$(KINDER_LAYOUT),$(call dc_base,$1).o) $(CHAO_PLACED) \
 		$(call dc_base,$1)-interface.o tools/chao_area.py tools/dc_overlay.py tools/census.py tools/sh_elf.py tools/chao_banks.py tools/config.py tools/tool_process.py \
 		config/chao/symbols.txt config/$1/symbols.txt $(LD_ID)

@@ -181,13 +181,15 @@ SH4ZAM_SOURCES := $(filter tools/sh4zam/source/sh4/%,$(SH4ZAM_FILES))
 DC_SH4ZAM_OBJ := $(patsubst tools/sh4zam/source/%,build/dc/sh4zam/%.o,$(basename $(SH4ZAM_SOURCES)))
 DC_SH4ZAM_C_OBJ := $(patsubst tools/sh4zam/source/%.c,build/dc/sh4zam/%.o,$(filter %.c,$(SH4ZAM_SOURCES)))
 DC_SH4ZAM_LIB := build/dc/sh4zam/libsh4zam.a
-# engine/dc/divide.s wraps libgcc.a's divisions of 32-bit integers, which
-# GCC's code calls, so that a divisor of 0 gives 0, as SHC's runtime gives
-# it: each image's link wraps those config/gcc.mk's GCC_WRAPPED names. Its
-# archive goes to each link after SH4ZAM's and ahead of libgcc.a, and an
-# image that divides takes its one member
-DC_DIVIDE_OBJ := build/dc/engine/dc/divide.o
-DC_DIVIDE_LIB := build/dc/engine/dc/libdivide.a
+# engine/dc's GNU assembly, which GNU as assembles outside the link-time
+# compile, in one archive. engine/dc/divide.s wraps libgcc.a's divisions of
+# 32-bit integers, which GCC's code calls, so that a divisor of 0 gives 0, as
+# SHC's runtime gives it: each image's link wraps those config/gcc.mk's
+# GCC_WRAPPED names. engine/dc/adx_decode.s decodes ADX's blocks for
+# sdk/sofdec/adx_dcd3.c's port. The archive goes to each link after SH4ZAM's
+# and ahead of libgcc.a, and an image takes the members it calls
+DC_GAS_OBJ := build/dc/engine/dc/divide.o build/dc/engine/dc/adx_decode.o
+DC_GAS_LIB := build/dc/engine/dc/libgas.a
 # AICAFLOW, an AICAflow checkout, builds the AICAflow sound driver's library
 # and its Shinobi layer (engine/dc/aicaflow) into each link, ahead of
 # SH4ZAM's, and AICAflow takes the sound processor in place of the SDK's
@@ -209,7 +211,7 @@ dc_checked_objects = $(foreach obj,$1,$(if $(filter $(DC_BODY_OBJ),$(obj)),$(obj
 DC_BODY_CHECK := $(DC_BODY_OBJ:build/dc/%=build/dc/check/%)
 
 # DC_OBJ is every object make dc builds, from the lists DC_OBJ_LISTS names
-DC_OBJ_LISTS := DC_C_OBJ DC_INLINE_OBJ DC_ASM_OBJ DC_PAIRED_OBJ DC_SH4ZAM_OBJ DC_DIVIDE_OBJ
+DC_OBJ_LISTS := DC_C_OBJ DC_INLINE_OBJ DC_ASM_OBJ DC_PAIRED_OBJ DC_SH4ZAM_OBJ DC_GAS_OBJ
 DC_OBJ := $(foreach l,$(DC_OBJ_LISTS),$($l))
 # Stop on an entry of DC_REPLACED that isn't P:C, P a source an image places
 # and C a C source, and on one of DC_ADDED that isn't IMAGE:C, IMAGE an image
@@ -429,22 +431,22 @@ $(DC_SH4ZAM_LIB): $(DC_SH4ZAM_OBJ) build/dc/sh4zam/members.txt $(LD_ID)
 	@$(call status,ar,$@)
 	$(Q)mkdir -p $(@D) && rm -f $@ && $(SH_ELF)/bin/sh-elf-ar rcsD $@ $(DC_SH4ZAM_OBJ)
 
-# GNU as assembles the division's wrappers as it does SH4ZAM's assembly, and
-# their archive holds their object alone, as SH4ZAM's holds its own. Each
-# .cmd file holds the text of the macro its rule runs, and the object's
-# GAS_CHECKS too, so either builds again where its command changes
-dc_divide_as = mkdir -p $(@D) && $(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
-dc_divide_ar = mkdir -p $(@D) && rm -f $@ && $(SH_ELF)/bin/sh-elf-ar rcsD $@ $(DC_DIVIDE_OBJ)
+# GNU as assembles engine/dc's assembly as it does SH4ZAM's, and its archive
+# holds those objects alone, as SH4ZAM's holds its own. Each .cmd file holds
+# the text of the macro its rule runs, and an object's GAS_CHECKS too, so
+# each builds again where its command changes
+dc_gas_as = mkdir -p $(@D) && $(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
+dc_gas_ar = mkdir -p $(@D) && rm -f $@ && $(SH_ELF)/bin/sh-elf-ar rcsD $@ $(DC_GAS_OBJ)
 ifneq ($(DC_GOALS),)
-$(call keep,$(DC_DIVIDE_OBJ:.o=.cmd),$(GAS_CHECKS) $(call unexpanded,dc_divide_as))
-$(call keep,$(DC_DIVIDE_LIB:.a=.cmd),$(call unexpanded,dc_divide_ar))
+$(foreach o,$(DC_GAS_OBJ),$(call keep,$(o:.o=.cmd),$(GAS_CHECKS) $(call unexpanded,dc_gas_as)))
+$(call keep,$(DC_GAS_LIB:.a=.cmd),$(call unexpanded,dc_gas_ar))
 endif
-$(DC_DIVIDE_OBJ): build/dc/%.o: %.s build/dc/%.cmd $(GCC_ID)
+$(DC_GAS_OBJ): build/dc/%.o: %.s build/dc/%.cmd $(GCC_ID)
 	@$(call status,gas,$<)
-	$(Q)$(dc_divide_as)
-$(DC_DIVIDE_LIB): $(DC_DIVIDE_OBJ) $(DC_DIVIDE_LIB:.a=.cmd) $(LD_ID)
+	$(Q)$(dc_gas_as)
+$(DC_GAS_LIB): $(DC_GAS_OBJ) $(DC_GAS_LIB:.a=.cmd) $(LD_ID)
 	@$(call status,ar,$@)
-	$(Q)$(dc_divide_ar)
+	$(Q)$(dc_gas_ar)
 
 # Each image's census. GCC's link-time compile reads the intermediate code
 # of the image's objects whole, as config/gcc.mk's GCC_LTO_LINK has it, with
@@ -529,7 +531,7 @@ endif
 dc_lto = $(dc_lto_prefix)$(dc_lto_env) MAKE=$(call quoted,$(MAKE)) LC_ALL=C $(SH_ELF)/bin/sh-elf-gcc $(GCC_LTO_LINK)
 dc_census = $(dc_lto) $(DC_RELOCATABLE) \
 	$(addprefix -Wl$(comma)-T$(comma),$(DC_SCRIPT.$1)) -o $@ @$(@:.o=.in) \
-	$(DC_AICAFLOW_LIB) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
+	$(DC_AICAFLOW_LIB) $(DC_SH4ZAM_LIB) $(DC_GAS_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
 # The public links use the original bodies. Only objects and links reached
 # by a body source need a second output path for the disc-free check.
 dc_image_obj = $(if $(dc_checking),$(call dc_checked_objects,$(call dc_members,$1)),$(call dc_members,$1))
@@ -670,7 +672,7 @@ build/dc/addresses/gen.ok: build/dc/addresses/gen.txt $(ADDRESS_GEN) $(ADDRESS_N
 
 # make dc builds every object, the archives and each image's census, and
 # checks the Chao archives and the addresses
-dc: $(DC_OBJ) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(DC_CENSUS) $(CHAO_CHECK) build/dc/addresses/gen.ok
+dc: $(DC_OBJ) $(DC_SH4ZAM_LIB) $(DC_GAS_LIB) $(DC_CENSUS) $(CHAO_CHECK) build/dc/addresses/gen.ok
 
 # The disc-free receipt covers each input object, the archives, and the actual
 # terminal object, link command and symbol report of each image. The resident,
@@ -692,9 +694,9 @@ dc_sum = case $1 in build/dc/census/*.o|build/dc/check/census/*.o) sha256sum $1;
 # A line whose path doesn't open with SH_ELF's stops the receipt. A stamp
 # holds such a line where the shell expanded a glob in SH_ELF, or where GNU
 # sha256sum escaped a name that holds a backslash
-build/dc/check.txt: build/dc/check/objects.txt $(DC_SUMMED) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(GCC_ID) $(LD_ID)
+build/dc/check.txt: build/dc/check/objects.txt $(DC_SUMMED) $(DC_SH4ZAM_LIB) $(DC_GAS_LIB) $(GCC_ID) $(LD_ID)
 	@$(call status,sums,$@)
-	$(Q)for f in $$(cat $<) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB); do $(call dc_sum,$$f) || exit 1; done > $@.tmp
+	$(Q)for f in $$(cat $<) $(DC_SH4ZAM_LIB) $(DC_GAS_LIB); do $(call dc_sum,$$f) || exit 1; done > $@.tmp
 	$(Q)awk -v root=$(call quoted,$(SH_ELF)/) '{ path = substr($$0,67) } index(path,root) != 1 { \
 		print FILENAME ":" FNR ": not a hash and a path under " root > "/dev/stderr"; exit 1 } \
 		{ print substr($$0,1,66) "sh-elf/" substr(path,length(root)+1) }' $(GCC_ID) $(LD_ID) >> $@.tmp
