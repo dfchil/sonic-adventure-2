@@ -25,7 +25,7 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
 
 ## Building
 
-From the tree's root, with a checkout of AICAflow's main from d391f3f on,
+From the tree's root, with a checkout of AICAflow's main from f66c422 on,
 which has `AFX_NO_FILE_IO`, `aicaflow/stream.h` and `aicaflow/adx.h`, and
 with SH4ZAM fetched (`make dc-check` fetches it):
 
