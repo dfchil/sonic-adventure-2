@@ -127,7 +127,12 @@ $(eval $(call stamp,gcc,$(SH_ELF)/bin/sh-elf-gcc,$(SH_ELF)/bin/sh-elf-gcc $(SH_E
 # tools/sh-elf, whose receipt is this file's and which has lost the program
 # since, its removal, so that make builds it again
 LD_ID  := build/tools/ld.id
-LIBGCC := $(SH_ELF)/lib/gcc/sh-elf/*/libgcc.a
+# libgcc.a for the port's ABI, -m4-single-only's. tools/sh-elf is built for
+# that ABI alone and keeps it at the top. A toolchain with multilibs, such as
+# KOS's, whose default is -m4-single, keeps it in m4-single-only/. The
+# default's float routines take their argument in the wrong register:
+# __powisf2 reads FR5, where the port's calls pass FR4
+LIBGCC := $(SH_ELF)/lib/gcc/sh-elf/*/$(if $(wildcard $(SH_ELF)/lib/gcc/sh-elf/*/m4-single-only/libgcc.a),m4-single-only/)libgcc.a
 LINK_TIME_TOOLS := lto1 lto-wrapper collect2 liblto_plugin.so
 ifneq ($(DC_GOALS),)
 ifneq ($(wildcard $(SH_ELF)/bin/sh-elf-gcc),)
