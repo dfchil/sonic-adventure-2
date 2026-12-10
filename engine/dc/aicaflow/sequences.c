@@ -37,14 +37,10 @@
 #define MASTER_STEP 8
 #define MASTER_MOST 15
 #define GAIN_FULL 255
-/* manatee.drv adds a port's pan to a voice's MIDI pan of 0 to 127, and its
- * table gives the chip's pan for the sum: the middle from PAN_HELD below
- * PAN_MIDDLE to PAN_HELD past it, then the far side a step lower each of
- * pan_runs' pans out to the end, and the same toward 0 */
+/* manatee.drv adds a port's pan to a voice's MIDI pan of 0 to 127, whose
+ * middle is PAN_MIDDLE, and turns the sum into the chip's pan
+ * (afx_sfx_pan_steps) */
 #define PAN_MIDDLE 64
-#define PAN_HELD 16
-#define PAN_MOST 127
-#define PAN_STEPS 15
 /* manatee.drv adds a port's pitch to a voice's in 1/256 of a semitone. a
  * lane's pitch takes the frequency times 1 + value / 256, from LANE_LEAST
  * to LANE_MOST */
@@ -76,9 +72,6 @@ struct port {
     int pan_sent;
     int pitch_sent;
 };
-
-static const uint8_t pan_runs[PAN_STEPS] = {8, 8, 8, 4, 4, 4, 2, 2,
-                                            2, 1, 1, 1, 1, 1, 1};
 
 /* GAIN_FULL times 2 to the power -i/16, for i from 0 to 15 */
 static const uint8_t gain_steps[FALL_HALVES] = {255, 244, 234, 224, 214, 205,
@@ -127,21 +120,7 @@ static void port_gain(struct port *port)
  * middle: the chip's steps toward the side, right above 0 */
 static int lane_pan(int pan)
 {
-    int at = PAN_MIDDLE + pan;
-    int away;
-    int steps;
-
-    if (at > PAN_MOST) {
-        at = PAN_MOST;
-    } else if (at < 0) {
-        at = 0;
-    }
-    away = at >= PAN_MIDDLE ? at - (PAN_MIDDLE + PAN_HELD)
-                            : PAN_MIDDLE - PAN_HELD - 1 - at;
-    for (steps = 0; steps < PAN_STEPS && away >= 0; steps++) {
-        away -= pan_runs[steps];
-    }
-    return at >= PAN_MIDDLE ? steps : -steps;
+    return afx_sfx_pan_steps(PAN_MIDDLE + pan);
 }
 
 /* the lane's pitch for the port's pitch, within the lane's reach */

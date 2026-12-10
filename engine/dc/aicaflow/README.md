@@ -74,8 +74,11 @@ an AICAflow setup as they stand.
 - A note-on starts the flow of each layer's split for the key and velocity,
   and patches its pitch, level and pan in before the note sounds: the key
   from the split's own note, its fine tune, the channel's bend, the
-  velocity by the split's curve, the channel's volume and expression, its
-  pan, or none in mono.
+  velocity by the split's curve, the channel's volume and expression, and
+  the split's own pan moved by the channel's, or none in mono. The pan is
+  `manatee.drv` 2.02.08's: it adds the channel's MIDI pan, less 64, to the
+  MIDI pan the split's own stands for, keeps 48 to 79 in the middle and
+  turns the rest into the chip's pan by its table.
 - A note-off mutes the flow's lane, which keys its channel off, so that the
   split's release sounds as the chip plays it. The voice stops once that
   release would have ended, and a split that doesn't loop stops once its

@@ -56,7 +56,9 @@ enum {
     RELEASE_RATE = 24,
     KRS_NONE = 15,
     LEVEL_C = 0x20,
-    LEVEL_FULL = 15
+    LEVEL_FULL = 15,
+    /* C's own pan: 5 steps right */
+    PAN_C = 5
 };
 
 /* the flow file: its head and one record, the flow at FLOW_AT, which keys a
@@ -150,6 +152,8 @@ static void bank_build(void)
     split(SPLITS + 2 * 0x30, 0x200, SAMPLE_A, SAMPLE_A_FRAMES, 0, 0, 127, 48);
     split(SPLITS + 3 * 0x30, 0x200, SAMPLE_A, SAMPLE_A_FRAMES, LEVEL_C, 0, 127,
           48);
+    put16(bank + SPLITS + 3 * 0x30 + 2 * AFX_FIELD_DIRECT,
+          LEVEL_FULL << 8 | PAN_C);
     split(SPLITS + 4 * 0x30, 0, BANK_BYTES, 16, 0, 0, 63, 48);
     split(SPLITS + 5 * 0x30, 0x400, 0, 16, 0, 64, 127, 48);
     for (i = 0; i < 128; i++) {
@@ -370,6 +374,14 @@ int main(void)
         run(10);
         check(near(channel_word(channel, AFX_FIELD_PITCH), 125, 2), "A bent");
         check(channel_word(channel, AFX_FIELD_DIRECT) == 0x0f1f, "A left");
+        /* manatee.drv's table: 76 still the middle, 100 three steps right */
+        midi(0, 0xb0, 10, 76, 0);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_DIRECT) == 0x0f00, "A at 76");
+        midi(0, 0xb0, 10, 100, 0);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_DIRECT) == 0x0f03, "A at 100");
+        midi(0, 0xb0, 10, 0, 0);
         check(channel_word(channel, AFX_FIELD_MIX) == 0x7e20, "A's volume");
         afx_sfx_mono(1);
         run(10);
@@ -430,6 +442,16 @@ int main(void)
         channel = channel_of(address + SAMPLE_A, i + 1);
     }
     check(channel >= 0, "C sounds");
+    /* C at its own pan, which the driver reads as 110, and the channel's pan
+     * moves: 24 to the left of the middle takes it to 86, a step right */
+    check(channel >= 0 &&
+              (channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == PAN_C,
+          "C's own pan");
+    midi(2, 0xb0, 10, 40, 0);
+    run(10);
+    check(channel >= 0 && (channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == 1,
+          "C's pan moved by its channel's");
+    midi(2, 0xb0, 10, 64, 0);
     i = (int)afx_sfx_counts.dropped;
     midi(3, 0xb0, 0, BANK_NUMBER, 0);
     midi(3, 0x90, 48, 127, 0);

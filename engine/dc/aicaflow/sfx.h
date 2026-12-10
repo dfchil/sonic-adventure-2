@@ -74,6 +74,10 @@ void afx_sfx_midi(int port, uint8_t status, uint8_t first, uint8_t second,
 void afx_sfx_sequence_start(int port, int bank, int number);
 /* release every voice of port */
 void afx_sfx_port_stop(int port);
+/* the chip's pan that manatee.drv gives a MIDI pan of 0 to 127, held
+ * within it: the 3 dB steps by which the side away from the pan falls, 0 to
+ * 15 to the right and -1 to -15 to the left */
+int afx_sfx_pan_steps(int pan);
 /* pan every voice centred while mono isn't 0 */
 void afx_sfx_mono(int mono);
 /* the master volume, level 0 to 15: each step below 15 takes every voice

@@ -11,9 +11,13 @@
  * count of sequences at 12 and the offset of each from 16. a sequence holds
  * its events from 12.
  *
- * the levels, the pan and the sequences' events are as the PC backend of
- * the first game's port reads its own driver's (sonic-adventure's
- * engine/pc/sound.cpp). the splits are as manatools reads them
+ * the levels and the sequences' events are as the PC backend of the first
+ * game's port reads its own driver's (sonic-adventure's engine/pc/sound.cpp),
+ * and the pan as this game's driver, manatee.drv 2.02.08, gives it: a
+ * split's own pan, moved by the channel's, through the driver's table, which
+ * keeps a MIDI pan of 48 to 79 in the middle and moves the far side a 3 dB
+ * step lower each 8, 8, 8, 4, 4, 4, 2, 2, 2, 1, 1, 1, 1, 1 and 1 pans out,
+ * and the same toward 0. the splits are as manatools reads them
  * (github.com/dakrk/manatools, src/manatools/mpb.cpp) */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
 #include <engine/dc/aicaflow/sequences.h>
@@ -128,6 +132,14 @@
 #define CONTROL_NOTES_OFF 123
 #define BEND_MIDDLE 0x2000
 #define BEND_BITS 7
+/* a MIDI pan's middle, and the chip's pan: a count of 3 dB steps by which
+ * the side away from the pan falls, with PAN_LEFT for a pan to the left,
+ * which lowers the right */
+#define PAN_MIDDLE 64
+#define PAN_HELD 16
+#define PAN_STEPS 15
+#define PAN_STEP_MASK 0x0f
+#define PAN_LEFT 0x10
 
 /* the chip's rate, and Q16's one */
 #define RATE 44100
@@ -252,21 +264,10 @@ static const uint8_t falls[128] = {
     23,  22,  21,  21,  20,  19,  19,  18,  17,  17,  16,  15,  15,  14,  13,
     13,  12,  11,  11,  10,  10,  9,   8,   8,   7,   7,   6,   5,   5,   4,
     4,   3,   3,   2,   2,   1,   1,   0};
-/* the chip's pan for a MIDI pan of 0 to 127. the side away from the pan
- * falls as the MIDI pan's share of it does, in the chip's 3 dB steps, to
- * silence at 0 or 127. 0x10 lowers the right, for a pan to the left */
-static const uint8_t pans[128] = {
-    0x1f, 0x1c, 0x1a, 0x19, 0x18, 0x17, 0x17, 0x16, 0x16, 0x16, 0x15, 0x15,
-    0x15, 0x15, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x13, 0x13, 0x13, 0x13,
-    0x13, 0x13, 0x13, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12,
-    0x12, 0x12, 0x12, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
-    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10,
-    0x10, 0x10, 0x10, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
-    0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02,
-    0x02, 0x02, 0x02, 0x02, 0x02, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
-    0x03, 0x04, 0x04, 0x04, 0x04, 0x04, 0x05, 0x05, 0x05, 0x05, 0x06, 0x06,
-    0x06, 0x07, 0x07, 0x08, 0x09, 0x0a, 0x0c, 0x0f};
+/* the runs of MIDI pans that pan_steps turns into each of the chip's steps
+ * away from the middle */
+static const uint8_t pan_runs[PAN_STEPS] = {8, 8, 8, 4, 4, 4, 2, 2,
+                                            2, 1, 1, 1, 1, 1, 1};
 /* the share of an octave that each quarter of the four rates in which a
  * decay's time halves leaves of it, in thousandths */
 static const uint16_t rate_quarters[4] = {1000, 841, 707, 595};
@@ -453,15 +454,54 @@ static uint16_t voice_mix(const struct voice *voice)
                       (split->mix & MIX_LOW));
 }
 
-/* the DIRECT word: the split's direct level at the channel's pan, which
- * stands in for the split's own */
+/* the MIDI pan, 0 to 127, that manatee.drv reads a split's own pan, the
+ * chip's, as: the middle of the run of pans that pan_steps gives it for */
+static int split_pan(uint16_t direct)
+{
+    int steps = direct & PAN_STEP_MASK;
+    int pan = PAN_MIDDLE + PAN_HELD;
+    int i;
+
+    if (steps == 0) {
+        return PAN_MIDDLE;
+    }
+    for (i = 0; i < steps - 1; i++) {
+        pan += pan_runs[i];
+    }
+    pan += pan_runs[steps - 1] / 2;
+    return (direct & PAN_LEFT) ? MIDI_MAX - pan : pan;
+}
+
+int afx_sfx_pan_steps(int pan)
+{
+    int away;
+    int steps;
+
+    if (pan > MIDI_MAX) {
+        pan = MIDI_MAX;
+    } else if (pan < 0) {
+        pan = 0;
+    }
+    away = pan >= PAN_MIDDLE ? pan - (PAN_MIDDLE + PAN_HELD)
+                             : PAN_MIDDLE - PAN_HELD - 1 - pan;
+    for (steps = 0; steps < PAN_STEPS && away >= 0; steps++) {
+        away -= pan_runs[steps];
+    }
+    return pan >= PAN_MIDDLE ? steps : -steps;
+}
+
+/* the DIRECT word: the split's direct level, at its own pan moved by the
+ * channel's, as manatee.drv adds the two */
 static uint16_t voice_direct(const struct voice *voice)
 {
     const struct split *split = voice_split(voice);
     const struct channel *channel = &channels[voice->port][voice->channel];
+    int steps = mono ? 0
+                     : afx_sfx_pan_steps(split_pan(split->direct) +
+                                         channel->pan - PAN_MIDDLE);
 
     return (uint16_t)((split->direct & DIRECT_LEVEL) |
-                      (mono ? 0 : pans[channel->pan & MIDI_DATA]));
+                      (steps < 0 ? PAN_LEFT | -steps : steps));
 }
 
 /* how long a release at the split's rate takes over the chip's whole range,
