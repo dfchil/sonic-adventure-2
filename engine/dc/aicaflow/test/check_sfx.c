@@ -61,9 +61,11 @@ enum {
 
 /* the flow file: its head and one record, the flow at FLOW_AT, which keys a
  * note of FLOW_FRAMES of sample B on for FLOW_TICKS milliseconds, and its
- * file's parts: the relocation and the image after the head */
+ * file's parts: the relocation and the image after the head, where its one
+ * channel's lane, 0, follows the setup, as afx_mlt writes it */
 enum {
     FLOW_AT = 32,
+    FLOW_LANES = 4,
     FLOW_FRAMES = 1000,
     FLOW_TICKS = 200,
     FLOW_RELEASE_TICKS = 50,
@@ -231,7 +233,7 @@ static uint32_t flows_build(uint32_t low, uint32_t high)
     put16(setup + 2 * AFX_FIELD_MIX, 0x20);
     put32(afx + FLOW_RELOCATION + 4, SAMPLE_B);
     put32(afx + FLOW_RELOCATION + 8, 2 * FLOW_FRAMES);
-    at = FLOW_AT + FLOW_IMAGE + AFX_SETUP_BYTES;
+    at = FLOW_AT + FLOW_IMAGE + AFX_SETUP_BYTES + FLOW_LANES;
     at = flow_event(at, AFX_OP_NOTE, 0);
     at = flow_event(at, AFX_OP_WAIT8, FLOW_TICKS);
     at = flow_event(at, AFX_OP_KEYOFF, 0);
@@ -240,11 +242,11 @@ static uint32_t flows_build(uint32_t low, uint32_t high)
     header.magic = AFX_FILE_MAGIC;
     header.abi = AFX_FILE_VERSION;
     header.total_size = at - FLOW_AT;
-    header.flags = AFX_FLAG_MUSIC;
+    header.flags = AFX_FLAG_MUSIC | AFX_FLAG_LANES;
     header.image_offset = FLOW_IMAGE;
     header.image_size = header.total_size - FLOW_IMAGE;
-    header.stream_offset = AFX_SETUP_BYTES;
-    header.stream_size = header.image_size - AFX_SETUP_BYTES;
+    header.stream_offset = AFX_SETUP_BYTES + FLOW_LANES;
+    header.stream_size = header.image_size - header.stream_offset;
     header.control_id = afx_control_id(setup, header.image_size);
     header.setup_count = 1;
     header.bank_id_low = low;
@@ -485,14 +487,47 @@ int main(void)
         run(10);
         check(channel_word(channel, AFX_FIELD_MIX) == level, "its volume back");
     }
+    /* the port's pan and pitch, as manatee.drv's table and 1/256 of a
+     * semitone give them: hard right and 6 semitones up, 2 steps left and an
+     * octave down, then still the middle, and the flow's pitch */
+    if (channel >= 0) {
+        uint32_t direct = channel_word(channel, AFX_FIELD_DIRECT);
+        uint32_t pitch = channel_word(channel, AFX_FIELD_PITCH);
+
+        afx_sequences_pan(FLOW_PORT, 127);
+        afx_sequences_pitch(FLOW_PORT, 1536);
+        run(10);
+        check((channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == 15 &&
+                  channel_word(channel, AFX_FIELD_PITCH) == 424,
+              "the port's pan and pitch");
+        afx_sequences_pan(FLOW_PORT, -32);
+        afx_sequences_pitch(FLOW_PORT, -3072);
+        run(10);
+        check((channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == 0x12 &&
+                  channel_word(channel, AFX_FIELD_PITCH) == 15U << 11,
+              "left, and an octave down");
+        afx_sequences_pan(FLOW_PORT, 15);
+        afx_sequences_pitch(FLOW_PORT, 0);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_DIRECT) == direct &&
+                  channel_word(channel, AFX_FIELD_PITCH) == pitch,
+              "its pan and pitch back");
+    }
     run(FLOW_TICKS + FLOW_RELEASE_TICKS + 100);
     check(!afx_sequences_playing(FLOW_PORT) &&
               channel_of(address + SAMPLE_B, 0) < 0,
           "the flow ends");
+    /* a pan set before the flow starts is the note's */
+    afx_sequences_pan(FLOW_PORT, -128);
     check(afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER,
                              SEQUENCE_NUMBER) == 1,
           "the flow again");
     run(20);
+    channel = channel_of(address + SAMPLE_B, 0);
+    check(channel >= 0 &&
+              (channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == 0x1f,
+          "the pan at the start");
+    afx_sequences_pan(FLOW_PORT, 0);
 
     /* a detach while they play stops them, and the flow, and gives the bank
      * back */

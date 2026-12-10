@@ -9,6 +9,7 @@
 #include <aicaflow/protocol.h>
 #include <platform_shim.h>
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -36,6 +37,21 @@
 #define MASTER_STEP 8
 #define MASTER_MOST 15
 #define GAIN_FULL 255
+/* manatee.drv adds a port's pan to a voice's MIDI pan of 0 to 127, and its
+ * table gives the chip's pan for the sum: the middle from PAN_HELD below
+ * PAN_MIDDLE to PAN_HELD past it, then the far side a step lower each of
+ * pan_runs' pans out to the end, and the same toward 0 */
+#define PAN_MIDDLE 64
+#define PAN_HELD 16
+#define PAN_MOST 127
+#define PAN_STEPS 15
+/* manatee.drv adds a port's pitch to a voice's in 1/256 of a semitone. a
+ * lane's pitch takes the frequency times 1 + value / 256, from LANE_LEAST
+ * to LANE_MOST */
+#define PITCH_OCTAVE 3072.0F
+#define LANE_UNIT 256.0F
+#define LANE_LEAST (-128)
+#define LANE_MOST 127
 
 struct flow {
     afx_asset_t asset; /* or AFX_ASSET_INVALID for a free record */
@@ -53,7 +69,16 @@ struct port {
     int volume;
     int paused;
     int gain; /* the gain last sent, or -1 */
+    /* the lane's pan and pitch the port's pan and pitch give, and those the
+     * instance has: an instance starts at 0 */
+    int pan;
+    int pitch;
+    int pan_sent;
+    int pitch_sent;
 };
+
+static const uint8_t pan_runs[PAN_STEPS] = {8, 8, 8, 4, 4, 4, 2, 2,
+                                            2, 1, 1, 1, 1, 1, 1};
 
 /* GAIN_FULL times 2 to the power -i/16, for i from 0 to 15 */
 static const uint8_t gain_steps[FALL_HALVES] = {255, 244, 234, 224, 214, 205,
@@ -98,6 +123,65 @@ static void port_gain(struct port *port)
     }
 }
 
+/* the lane's pan for the port's pan, as manatee.drv moves a voice at the
+ * middle: the chip's steps toward the side, right above 0 */
+static int lane_pan(int pan)
+{
+    int at = PAN_MIDDLE + pan;
+    int away;
+    int steps;
+
+    if (at > PAN_MOST) {
+        at = PAN_MOST;
+    } else if (at < 0) {
+        at = 0;
+    }
+    away = at >= PAN_MIDDLE ? at - (PAN_MIDDLE + PAN_HELD)
+                            : PAN_MIDDLE - PAN_HELD - 1 - at;
+    for (steps = 0; steps < PAN_STEPS && away >= 0; steps++) {
+        away -= pan_runs[steps];
+    }
+    return at >= PAN_MIDDLE ? steps : -steps;
+}
+
+/* the lane's pitch for the port's pitch, within the lane's reach */
+static int lane_pitch(int pitch)
+{
+    float value = LANE_UNIT * (powf(2.0F, (float)pitch / PITCH_OCTAVE) - 1.0F);
+
+    if (value <= (float)LANE_LEAST) {
+        return LANE_LEAST;
+    }
+    if (value >= (float)LANE_MOST) {
+        return LANE_MOST;
+    }
+    return value < 0.0F ? -(int)(0.5F - value) : (int)(value + 0.5F);
+}
+
+/* send one of the port's lane values where it changed. a flow of no lanes
+ * refuses it for good, and keeps the middle and its own pitch */
+static void port_lane(const struct port *port, uint32_t modifier, int value,
+                      int *sent)
+{
+    uint8_t values[32] = {0};
+    int result;
+
+    if (port->instance == 0 || value == *sent) {
+        return;
+    }
+    values[0] = (uint8_t)value;
+    result = afx_instance_lanes_set(port->instance, modifier, 0, 1, values);
+    if (result == 0 || result == -AFX_BAD_COMMAND) {
+        *sent = value;
+    }
+}
+
+static void port_lanes(struct port *port)
+{
+    port_lane(port, AFX_LANE_PAN, port->pan, &port->pan_sent);
+    port_lane(port, AFX_LANE_PITCH, port->pitch, &port->pitch_sent);
+}
+
 /* whether AICAflow refused a start only for now */
 static int refused_for_now(int result)
 {
@@ -115,7 +199,10 @@ static void port_start(struct port *port)
     if (result == 0) {
         port->instance = instance;
         port->gain = -1;
+        port->pan_sent = 0;
+        port->pitch_sent = 0;
         port_gain(port);
+        port_lanes(port);
     } else if (!refused_for_now(result) ||
                passed(now_ms(), port->wanted + START_WAIT_MS)) {
         port->flow = AFX_ASSET_INVALID;
@@ -332,6 +419,22 @@ void afx_sequences_volume(int number, int volume)
     }
 }
 
+void afx_sequences_pan(int number, int pan)
+{
+    if (number >= 0 && number < SFX_PORTS) {
+        ports[number].pan = lane_pan(pan);
+        port_lanes(&ports[number]);
+    }
+}
+
+void afx_sequences_pitch(int number, int pitch)
+{
+    if (number >= 0 && number < SFX_PORTS) {
+        ports[number].pitch = lane_pitch(pitch);
+        port_lanes(&ports[number]);
+    }
+}
+
 void afx_sequences_master(int level)
 {
     int i;
@@ -359,6 +462,7 @@ void afx_sequences_frame(void)
             port->flow = AFX_ASSET_INVALID;
         } else {
             port_gain(port);
+            port_lanes(port);
         }
     }
 }

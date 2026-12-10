@@ -17,8 +17,10 @@
  *
  * a sequence's start on a port plays its flow, if it has one, at the port's
  * volume less the master volume's fall, and the port plays until the flow
- * ends. a pause mutes the flow, which plays on, and a continue gives its level
- * back.
+ * ends. the port's pan and pitch move the flow's lane 0, on which afx_mlt
+ * puts every channel, as manatee.drv, the game's sound driver, moves the
+ * port's voices: a flow of no lanes keeps its own. a pause mutes the flow,
+ * which plays on, and a continue gives its level back.
  *
  * none of these calls may be made from an interrupt handler */
 #ifndef AICAFLOW_SEQUENCES_H
@@ -48,6 +50,15 @@ void afx_sequences_pause(int port, int paused);
 /* the port's volume, as sdMidiSetVol gives it: 0 plays the flow as it was
  * converted, and each step below it 0.375 dB lower */
 void afx_sequences_volume(int port, int volume);
+/* the port's pan, as sdMidiSetPan gives it: -128 to 127, 0 the middle.
+ * manatee.drv adds it to each voice's MIDI pan of 0 to 127, which keeps the
+ * middle from 48 to 79. the flow moves by as many of the chip's steps as a
+ * voice at the middle does, a voice the sequence pans too */
+void afx_sequences_pan(int port, int pan);
+/* the port's pitch, as sdMidiSetPitch gives it: 1/256 of a semitone, as
+ * manatee.drv adds it to each voice's. the flow follows it from an octave
+ * down to 7 semitones up, in steps of 1/256 of its frequency */
+void afx_sequences_pitch(int port, int pitch);
 /* the master volume, 0 to 15: each step below 15 takes the flows 3 dB lower,
  * and 0 silences them */
 void afx_sequences_master(int level);

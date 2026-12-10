@@ -108,7 +108,8 @@ the kart races', are in `SONIC2`, packed as PRS files.
 
 - `make dc-disc` with `AICAFLOW`, `AICAFORGE`, a checkout of
   [AICAforge](https://github.com/dfchil/AICAforge) with `afx_mlt`
-  (dfchil/AICAforge#19), and `DISC_FILES` converts them at build time
+  (dfchil/AICAforge#19, with lanes), and `DISC_FILES` converts them at
+  build time
   (`config/images.mk`). It builds `afx_mlt` against `AICAFLOW`'s format, and
   `tools/sequence_flows.py` converts each event's MLT with `E_TEST.MLT`
   beside it, and each packed MLT, unpacked with `prskit`, alone: the
@@ -135,6 +136,17 @@ the kart races', are in `SONIC2`, packed as PRS files.
 - The port's volume (`sdMidiSetVol`) and the master volume set the flow's
   gain: each step of the port's volume below 0 takes it 0.375 dB lower, and
   each step of the master volume below 15 3 dB lower.
+- The port's pan (`sdMidiSetPan`) and pitch (`sdMidiSetPitch`) move the
+  flow, as they move the port's voices in `manatee.drv` 2.02.08, the game's
+  sound driver. `afx_mlt` puts each flow's channels on one AICAflow lane,
+  and `sequences.c` moves it with `afx_instance_lanes_set`. The driver adds
+  the pan, -128 to 127, to a voice's MIDI pan, keeps 48 to 79 in the middle
+  and turns the rest into the chip's pan by a table. The lane moves the flow
+  by as many of the chip's steps as a voice in the middle would move. The
+  driver adds the pitch to a voice's in 1/256 of a semitone; the lane follows
+  it from an octave down to 7 semitones up, in steps of 1/256 of the
+  frequency, about 7 cents. A flow converted before the lanes keeps its own
+  pan and pitch.
 - A program bank that goes, or a sequence bank that another replaces, first
   stops and frees the flows that play from it.
 
@@ -231,7 +243,8 @@ scene loads. Do both outside play.
 external interrupt mask and the sound chip's registers itself. The splash
 also takes `syTmrDiffCount`, `syTmrCountToMicro`, Ninja's `njDrawPolygon`,
 `njColorBlendingMode` and fog switches, and the math library's `powf`,
-`cos`, `_in_coss`, `_in_exps` and `_in_pows`.
+`cos`, `_in_coss`, `_in_exps` and `_in_pows`. The sequences take `powf`
+too.
 
 ## Checked on a Dreamcast
 
