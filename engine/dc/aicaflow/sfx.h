@@ -15,13 +15,14 @@
  * from the main loop, starts and patches the voices, and stops those whose
  * sample or release has ended. a start that finds no channel takes one from
  * a voice of no higher priority. a sequence bank (SMSB) stays here: a
- * sequence's start sets its port's channels by its controls, and plays none
- * of its notes yet.
+ * sequence's start sets its port's channels by its controls. its notes play
+ * as a flow that dc.mk converts at build time (sequences.h).
  *
  * none of these calls may be made from an interrupt handler */
 #ifndef AICAFLOW_SFX_H
 #define AICAFLOW_SFX_H
 
+#include <aicaflow/bank.h>
 #include <aicaflow/host.h>
 #include <stdint.h>
 
@@ -48,16 +49,21 @@ extern struct afx_sfx_counts afx_sfx_counts;
 
 /* program bank number, size bytes at data, which asset holds in sound
  * memory, in place of the one there was. asset must stay until the bank is
- * detached. it returns 0, or -1 for a bank whose tables don't lie within
- * size or that finds no room here: then no program of number plays */
+ * detached. the bank's identity is AICAforge's FNV-1a of the size bytes, by
+ * which the sequences' flows name it. it returns 0, or -1 for a bank whose
+ * tables don't lie within size or that finds no room here: then no program
+ * of number plays */
 int afx_sfx_programs_attach(int number, const void *data, uint32_t size,
                             afx_asset_t asset);
-/* stop the voices of program bank number and free its flows, so its asset
- * may go. it waits for AICAflow to give their channels back, up to a tenth
- * of a second */
+/* the attached program bank of the identity low and high, or null */
+const afx_bank_t *afx_sfx_programs_bank(uint32_t low, uint32_t high);
+/* stop the voices of program bank number, and the sequences' flows that
+ * play from it, and free its flows, so its asset may go. it waits for AICAflow
+ * to give their channels back, up to a tenth of a second */
 void afx_sfx_programs_detach(int number);
-/* keep a copy of sequence bank number, in place of the one there was. it
- * returns 0, or -1 for one that isn't a sequence bank or finds no room */
+/* keep a copy of sequence bank number, in place of the one there was, whose
+ * sequences' flows go. it returns 0, or -1 for one that isn't a sequence bank
+ * or finds no room */
 int afx_sfx_sequences_attach(int number, const void *data, uint32_t size);
 /* a MIDI message to port: status, with its channel, and its data bytes.
  * priority, 0 to 31, ranks a note-on's voices for a channel's taking */

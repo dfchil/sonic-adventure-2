@@ -334,7 +334,7 @@ GOALS = {'all', 'check', 'relink', 'shift', 'offsets', 'test', 'lint', 'format',
          'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'accept'}
 VARIABLES = {'V', 'CC', 'PYTHON', 'WIBO', 'R08', 'R11', 'R13', 'R26', 'R32', 'SH_ELF', 'SH4ZAM', 'SOURCE', 'GDI', 'DISC_FILES',
              'REGION', 'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT', 'AICAFLOW',
-             'AICAFLOW_SELFTEST'}
+             'AICAFLOW_SELFTEST', 'AICAFORGE'}
 
 
 def written(root):

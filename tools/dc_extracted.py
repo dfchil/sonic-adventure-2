@@ -7,8 +7,8 @@ from pathlib import Path
 from config import fail
 from dc_iso import HIGH, SECTOR, write_disc
 from dc_manifest import replacements
-from disc import (BOOTSTRAP, CATALOG, check_inputs, check_rooms, disc_map, foreign, inventory, receipt, retail_hashes,
-                  sha256, staged_disc)
+from disc import (BOOTSTRAP, CATALOG, DISC_PATH, check_inputs, check_rooms, disc_map, foreign, inventory, receipt,
+                  retail_hashes, sha256, staged_disc)
 import regions
 
 
@@ -37,8 +37,29 @@ def verify_track(directory, extents, expected, bootstrap):
     return mapped
 
 
-def build(manifest, original, out, region=regions.DEFAULT):
-    check_inputs(out, manifest, original)
+def additions_of(directory, catalog):
+    """The files under directory, each by its path there, which is its path on the disc, as a dict of those paths to
+    the files. Each must be a disc path none of catalog's names is, whatever their case."""
+    held = {name.upper() for name in catalog}
+    added = {}
+    for path in sorted(directory.rglob('*')):
+        if path.is_dir() and not path.is_symlink():
+            continue
+        name = path.relative_to(directory).as_posix()
+        if not path.is_file():
+            raise ValueError(f'{path}: not a file the disc can hold')
+        if not DISC_PATH.fullmatch(name):
+            raise ValueError(f'{path}: {name} is not a disc path, such as SONIC2/EVENT/E0105.SQF')
+        if name.upper() in held:
+            raise ValueError(f'{path}: the disc holds {name} already')
+        added[name] = path
+    return added
+
+
+def build(manifest, original, out, region=regions.DEFAULT, additions=None):
+    """Build out's GDI from original's extraction with the manifest's programs in place of the disc's own, and with
+    the files under additions, each at its path there, beside them."""
+    check_inputs(out, manifest, original, *([additions] if additions else []))
     manifest_hash = sha256(manifest)
     products = replacements(manifest)
     check_inputs(out, *(source for source, _ in products.values()))
@@ -70,6 +91,12 @@ def build(manifest, original, out, region=regions.DEFAULT):
         files[name] = source
         expected[name] = digest
     check_rooms(original)
+    count = len(expected)
+    added = additions_of(additions, expected) if additions else {}
+    check_inputs(out, *added.values())
+    for name, path in added.items():
+        files[name] = path
+        expected[name] = sha256(path)
     with staged_disc(out) as staged:
         staged.mkdir()
         extents = write_disc(staged, files, expected, bootstrap)
@@ -79,8 +106,9 @@ def build(manifest, original, out, region=regions.DEFAULT):
         if sha256(listing) != catalog_hash:
             raise ValueError(f'{listing}: changed during the disc build')
         programs = {name: digest for name, (_, digest) in products.items()}
-        source = {'catalog_sha256': catalog_hash, 'file_count': len(expected), 'bootstrap_sha256': bootstrap_hash}
-        receipt(staged, staged / 'disc.gdi', manifest_hash, mapped, programs, 'extracted', source, region)
+        source = {'catalog_sha256': catalog_hash, 'file_count': count, 'bootstrap_sha256': bootstrap_hash}
+        receipt(staged, staged / 'disc.gdi', manifest_hash, mapped, programs, 'extracted', source, region,
+                {name: expected[name] for name in added})
 
 
 def main(argv=None):
@@ -89,9 +117,11 @@ def main(argv=None):
     parser.add_argument('directory', type=Path, help='extracted retail disc including IP.BIN')
     parser.add_argument('output', type=Path)
     parser.add_argument('--region', default=regions.DEFAULT, help="the release the extraction is of, jp unless given")
+    parser.add_argument('--additions', type=Path,
+                        help='a directory of files the disc holds beside its own, each at its path there')
     args = parser.parse_args(argv)
     try:
-        build(args.manifest, args.directory, args.output, args.region)
+        build(args.manifest, args.directory, args.output, args.region, args.additions)
     except (OSError, ValueError) as error:
         fail(error)
 

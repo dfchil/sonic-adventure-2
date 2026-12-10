@@ -16,6 +16,7 @@
  * engine/pc/sound.cpp). the splits are as manatools reads them
  * (github.com/dakrk/manatools, src/manatools/mpb.cpp) */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
+#include <engine/dc/aicaflow/sequences.h>
 #include <engine/dc/aicaflow/sfx.h>
 
 #include <aicaflow/bank.h>
@@ -142,8 +143,10 @@
 #define START_WAIT_MS 100
 /* how long a detach waits for AICAflow to give its voices' channels back */
 #define DETACH_WAIT_MS 100
-/* the identity of a bank AICAflow holds for the effects, with its asset */
-#define BANK_ID 0x58464653
+/* a bank's identity: AICAforge's FNV-1a of its bytes, from two seeds */
+#define IDENTITY_SEED 2166136261U
+#define IDENTITY_SEED_HIGH (IDENTITY_SEED ^ 0x9e3779b9U)
+#define IDENTITY_PRIME 16777619U
 
 /* a voice's state, and the patches it waits to send */
 enum { VOICE_FREE, VOICE_START, VOICE_ON, VOICE_RELEASE };
@@ -604,6 +607,22 @@ static struct voice *voice_take(uint8_t priority)
     afx_sfx_counts.steals++;
     voice_stop(victim);
     return victim;
+}
+
+/* the identity AICAforge's flows give the bank of size bytes at data, as
+ * they name a game's own banks (sequences.h). neither half is 0 */
+static afx_bank_id_t bank_identity(const uint8_t *data, uint32_t size)
+{
+    afx_bank_id_t id = {IDENTITY_SEED, IDENTITY_SEED_HIGH};
+    uint32_t i;
+
+    for (i = 0; i < size; i++) {
+        id.low = (id.low ^ data[i]) * IDENTITY_PRIME;
+        id.high = (id.high ^ data[i]) * IDENTITY_PRIME;
+    }
+    id.low = id.low != 0 ? id.low : 1;
+    id.high = id.high != 0 ? id.high : 1;
+    return id;
 }
 
 static struct programs *programs_find(int number)
@@ -1282,8 +1301,7 @@ int afx_sfx_programs_attach(int number, const void *data, uint32_t size,
     }
     (void)programs_count_splits(bank, offsets);
     programs->bank.asset = asset;
-    programs->bank.id.low = BANK_ID;
-    programs->bank.id.high = asset;
+    programs->bank.id = bank_identity(bank, size);
     programs->bank.bytes = afx_asset_size(asset);
     programs->number = number;
     /* the asset table holds every flow at once, so it doesn't move in the
@@ -1333,6 +1351,8 @@ void afx_sfx_programs_detach(int number)
     if (programs == NULL || number < 0) {
         return;
     }
+    /* the sequences' flows that play from the bank go first */
+    afx_sequences_programs_detach(&programs->bank);
     for (i = 0; i < VOICES; i++) {
         struct voice *voice = &voices[i];
 
@@ -1365,11 +1385,29 @@ void afx_sfx_programs_detach(int number)
     programs_free(programs);
 }
 
+const afx_bank_t *afx_sfx_programs_bank(uint32_t low, uint32_t high)
+{
+    int i;
+
+    set_up_once();
+    for (i = 0; i < BANKS; i++) {
+        const struct programs *programs = &program_banks[i];
+
+        if (programs->number >= 0 && programs->bank.id.low == low &&
+            programs->bank.id.high == high) {
+            return &programs->bank;
+        }
+    }
+    return NULL;
+}
+
 int afx_sfx_sequences_attach(int number, const void *data, uint32_t size)
 {
     struct sequences *sequences;
 
     set_up_once();
+    /* the flows of the bank's sequences go with it */
+    afx_sequences_bank_detach(number);
     sequences = sequences_find(number);
     if (sequences != NULL) {
         free(sequences->data);
@@ -1455,6 +1493,7 @@ void afx_sfx_shutdown(void)
     int i;
 
     set_up_once();
+    afx_sequences_shutdown();
     for (i = 0; i < BANKS; i++) {
         if (program_banks[i].number >= 0) {
             afx_sfx_programs_detach(program_banks[i].number);

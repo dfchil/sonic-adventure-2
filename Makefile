@@ -24,6 +24,7 @@ SH_ELF ?= tools/sh-elf
 ## REGION=name: select the disc release (jp by default, us or eu)
 ## AICAFLOW=dir: give dc's sound to AICAflow, from this checkout
 ## AICAFLOW_SELFTEST=1: with AICAFLOW, run AICAflow's self-test at boot
+## AICAFORGE=dir: with AICAFLOW, put flows of the event sequences on the disc
 # tools/link.py runs R32's asmsh, lnk and cnvs under wibo
 export WIBO R32
 # The releases the build runs: each route's, and the linker's
@@ -86,7 +87,7 @@ endif
 # variable a command line could widen, and override keeps a command line's
 # UNLISTED from emptying the check's, while it is named among the unlisted
 override UNLISTED := $(filter-out CC PYTHON WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES REGION V HUNG \
-	GRACE SOURCE FETCH_TIMEOUT AICAFLOW AICAFLOW_SELFTEST,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
+	GRACE SOURCE FETCH_TIMEOUT AICAFLOW AICAFLOW_SELFTEST AICAFORGE,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
 ifneq ($(UNLISTED),)
 $(error $(UNLISTED): make takes no such setting; make help lists those it takes)
 endif

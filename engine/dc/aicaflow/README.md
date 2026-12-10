@@ -47,15 +47,18 @@ make -f engine/dc/aicaflow/aicaflow.mk check AICAFLOW=/path/to/AICAflow
 `make dc-disc` with `AICAFLOW` needs `DISC_FILES`: the boot file outgrows
 the sectors that the retail disc's layout, which `GDI` patches in place,
 leaves it, and a disc built from the files lays its track out afresh.
+With `AICAFORGE` too, `make dc-disc` converts the event sequences into
+flows on the disc ([below](#sequences)).
 
 The first writes `build/aicaflow/libaicaflow.a` with the port's compiler
 flags, and `build/aicaflow/splash_audio.o` and `build/aicaflow/fx_program.o`,
 which the main executable links whole. The second runs the layer on the PC,
 against a stand-in for the SDK (`test/`) over AICAflow's software sound
-chip, and runs AICAflow's console checks through it, then the effects' own
-(`test/check_sfx.c`), the DSP effect's (`test/check_fx_program.c`) and the
-splash's (`test/check_splash.c`). The effects' and the splash's run in real
-time, and a loaded PC can fail check_sfx's timing.
+chip, and runs AICAflow's console checks through it, then the effects' and
+a sequence flow's (`test/check_sfx.c`), the DSP effect's
+(`test/check_fx_program.c`) and the splash's (`test/check_splash.c`). The
+effects' and the splash's run in real time, and a loaded PC can fail
+check_sfx's timing.
 
 ## Sound effects
 
@@ -82,13 +85,52 @@ an AICAflow setup as they stand.
   the frame's starts, patches and stops, after the game's sound update.
 - A sequence bank (SMSB) stays in main memory. A sequence's start sets its
   port's channels' banks, programs and controls, which is how the game sets
-  up the ring and character sounds, and plays none of its notes.
+  up the ring and character sounds. Its notes play from a flow of their own,
+  where the disc holds one ([below](#sequences)).
 
-Not yet: the notes of sequences, drum banks (SMDB), noise splits, which no
-AICAflow flow can play, and the ports'
-effect levels (`sdMidiSetFxLev`), which the game sets only in the cart
-race's tunnels. A split's own send to the DSP plays, as its registers hold
-it.
+Not yet: drum banks (SMDB), noise splits, which no AICAflow flow can play,
+and the ports' effect levels (`sdMidiSetFxLev`), which the game sets only in
+the cart race's tunnels. A split's own send to the DSP plays, as its
+registers hold it.
+
+## Sequences
+
+The game's cutscenes play their music and sound as sequences of an MLT file
+in `SONIC2/EVENT`. Before each event it loads `E_TEST.MLT`, whose program
+bank 0 an event's channels play from where they select no bank of their
+own, and then the event's MLT.
+
+- `make dc-disc` with `AICAFLOW`, `AICAFORGE`, a checkout of
+  [AICAforge](https://github.com/dfchil/AICAforge) with `afx_mlt`
+  (dfchil/AICAforge#19), and `DISC_FILES` converts them at build time
+  (`config/images.mk`). It builds `afx_mlt` against `AICAFLOW`'s format, and
+  `tools/sequence_flows.py` converts each event's MLT with `E_TEST.MLT`
+  beside it. Each sequence that plays a note becomes an AFX flow, which
+  plays its notes on AICAflow's channels from the program banks they
+  select, and an MLT's flows go to a flow file beside it on the disc, its
+  name with `.SQF` in place of `.MLT` (`sequences.h`). Neither the disc's
+  files nor the flows go into the tree: make writes them under
+  `build/dc/flows`.
+- A flow names its program banks by AICAforge's identity, FNV-1a of the
+  bank's bytes, which `sfx.c` gives each program bank the game uploads, so
+  the flow plays the samples already in sound memory. Its notes need up to
+  four banks, and `afx_mlt` reports a note it leaves out.
+- The game's load of an MLT reads its flow file too (`src/sound/sound.c`),
+  and `sequences.c` uploads its flows, bound to those banks. A flow whose
+  banks sound memory doesn't hold is left out, and its sequence plays its
+  controls alone, as on a disc without flow files.
+- A sequence's start on a port plays its flow, and `sdMidiGetStat` reports
+  the port playing until the flow ends, as the game waits on it. A stop
+  stops the flow. AICAflow can't resume an instance, so a pause mutes the
+  flow, which plays on, and a continue gives its level back.
+- The port's volume (`sdMidiSetVol`) and the master volume set the flow's
+  gain: each step of the port's volume below 0 takes it 0.375 dB lower, and
+  each step of the master volume below 15 3 dB lower.
+- A program bank that goes, or a sequence bank that another replaces, first
+  stops and frees the flows that play from it.
+
+Without `AICAFORGE`, `make dc-disc` says it skips the flows, and the
+sequences play their controls alone.
 
 ## The effect
 

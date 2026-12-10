@@ -219,6 +219,11 @@ $(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT) &: FORCE | $(FETCHED)
 FORCE:
 .PHONY: FORCE
 endif
+# AICAFORGE converts the event sequences for AICAflow's driver alone
+# (config/images.mk)
+ifneq ($(and $(AICAFORGE),$(if $(AICAFLOW),,1)),)
+$(error AICAFORGE converts the sequences to AICAflow's flows, and takes AICAFLOW)
+endif
 # The original translation unit owns its data, including private tables the
 # compiler can fold. Only the disc-free census compiles it with layout bodies.
 DC_BODY_OBJ := $(filter $(DC_C_OBJ) $(DC_INLINE_OBJ),$(BODY_C:%.c=build/dc/%.o))
@@ -596,7 +601,7 @@ MAIN_LAYOUT := $(area_bound.$(MAIN_CENSUS))
 endif
 
 ifneq ($(filter dc-images dc-files dc-disc build/dc/images/% build/dc/memory/% build/dc/manifest.txt build/dc/receipts/% \
-	build/dc/%.BIN build/dc/%.PRS,$(DC_GOALS)),)
+	build/dc/%.BIN build/dc/%.PRS build/dc/flows/%,$(DC_GOALS)),)
 include config/images.mk
 endif
 

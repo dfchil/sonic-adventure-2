@@ -46,6 +46,11 @@ void aicaflow_sound_frame(void);
 /* aicaflow_sound_frame's work while a disc read blocks the main loop, at
  * most once a millisecond, and only outside an interrupt handler */
 void aicaflow_sound_wait(void);
+/* upload the flows of a sound file's sequences, from the flow file of size
+ * bytes at data that dc.mk converts beside it (sequences.h), once the file's
+ * banks are downloaded. it returns the flows uploaded, or -1 where data isn't
+ * a flow file or AICAflow hasn't started */
+Sint32 aicaflow_sound_flows(const void *data, Sint32 size);
 
 SDE_ERR afx_sdLibInit(void *wrk_ptr, Sint32 mem_blk_handle_max,
                       Sint32 reserved);

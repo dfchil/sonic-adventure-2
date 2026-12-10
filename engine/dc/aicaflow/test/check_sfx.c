@@ -1,11 +1,14 @@
 /* the effects' check (sfx.h), on the PC over AICAflow's software sound chip:
  * a program bank and a sequence bank built here, in the sound library's
- * layout, played by MIDI, and the chip's channels read back. aicaflow.mk's
- * check goal builds it with its main() renamed to check_main() */
+ * layout, played by MIDI, a sequence's flow file (sequences.h), and the
+ * chip's channels read back. aicaflow.mk's check goal builds it with its
+ * main() renamed to check_main() */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
+#include <engine/dc/aicaflow/sequences.h>
 #include <engine/dc/aicaflow/sfx.h>
 
 #include <aica.h>
+#include <aicaflow/codec.h>
 #include <aicaflow/format.h>
 #include <aicaflow/host.h>
 #include <kos.h>
@@ -56,8 +59,22 @@ enum {
     LEVEL_FULL = 15
 };
 
+/* the flow file: its head and one record, the flow at FLOW_AT, which keys a
+ * note of FLOW_FRAMES of sample B on for FLOW_TICKS milliseconds, and its
+ * file's parts: the relocation and the image after the head */
+enum {
+    FLOW_AT = 32,
+    FLOW_FRAMES = 1000,
+    FLOW_TICKS = 200,
+    FLOW_RELEASE_TICKS = 50,
+    FLOW_RELOCATION = 80,
+    FLOW_IMAGE = 96,
+    FLOW_PORT = 3
+};
+
 static uint8_t bank[BANK_BYTES];
 static uint8_t sequences[16 + 4 * 50 + 64];
+static uint8_t flows[FLOW_AT + 256];
 static int failures;
 
 static void put16(uint8_t *at, uint32_t value)
@@ -168,6 +185,85 @@ static void sequences_build(void)
     memcpy(sequences + at + 12, events, sizeof(events));
 }
 
+/* AICAforge's identity of the bank, as sfx.c must give it */
+static void bank_identity(uint32_t *low, uint32_t *high)
+{
+    uint32_t i;
+
+    *low = 2166136261U;
+    *high = 2166136261U ^ 0x9e3779b9U;
+    for (i = 0; i < BANK_BYTES; i++) {
+        *low = (*low ^ bank[i]) * 16777619U;
+        *high = (*high ^ bank[i]) * 16777619U;
+    }
+}
+
+/* encode the event at at, and return where the next goes */
+static uint32_t flow_event(uint32_t at, uint8_t opcode, uint32_t wait)
+{
+    afx_event_t event = {0};
+    uint32_t written = 0;
+
+    event.opcode = opcode;
+    event.wait = wait;
+    check(afx_encode_event(flows + at, sizeof(flows) - at, &event, NULL,
+                           &written) == AFX_OK,
+          "flow event");
+    return at + written;
+}
+
+/* a flow file of one flow, sequence SEQUENCE_NUMBER of the sequence bank,
+ * bound to the bank of the identity low and high. it returns its bytes */
+static uint32_t flows_build(uint32_t low, uint32_t high)
+{
+    uint8_t *afx = flows + FLOW_AT;
+    uint8_t *setup = afx + FLOW_IMAGE;
+    afx_file_header_t header = {0};
+    uint32_t at;
+
+    memset(flows, 0, sizeof(flows));
+    put16(setup + 2 * AFX_FIELD_CONTROL, SAMPLE_B >> 16);
+    put16(setup + 2 * AFX_FIELD_SAMPLE_LOW, SAMPLE_B & 0xffff);
+    put16(setup + 2 * AFX_FIELD_LOOP_END, FLOW_FRAMES - 1);
+    put16(setup + 2 * AFX_FIELD_ENV_AD, 31);
+    put16(setup + 2 * AFX_FIELD_ENV_DR, RELEASE_RATE | KRS_NONE << 10);
+    put16(setup + 2 * AFX_FIELD_DIRECT, LEVEL_FULL << 8);
+    put16(setup + 2 * AFX_FIELD_MIX, 0x20);
+    put32(afx + FLOW_RELOCATION + 4, SAMPLE_B);
+    put32(afx + FLOW_RELOCATION + 8, 2 * FLOW_FRAMES);
+    at = FLOW_AT + FLOW_IMAGE + AFX_SETUP_BYTES;
+    at = flow_event(at, AFX_OP_NOTE, 0);
+    at = flow_event(at, AFX_OP_WAIT8, FLOW_TICKS);
+    at = flow_event(at, AFX_OP_KEYOFF, 0);
+    at = flow_event(at, AFX_OP_WAIT8, FLOW_RELEASE_TICKS);
+    at = flow_event(at, AFX_OP_END, 0);
+    header.magic = AFX_FILE_MAGIC;
+    header.abi = AFX_FILE_VERSION;
+    header.total_size = at - FLOW_AT;
+    header.flags = AFX_FLAG_MUSIC;
+    header.image_offset = FLOW_IMAGE;
+    header.image_size = header.total_size - FLOW_IMAGE;
+    header.stream_offset = AFX_SETUP_BYTES;
+    header.stream_size = header.image_size - AFX_SETUP_BYTES;
+    header.control_id = afx_control_id(setup, header.image_size);
+    header.setup_count = 1;
+    header.bank_id_low = low;
+    header.bank_id_high = high;
+    header.relocations_offset = FLOW_RELOCATION;
+    header.relocation_count = 1;
+    header.required_channels = 1;
+    header.tick_rate_num = 1000;
+    header.tick_rate_den = 1;
+    afx_encode_header(afx, &header);
+    memcpy(flows, "SQF1", 4);
+    put32(flows + 4, 1);
+    flows[8] = SEQUENCE_BANK_NUMBER;
+    flows[9] = SEQUENCE_NUMBER;
+    put32(flows + 12, FLOW_AT);
+    put32(flows + 16, header.total_size);
+    return at;
+}
+
 static uint32_t channel_word(int channel, int field)
 {
     return g2_read_32(REGISTERS + channel * CHANNEL_STRIDE + field * 4) &
@@ -214,6 +310,7 @@ static void run(uint32_t milliseconds)
     do {
         afx_shinobi_poll();
         afx_sfx_frame();
+        afx_sequences_frame();
         thd_sleep(2);
     } while (timer_ms_gettime64() - start < milliseconds);
 }
@@ -355,9 +452,53 @@ int main(void)
     check(afx_sfx_counts.notes == (uint32_t)i + 1 && afx_sfx_counts.voices == 2,
           "the sequence's program");
 
-    /* a detach while they play stops them, and gives the bank back */
+    /* the sequence's flow, of a bank that isn't there, is left out. of the
+     * bank's identity, it plays sample B, and the port plays while it does */
+    check(afx_sequences_attach(flows, flows_build(1, 1)) == 0, "no such bank");
+    check(afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER,
+                             SEQUENCE_NUMBER) == 0,
+          "no flow");
+    {
+        uint32_t low;
+        uint32_t high;
+
+        bank_identity(&low, &high);
+        check(afx_sfx_programs_bank(low, high) != NULL, "the bank's identity");
+        check(afx_sequences_attach(flows, flows_build(low, high)) == 1,
+              "the flow attaches");
+    }
+    check(afx_sequences_attach(flows, 4) == -1, "no flow file");
+    check(afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER,
+                             SEQUENCE_NUMBER) == 1,
+          "the flow plays");
+    run(20);
+    channel = channel_of(address + SAMPLE_B, 0);
+    check(channel >= 0 && afx_sequences_playing(FLOW_PORT), "the flow sounds");
+    if (channel >= 0) {
+        uint32_t level = channel_word(channel, AFX_FIELD_MIX);
+
+        afx_sequences_volume(FLOW_PORT, -16);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_MIX) != level,
+              "the port's volume");
+        afx_sequences_volume(FLOW_PORT, 0);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_MIX) == level, "its volume back");
+    }
+    run(FLOW_TICKS + FLOW_RELEASE_TICKS + 100);
+    check(!afx_sequences_playing(FLOW_PORT) &&
+              channel_of(address + SAMPLE_B, 0) < 0,
+          "the flow ends");
+    check(afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER,
+                             SEQUENCE_NUMBER) == 1,
+          "the flow again");
+    run(20);
+
+    /* a detach while they play stops them, and the flow, and gives the bank
+     * back */
     afx_sfx_programs_detach(BANK_NUMBER);
     run(20);
+    check(!afx_sequences_playing(FLOW_PORT), "detach stops the flow");
     check(afx_sfx_counts.voices == 0 && channels_sounding() == 0,
           "detach stops");
     check(afx_sfx_counts.flows == 0, "detach frees the flows");
