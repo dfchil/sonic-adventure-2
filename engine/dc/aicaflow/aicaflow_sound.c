@@ -8,11 +8,15 @@
  * did, though with interrupts open: the readout's sound page shows how long
  * each took. a program bank's effects then play by sfx.c, from the MIDI
  * messages the ports are sent. a sequence bank stays in main memory, where
- * a sequence's start sets its port's channels and plays no note. the ports
- * keep their levels, which play no part, and report that no sequence plays.
- * the remaining calls do nothing */
+ * a sequence's start sets its port's channels and plays no note. the
+ * effect's program and output banks stay in main memory too, translated
+ * into AICAflow's DSP programs, and setting the effect installs one as
+ * AICAflow's DSP scene (fx_program.h). the ports keep their levels, which
+ * play no part, and report that no sequence plays. the remaining calls do
+ * nothing */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
 #include <engine/dc/aicaflow/aicaflow_sound.h>
+#include <engine/dc/aicaflow/fx_program.h>
 #include <engine/dc/aicaflow/sfx.h>
 
 #include <aicaflow/host.h>
@@ -44,6 +48,9 @@ static const uint8_t firmware[] = {
 #define BANKS 64
 /* the multi unit's version, as sd_multi_unit_download.c takes it */
 #define MULTI_UNIT_VER 2
+/* the master volume's most, which the sound library's command carries in
+ * four bits */
+#define MASTER_MOST 15
 /* the data bytes of a MIDI message of one kind */
 #define MES_KIND 0xf0
 #define MES_SYSTEM 0xf0
@@ -263,8 +270,10 @@ static struct bank *bank_find(SDE_DATA_TYPE type, Sint32 number)
 }
 
 /* upload size bytes at data as the bank of type and number, in place of
- * the one there was. a sequence bank stays in main memory, and a program
- * bank's effects are attached once it is in sound memory */
+ * the one there was. a sequence bank stays in main memory, as do the
+ * effect's banks, translated (fx_program.h): AICAflow places the effect's
+ * ring itself. a program bank's effects are attached once it is in sound
+ * memory */
 static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
                            Sint32 size)
 {
@@ -277,6 +286,20 @@ static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
     }
     if (type == SDE_DATA_TYPE_MIDI_SEQ_BANK) {
         return afx_sfx_sequences_attach(number, data, (uint32_t)size) == 0
+                   ? SDE_ERR_NOTHING
+                   : SDE_ERR_DATA_ILLEGAL_TYPE;
+    }
+    if (type == SDE_DATA_TYPE_FX_PRG_WRK) {
+        return SDE_ERR_NOTHING;
+    }
+    if (type == SDE_DATA_TYPE_FX_PRG_BANK ||
+        type == SDE_DATA_TYPE_FX_OUT_BANK) {
+        if (size <= 0) {
+            return SDE_ERR_PRM_ILLEGAL_VALUE;
+        }
+        return (type == SDE_DATA_TYPE_FX_PRG_BANK
+                    ? afx_fx_programs_attach(data, (uint32_t)size)
+                    : afx_fx_outputs_attach(data, (uint32_t)size)) == 0
                    ? SDE_ERR_NOTHING
                    : SDE_ERR_DATA_ILLEGAL_TYPE;
     }
@@ -557,16 +580,24 @@ SDE_ERR afx_sdMidiSetFxLev(SDMIDI handle, const Sint8 fx_lev)
     return SDE_ERR_NOTHING;
 }
 
+/* the program bank's program, with the output bank's returns, as AICAflow's
+ * DSP scene */
 SDE_ERR afx_sdSndSetFxPrg(const Sint8 new_fx_prg_num,
                           const Sint8 new_fx_out_num)
 {
-    (void)new_fx_prg_num;
-    (void)new_fx_out_num;
-    return SDE_ERR_NOTHING;
+    if (!started) {
+        return SDE_ERR_NO_INIT;
+    }
+    return afx_fx_program_set(new_fx_prg_num, new_fx_out_num) == 0
+               ? SDE_ERR_NOTHING
+               : SDE_ERR_PRM_ILLEGAL_VALUE;
 }
 
 SDE_ERR afx_sdSndClearFxPrg(void)
 {
+    if (started) {
+        afx_fx_program_clear();
+    }
     return SDE_ERR_NOTHING;
 }
 
@@ -579,8 +610,17 @@ SDE_ERR afx_sdSndSetPanMode(const SDE_PAN_MODE pan_mode)
     return SDE_ERR_NOTHING;
 }
 
+/* the chip's master volume stays full: each voice, stream and effect
+ * return falls by vol instead, 3 dB a step below 15 */
 SDE_ERR afx_sdSndSetMasterVol(const Sint8 vol)
 {
-    (void)vol;
+    int level = vol & MASTER_MOST;
+
+    if (!started) {
+        return SDE_ERR_NO_INIT;
+    }
+    afx_sfx_master(level);
+    afx_mw_master(level);
+    afx_fx_program_master(level);
     return SDE_ERR_NOTHING;
 }

@@ -15,9 +15,11 @@
  * view is worked out here, and leaves XMTRX and Ninja's matrices alone.
  *
  * The sound's calls (splash_audio.h) run in the main executable, which links
- * splash_audio.c whole, on its AICAflow (splash.h). This file calls nothing
- * else of AICAflow's, so the overlay that takes it holds no AICAflow of its
- * own */
+ * splash_audio.c whole, on its AICAflow (splash.h). As the sound gives the
+ * DSP up, the game's effect program goes back in (fx_program.h), which the
+ * main executable links whole too. This file calls nothing else of
+ * AICAflow's, so the overlay that takes it holds no AICAflow of its own */
+#include <engine/dc/aicaflow/fx_program.h>
 #include <engine/dc/aicaflow/splash.h>
 
 #include <aicaflow/result.h>
@@ -226,6 +228,14 @@ void aicaflow_splash_draw(void)
     njFogEnable();
 }
 
+/* unload the sound, which turns its DSP scene off, and put the game's effect
+ * program back where the game has set one */
+static void sound_unload(void)
+{
+    splash_audio_unload();
+    afx_fx_program_restore();
+}
+
 void aicaflow_splash_begin(void)
 {
     aicaflow_splash_end();
@@ -244,7 +254,7 @@ void aicaflow_splash_begin(void)
     if (splash_audio_load() == AFX_OK) {
         s.sound = TRUE;
     } else {
-        splash_audio_unload();
+        sound_unload();
     }
 }
 
@@ -276,7 +286,7 @@ Bool aicaflow_splash_update(Bool skip)
     if (!s.started) {
         s.started = TRUE;
         if (s.sound && splash_audio_start() != AFX_OK) {
-            splash_audio_unload();
+            sound_unload();
             s.sound = FALSE;
         }
     } else {
@@ -328,7 +338,7 @@ Bool aicaflow_splash_update(Bool skip)
 void aicaflow_splash_end(void)
 {
     if (s.active && s.sound) {
-        splash_audio_unload();
+        sound_unload();
     }
     s.active = FALSE;
     s.sound = FALSE;

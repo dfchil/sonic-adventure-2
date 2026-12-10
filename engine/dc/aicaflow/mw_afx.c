@@ -46,6 +46,9 @@
 #define STREAM_FRAMES (2 * RING_SAMPLES)
 /* the gain of a volume, in steps of 60 tenths of a decibel */
 #define GAIN_STEP 60
+/* the master volume's step, in tenths of a decibel, and its most */
+#define MASTER_STEP 30
+#define MASTER_MOST 15
 /* AICAflow's pans run from 0 to 31, with 16 in the centre */
 #define PAN_CENTRE 16
 #define PAN_RIGHT 31
@@ -87,7 +90,8 @@ struct afx_mw_sb {
     Sint32 stream_rate;
     /* the stream's underruns counted so far */
     Uint32 underruns_seen;
-    /* the levels last given the stream */
+    /* the levels last given the stream: its volume less the master
+     * volume's fall, and its pans */
     Sint32 stream_vol;
     Sint32 stream_pan[MW_SB_CHAN_MAX];
     /* the renderer's play switch */
@@ -101,6 +105,8 @@ struct afx_mw_sb {
 };
 
 static struct afx_mw_sb sound_buffers[MW_SB_NUM];
+/* the master volume's fall, in tenths of a decibel */
+static Sint32 master_down;
 struct afx_mw_counts afx_mw_counts;
 
 static const struct mw_sb_vtbl sb_vtbl;
@@ -570,15 +576,16 @@ static Bool open_stream(struct afx_mw_sb *sb)
     return TRUE;
 }
 
-/* give the stream sb's levels, where they changed. the interrupt writes
- * nothing meanwhile */
+/* give the stream sb's levels, its volume less the master volume's fall,
+ * where they changed. the interrupt writes nothing meanwhile */
 static void set_levels(struct afx_mw_sb *sb)
 {
+    Sint32 vol = sb->vol - master_down;
     Sint32 i;
 
-    if (sb->stream_vol != sb->vol) {
-        sb->stream_vol = sb->vol;
-        afx_stream_gain(sb->stream, gain_of(sb->vol));
+    if (sb->stream_vol != vol) {
+        sb->stream_vol = vol;
+        afx_stream_gain(sb->stream, gain_of(vol));
     }
     for (i = 0; i < sb->num_chan; i++) {
         if (sb->stream_pan[i] != sb->pan[i]) {
@@ -626,6 +633,12 @@ static void start(struct afx_mw_sb *sb)
 /* the main loop's part, once a frame: close the streams of closed buffers,
  * start and stop the streams as the renderer asked, keep their levels, and
  * move staged data on */
+void afx_mw_master(int level)
+{
+    master_down =
+        level == 0 ? -MW_SB_VOL_MIN : MASTER_STEP * (MASTER_MOST - level);
+}
+
 void afx_mw_server(void)
 {
     Uint32 underruns;

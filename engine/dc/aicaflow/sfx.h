@@ -70,6 +70,9 @@ void afx_sfx_sequence_start(int port, int bank, int number);
 void afx_sfx_port_stop(int port);
 /* pan every voice centred while mono isn't 0 */
 void afx_sfx_mono(int mono);
+/* the master volume, level 0 to 15: each step below 15 takes every voice
+ * 3 dB lower, and 0 silences them */
+void afx_sfx_master(int level);
 /* the frame's work, as the head of this file says */
 void afx_sfx_frame(void);
 /* stop every voice, and drop every bank. call it before afx_shutdown() */

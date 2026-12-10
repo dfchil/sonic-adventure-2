@@ -88,6 +88,11 @@
 #define DIRECT_LEVEL 0xff00
 #define MIX_TOTAL_SHIFT 8
 #define MIX_LOW 0x00ff
+/* the total level's quietest, and 3 dB in its steps: one step of the master
+ * volume, which runs to MASTER_MOST */
+#define TOTAL_MOST 255
+#define MASTER_STEP 8
+#define MASTER_MOST 15
 
 /* a sequence bank's header and a sequence's, and the events a sequence's
  * controls are read from: a note, whose first byte holds its channel and
@@ -271,6 +276,8 @@ static struct channel channels[SFX_PORTS][SFX_CHANNELS];
 static struct voice voices[VOICES];
 static int set_up;
 static int mono;
+/* the master volume's fall, in the total level's steps */
+static int master_fall;
 
 static uint32_t now_ms(void)
 {
@@ -422,7 +429,8 @@ static int32_t level_add(int32_t level, int32_t add)
 }
 
 /* the MIX word: the split's total level less the velocity by its curve, and
- * the channel's volume and expression by the bank's first */
+ * the channel's volume and expression by the bank's first, and the master
+ * volume's fall */
 static uint16_t voice_mix(const struct voice *voice)
 {
     const struct split *split = voice_split(voice);
@@ -434,6 +442,10 @@ static uint16_t voice_mix(const struct voice *voice)
     total = level_add(total, level_fall(voice->programs, 0, channel->volume));
     total =
         level_add(total, level_fall(voice->programs, 0, channel->expression));
+    total += master_fall;
+    if (total > TOTAL_MOST) {
+        total = TOTAL_MOST;
+    }
     return (uint16_t)((uint32_t)total << MIX_TOTAL_SHIFT |
                       (split->mix & MIX_LOW));
 }
@@ -822,6 +834,17 @@ void afx_sfx_mono(int on)
     if (mono != (on != 0)) {
         mono = on != 0;
         channel_send(-1, -1, SEND_DIRECT);
+    }
+}
+
+void afx_sfx_master(int level)
+{
+    int fall = level == 0 ? TOTAL_MOST : MASTER_STEP * (MASTER_MOST - level);
+
+    set_up_once();
+    if (fall != master_fall) {
+        master_fall = fall;
+        channel_send(-1, -1, SEND_MIX);
     }
 }
 
@@ -1445,4 +1468,5 @@ void afx_sfx_shutdown(void)
     }
     channels_reset();
     mono = 0;
+    master_fall = 0;
 }

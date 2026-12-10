@@ -276,6 +276,16 @@ int main(void)
         run(10);
         check(channel_word(channel, AFX_FIELD_DIRECT) == 0x0f00, "A mono");
         afx_sfx_mono(0);
+        /* the master volume: 3 dB, 8 steps of the total level, a step */
+        afx_sfx_master(13);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_MIX) == 0x8e20, "A at master 13");
+        afx_sfx_master(0);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_MIX) == 0xff20, "A at master 0");
+        afx_sfx_master(15);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_MIX) == 0x7e20, "A at master 15");
         midi(0, 0xe0, 0, 64, 0);
         midi(0, 0xb0, 10, 64, 0);
         midi(0, 0xb0, 7, 127, 0);

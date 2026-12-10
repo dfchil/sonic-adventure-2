@@ -35,6 +35,10 @@ SOURCES += $(AF)/sh4/src/dsp_prefabs.c $(AF)/splash/generated/splash_assets.c $(
 # executable's AICAflow, and takes none of its own (dc.mk's
 # DC_AICAFLOW_RESIDENT)
 RESIDENT_SOURCES := $(AF)/splash/src/splash_audio.c
+# the game's effect programs on AICAflow's DSP (fx_program.h), whole in the
+# main executable too: the splash's overlay puts the game's effect back as
+# the splash's sound gives the DSP up, and finds the main executable's state
+RESIDENT_SOURCES += $(LAYER)/fx_program.c
 # realloc: see afx_shinobi_realloc in aicaflow_shinobi.c
 DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
 FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES) \
@@ -114,6 +118,14 @@ check: | $(HOST)
 		$(LAYER)/sfx.c $(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
 		-lm -o $(HOST)/check_sfx
 	echo "== check_sfx" && $(HOST)/check_sfx
+	# the effect programs (fx_program.c), whose scenes the check reads back
+	# from the software chip's DSP registers
+	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DAFX_VALIDATE_ASSETS=1 \
+		-Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I$(AF)/host/emu \
+		-I. --embed-dir=$(AICAFLOW)/firmware $(LAYER)/test/check_fx_program.c $(AF_SOURCES) \
+		$(LAYER)/aicaflow_shinobi.c $(LAYER)/fx_program.c $(HOST)/fake_shinobi.o $(HOST)/aica.o \
+		$(HOST)/firmware.o $(HOST)/platform.o -lm -o $(HOST)/check_fx_program
+	echo "== check_fx_program" && $(HOST)/check_fx_program
 	# AICAflow's splash (splash.c): its sound on the chip, as the main
 	# executable plays it, and its strips into a stand-in for Ninja's call,
 	# a frame at a time. It runs in real time, about 12 seconds

@@ -14,6 +14,12 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
   sound memory through it, and keep the ports' state.
 - The game's sound effects play from the MIDI messages it sends its ports,
   through AICAflow's flows (`sfx.c`, [below](#sound-effects)).
+- The game's DSP effect, its program bank's delay and reverb, runs on
+  AICAflow's DSP, translated from the game's banks (`fx_program.c`,
+  [below](#the-effect)).
+- The master volume (`sdSndSetMasterVol`), which the game steps down 3 dB in
+  mono, lowers each voice's total level, each stream's gain and the effect's
+  returns ([below](#the-master-volume)).
 - ADX's blocks decode in AICAflow's SH-4 assembly (`<aicaflow/adx.h>`,
   `sdk/sofdec/adx_dcd3.c`), which gives the samples of the C it stands in for
   (`tests/test_adx_decode.py`).
@@ -43,12 +49,13 @@ the sectors that the retail disc's layout, which `GDI` patches in place,
 leaves it, and a disc built from the files lays its track out afresh.
 
 The first writes `build/aicaflow/libaicaflow.a` with the port's compiler
-flags, and `build/aicaflow/splash_audio.o`, which the main executable links
-whole. The second runs the layer on the PC, against a stand-in for the SDK
-(`test/`) over AICAflow's software sound chip, and runs AICAflow's console
-checks through it, then the effects' own (`test/check_sfx.c`) and the
-splash's (`test/check_splash.c`). Both of those run in real time, and a
-loaded PC can fail check_sfx's timing.
+flags, and `build/aicaflow/splash_audio.o` and `build/aicaflow/fx_program.o`,
+which the main executable links whole. The second runs the layer on the PC,
+against a stand-in for the SDK (`test/`) over AICAflow's software sound
+chip, and runs AICAflow's console checks through it, then the effects' own
+(`test/check_sfx.c`), the DSP effect's (`test/check_fx_program.c`) and the
+splash's (`test/check_splash.c`). The effects' and the splash's run in real
+time, and a loaded PC can fail check_sfx's timing.
 
 ## Sound effects
 
@@ -78,8 +85,47 @@ an AICAflow setup as they stand.
   up the ring and character sounds, and plays none of its notes.
 
 Not yet: the notes of sequences, drum banks (SMDB), noise splits, which no
-AICAflow flow can play, the master volume's step down in mono, and the DSP's
-effect program and the ports' sends to it.
+AICAflow flow can play, and the ports'
+effect levels (`sdMidiSetFxLev`), which the game sets only in the cart
+race's tunnels. A split's own send to the DSP plays, as its registers hold
+it.
+
+## The effect
+
+The game downloads the DSP's program bank (SFPB) and output bank (SFOB)
+with its sound banks, and sets the effect after each download
+(`sdSndSetFxPrg`). Its one program is a delay and a reverb, which reads the
+voices' sends on MIXS0, keeps a ring of 128 KB in sound memory, and returns
+on EFREG0 and EFREG1.
+
+- A program in the bank is an image of the chip's DSP registers: COEF,
+  MADRS and MPRO, each register in a word of its own, with the ring's size
+  (RBL). `fx_program.c` gives every coefficient, address and step to
+  AICAflow's DSP builder, which packs a step into the same four words and
+  checks it: no TABLE, no return past EFREG1, memory only on odd steps.
+- An output gives each return a level and a pan, which become the returns'
+  words for EFREG0 and EFREG1, the two AICAflow routes.
+- Setting the effect installs the program as AICAflow's DSP scene, with its
+  ring of the program's RBL, and clearing it turns the DSP off. The banks
+  stay in main memory, translated, and none of their bytes goes to sound
+  memory.
+- The splash's sound takes the DSP for its own scene and turns it off as it
+  ends; then the game's effect goes back in. `fx_program.c` is in the main
+  executable (`DC_AICAFLOW_RESIDENT`), so the splash's overlay puts back the
+  effect the main executable holds.
+
+## The master volume
+
+The game sets the master volume, 0 to 15, to 15 in stereo and 14 in mono.
+AICAflow's firmware keeps the chip's own master volume full, so the stand-in
+takes each step below 15 off what AICAflow sets per voice, stream and
+return, 3 dB a step as the chip's would, and 0 silences them:
+
+- A voice's total level gains 8 of its 0.375 dB steps a step (`sfx.c`).
+- A stream's gain falls 3 dB a step with its volume (`mw_afx.c`), from the
+  sound buffers' next pass.
+- Each of the effect's returns falls a level a step, and the program goes in
+  again with them (`fx_program.c`).
 
 ## The splash
 
@@ -104,8 +150,8 @@ sound's tail, by Shinobi's timer, and Start fades it out in half a second.
   `DC_AICAFLOW_RESIDENT`), with the DSP presets and the bank and flow it
   takes from the archive, so the overlay calls the main executable's AICAflow
   and holds none of its own.
-- The game has no DSP program of its own yet (above), so the splash has the
-  DSP to itself, and turns it off as it ends.
+- The splash's sound has the DSP to itself, in place of the game's effect
+  ([above](#the-effect)), which goes back in as the splash ends.
 
 ## Using it
 

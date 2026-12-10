@@ -203,14 +203,16 @@ DC_GAS_LIB := build/dc/engine/dc/libgas.a
 # src/main.c runs at boot. Without AICAFLOW, no link takes the library.
 # DC_AICAFLOW_RESIDENT is what the main executable links whole, as it does
 # its sources' objects: the sound of AICAflow's splash, which ends the logos
-# (engine/dc/aicaflow/splash.h). An overlay takes what it calls of the
-# library, AICAflow's state among it, so the splash's overlay calls its sound
-# in the main executable, on the AICAflow the main executable runs. The
+# (engine/dc/aicaflow/splash.h), and the game's effect programs, which the
+# splash puts back (engine/dc/aicaflow/fx_program.h). An overlay takes what
+# it calls of the library, AICAflow's state among it, so the splash's
+# overlay calls these in the main executable, on the AICAflow and the state
+# the main executable holds. The
 # splash's picture draws with SH4ZAM's trigonometry, so the library waits for
 # SH4ZAM's files, as the game's C does
 ifneq ($(AICAFLOW),)
 DC_AICAFLOW_LIB := build/aicaflow/libaicaflow.a
-DC_AICAFLOW_RESIDENT := build/aicaflow/splash_audio.o
+DC_AICAFLOW_RESIDENT := build/aicaflow/splash_audio.o build/aicaflow/fx_program.o
 $(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT) &: FORCE | $(FETCHED)
 	$(Q)$(MAKE) -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=$(AICAFLOW) SH_ELF=$(SH_ELF) \
 		SELFTEST=$(AICAFLOW_SELFTEST) $(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT)

@@ -35,6 +35,9 @@ extern struct afx_mw_counts afx_mw_counts;
 /* the middleware's sound buffers over AICAflow's streams, which mw_rna.c's
  * mwRnaInit takes in place of mw_sdsb.c's */
 struct mw_sblib_vtbl *afx_mw_sound_library(void);
+/* the master volume, level 0 to 15: each step below 15 takes the streams
+ * 3 dB lower, from afx_mw_server's next pass, and 0 silences them */
+void afx_mw_master(int level);
 /* the sound buffers' part of aicaflow_sound_frame */
 void afx_mw_server(void);
 /* the main loop's part, once a frame, outside any interrupt: AICAflow's
