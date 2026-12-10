@@ -48,6 +48,18 @@ static void (*chain_isr)(void *);
 static void *chain_arg;
 static unsigned long dma_count;
 static unsigned long irq_count;
+/* built with FAKE_CLOCK_STEPS 1, the clock is the check's own: it starts at
+ * CLOCK_START_NS and moves CLOCK_STEP_NS each time it is read, so that the
+ * chip, the layer and the check keep the same time, and do the same, however
+ * busy the machine is. check_sfx passes with steps of up to 1.5
+ * microseconds, and from 2 fails as it did now and then with the real clock
+ * on a busy machine */
+#ifndef FAKE_CLOCK_STEPS
+#define FAKE_CLOCK_STEPS 0
+#endif
+#define CLOCK_START_NS 1000000000U
+#define CLOCK_STEP_NS 200U
+static uint64_t clock_ns = CLOCK_START_NS;
 
 int get_imask(void)
 {
@@ -209,12 +221,25 @@ void fake_source(int on)
     }
 }
 
+/* the clock of the chip, whose clock_gettime aicaflow.mk renames to this,
+ * and of the timer: the real one, or with FAKE_CLOCK_STEPS the check's */
+int chip_clock_gettime(clockid_t clock, struct timespec *now)
+{
+    if (!FAKE_CLOCK_STEPS) {
+        return clock_gettime(clock, now);
+    }
+    clock_ns += CLOCK_STEP_NS;
+    now->tv_sec = (time_t)(clock_ns / 1000000000U);
+    now->tv_nsec = (long)(clock_ns % 1000000000U);
+    return 0;
+}
+
 Uint32 syTmrGetCount(void)
 {
     struct timespec now;
 
     chip_thd_pass();
-    clock_gettime(CLOCK_MONOTONIC, &now);
+    chip_clock_gettime(CLOCK_MONOTONIC, &now);
     return (
         Uint32)(((uint64_t)now.tv_sec * 1000000000U + (uint64_t)now.tv_nsec) /
                 1280U);

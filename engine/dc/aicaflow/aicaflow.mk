@@ -81,7 +81,8 @@ $(OUT)/libaicaflow.a: $(OBJECTS)
 
 # The same sources and the layer on the PC, running AICAflow's console checks.
 # The software chip is AICAflow's PC backend with its platform calls renamed,
-# so that the layer's own take their place
+# so that the layer's own take their place, and its clock_gettime, so that
+# it keeps the fake Shinobi's time
 HOSTCC ?= cc
 CHECKS := check_commands check_banks check_scenes check_song check_timer check_stream
 PLATFORM_CALLS := g2_read_32 g2_write_32 spu_disable spu_enable spu_memload spu_memset spu_dma_transfer \
@@ -90,7 +91,7 @@ PLATFORM_CALLS := g2_read_32 g2_write_32 spu_disable spu_enable spu_memload spu_
 HOST := $(OUT)/host
 HOSTFLAGS := -std=gnu2x -O1 -g -Wall -Werror -D_GNU_SOURCE -fno-strict-aliasing -pthread
 CHIP_FLAGS := $(HOSTFLAGS) $(foreach call,$(PLATFORM_CALLS),-Dafx_host_$(call)=chip_$(call)) \
-	-I$(AF)/host/emu -I$(AF)/host/include -I$(AF)/host/src $(AF_INCLUDES)
+	-Dclock_gettime=chip_clock_gettime -I$(AF)/host/emu -I$(AF)/host/include -I$(AF)/host/src $(AF_INCLUDES)
 
 $(HOST):
 	mkdir -p $@
@@ -104,6 +105,10 @@ check: | $(HOST)
 	# which the others' -Drealloc renames
 	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
 		-c $(LAYER)/test/fake_shinobi.c -o $(HOST)/fake_shinobi.o
+	# and with a clock of its own, which moves only as it is read, for the
+	# check that counts voices
+	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DFAKE_CLOCK_STEPS=1 -I$(LAYER)/test/include \
+		$(AF_INCLUDES) -I. -c $(LAYER)/test/fake_shinobi.c -o $(HOST)/fake_shinobi_steps.o
 	for name in $(CHECKS); do \
 		$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -Wno-unused-function -DAFX_HOST_THREADS=0 \
 			-DAFX_VALIDATE_ASSETS=0 -Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
@@ -116,8 +121,8 @@ check: | $(HOST)
 	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DAFX_VALIDATE_ASSETS=1 \
 		-Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I$(AF)/host/emu \
 		-I. --embed-dir=$(AICAFLOW)/firmware $(LAYER)/test/check_sfx.c $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c \
-		$(LAYER)/sfx.c $(LAYER)/sequences.c $(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
-		-lm -o $(HOST)/check_sfx
+		$(LAYER)/sfx.c $(LAYER)/sequences.c $(HOST)/fake_shinobi_steps.o $(HOST)/aica.o $(HOST)/firmware.o \
+		$(HOST)/platform.o -lm -o $(HOST)/check_sfx
 	echo "== check_sfx" && $(HOST)/check_sfx
 	# the effect programs (fx_program.c), whose scenes the check reads back
 	# from the software chip's DSP registers
