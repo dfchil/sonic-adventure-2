@@ -13,14 +13,15 @@
 #include <stdio.h>
 #include <string.h>
 
+/* AICAflow's software sound chip */
+#include "host_chip.h"
+
 /* clang-format, which doesn't know #embed, would split its file name */
 /* clang-format off */
 static const uint8_t firmware[] = {
 #embed <aicaflow.drv>
 };
 /* clang-format on */
-
-aica_t *afx_host_debug_chip(void);
 
 #define BANK_NUMBER 5
 #define SEQUENCE_BANK_NUMBER 2

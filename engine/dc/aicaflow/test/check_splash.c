@@ -19,6 +19,9 @@
 #include "include/kos.h"
 #include "include/ninja.h"
 
+/* AICAflow's software sound chip */
+#include "host_chip.h"
+
 /* AICAflow's timeline, which splash.c follows */
 #include "splash_timeline.h"
 
@@ -28,8 +31,6 @@ static const uint8_t firmware[] = {
 #embed <aicaflow.drv>
 };
 /* clang-format on */
-
-aica_t *afx_host_debug_chip(void);
 
 /* a frame, about as long as the game's */
 #define FRAME_MS 16

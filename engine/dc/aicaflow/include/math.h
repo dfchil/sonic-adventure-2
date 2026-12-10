@@ -17,7 +17,8 @@
  * on the PC, in the layer's check, the C library's math.h has all of it */
 #include_next <math.h>
 
-#if defined(DREAMCAST) && !defined(AICAFLOW_SHINOBI_MATH_H)
+#ifdef DREAMCAST
+#ifndef AICAFLOW_SHINOBI_MATH_H
 #define AICAFLOW_SHINOBI_MATH_H
 
 #include <sh4zam/shz_scalar.h>
@@ -73,4 +74,5 @@ static inline long lround(double x)
 
 #define isfinite(x) __builtin_isfinite(x)
 
+#endif
 #endif

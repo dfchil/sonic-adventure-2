@@ -14,12 +14,14 @@
  * less 1 */
 #define HDR_END 0x8000
 #define HDR_SCALE 0x1fff
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
 /* dc.mk's AICAFLOW builds, which link AICAflow's library, decode in its
  * assembly */
-#if defined(NONMATCHING) && defined(AICAFLOW_SOUND)
 #define ADX_ASSEMBLY
 /* a block's bytes: its header, then a byte for each two samples */
 #define BLK_BYTES (BLK_HDR_LEN + BLK_SMPL / 2)
+#endif
 #endif
 /* the halfword w with its two bytes swapped. bits past the low 16 remain,
  * and the Sint16 that takes the result drops them */
@@ -112,8 +114,7 @@ static Sint32 decode_ste(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
         left[1] = st[1];
         left[2] = st[4];
         left[3] = st[5];
-        afx_adx_sh4_mono(in, 1, obufl + pair * BLK_SMPL, left,
-                         2 * BLK_BYTES);
+        afx_adx_sh4_mono(in, 1, obufl + pair * BLK_SMPL, left, 2 * BLK_BYTES);
         return pair * 2 + 1;
     }
     dlyl[0] = (Sint32)st[0] >> ADX_FRAC_BITS;

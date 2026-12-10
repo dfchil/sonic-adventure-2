@@ -240,6 +240,8 @@ static void logos_step(struct task *task)
                 work->mode = MODE_SOFDEC_IN;
             } else {
 #ifdef NONMATCHING
+                /* this side ends the logos by logos_end, which shows
+                 * AICAflow's splash first in dc.mk's AICAFLOW builds */
                 logos_end(task);
 #else
                 task_destroy(task);
@@ -303,6 +305,8 @@ static void logos_step(struct task *task)
     case MODE_SOFDEC_OUT:
         if (FADE_TO(0.0F)) {
 #ifdef NONMATCHING
+            /* this side ends the logos by logos_end, which shows AICAflow's
+             * splash first in dc.mk's AICAFLOW builds */
             logos_end(task);
 #else
             task_destroy(task);
