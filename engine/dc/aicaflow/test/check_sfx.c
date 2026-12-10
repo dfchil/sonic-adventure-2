@@ -76,9 +76,26 @@ enum {
     FLOW_PORT = 3
 };
 
+/* the song file: one song, sequence SONG_NUMBER, as afx_mlt makes a sequence
+ * that loops forever: section 0 plays the flow's note and waits out its
+ * release, and section 1, the loop, waits SONG_LOOP_TICKS with nothing in
+ * it. its relocation and image after the head, and in the image, its setup,
+ * lane map, sections, order and streams */
+enum {
+    SONG_NUMBER = 50,
+    SONG_LOOP_TICKS = 100,
+    SONG_RELOCATION = 96,
+    SONG_IMAGE = 128,
+    SONG_SETUP = 32,
+    SONG_SECTIONS = SONG_SETUP + AFX_SETUP_BYTES + FLOW_LANES,
+    SONG_ORDER = SONG_SECTIONS + 2 * AFX_SONG_SECTION_BYTES,
+    SONG_STREAMS = SONG_ORDER + 4
+};
+
 static uint8_t bank[BANK_BYTES];
 static uint8_t sequences[16 + 4 * 50 + 64];
 static uint8_t flows[FLOW_AT + 256];
+static uint8_t songs[FLOW_AT + 512];
 static int failures;
 
 static void put16(uint8_t *at, uint32_t value)
@@ -204,18 +221,39 @@ static void bank_identity(uint32_t *low, uint32_t *high)
     }
 }
 
-/* encode the event at at, and return where the next goes */
-static uint32_t flow_event(uint32_t at, uint8_t opcode, uint32_t wait)
+/* encode the event at at of file, room bytes, and return where the next
+ * goes: a NOTE or KEYOFF on channel 0, a wait of wait ticks, or a NEXT of a
+ * continue join */
+static uint32_t file_event(uint8_t *file, uint32_t room, uint32_t at,
+                           uint8_t opcode, uint32_t wait)
 {
     afx_event_t event = {0};
     uint32_t written = 0;
 
     event.opcode = opcode;
     event.wait = wait;
-    check(afx_encode_event(flows + at, sizeof(flows) - at, &event, NULL,
-                           &written) == AFX_OK,
+    event.join = AFX_JOIN_CONTINUE;
+    check(afx_encode_event(file + at, room - at, &event, NULL, &written) ==
+              AFX_OK,
           "flow event");
     return at + written;
+}
+
+static uint32_t flow_event(uint32_t at, uint8_t opcode, uint32_t wait)
+{
+    return file_event(flows, sizeof(flows), at, opcode, wait);
+}
+
+/* sample B's registers, as the flow and the song set them up */
+static void setup_build(uint8_t *setup)
+{
+    put16(setup + 2 * AFX_FIELD_CONTROL, SAMPLE_B >> 16);
+    put16(setup + 2 * AFX_FIELD_SAMPLE_LOW, SAMPLE_B & 0xffff);
+    put16(setup + 2 * AFX_FIELD_LOOP_END, FLOW_FRAMES - 1);
+    put16(setup + 2 * AFX_FIELD_ENV_AD, 31);
+    put16(setup + 2 * AFX_FIELD_ENV_DR, RELEASE_RATE | KRS_NONE << 10);
+    put16(setup + 2 * AFX_FIELD_DIRECT, LEVEL_FULL << 8);
+    put16(setup + 2 * AFX_FIELD_MIX, 0x20);
 }
 
 /* a flow file of one flow, sequence SEQUENCE_NUMBER of the sequence bank,
@@ -228,13 +266,7 @@ static uint32_t flows_build(uint32_t low, uint32_t high)
     uint32_t at;
 
     memset(flows, 0, sizeof(flows));
-    put16(setup + 2 * AFX_FIELD_CONTROL, SAMPLE_B >> 16);
-    put16(setup + 2 * AFX_FIELD_SAMPLE_LOW, SAMPLE_B & 0xffff);
-    put16(setup + 2 * AFX_FIELD_LOOP_END, FLOW_FRAMES - 1);
-    put16(setup + 2 * AFX_FIELD_ENV_AD, 31);
-    put16(setup + 2 * AFX_FIELD_ENV_DR, RELEASE_RATE | KRS_NONE << 10);
-    put16(setup + 2 * AFX_FIELD_DIRECT, LEVEL_FULL << 8);
-    put16(setup + 2 * AFX_FIELD_MIX, 0x20);
+    setup_build(setup);
     put32(afx + FLOW_RELOCATION + 4, SAMPLE_B);
     put32(afx + FLOW_RELOCATION + 8, 2 * FLOW_FRAMES);
     at = FLOW_AT + FLOW_IMAGE + AFX_SETUP_BYTES + FLOW_LANES;
@@ -268,6 +300,68 @@ static uint32_t flows_build(uint32_t low, uint32_t high)
     put32(flows + 12, FLOW_AT);
     put32(flows + 16, header.total_size);
     return at;
+}
+
+/* the song file of one song, sequence SONG_NUMBER of the sequence bank,
+ * bound to the bank of the identity low and high. it returns its bytes */
+static uint32_t songs_build(uint32_t low, uint32_t high)
+{
+    uint8_t *afm = songs + FLOW_AT;
+    uint8_t *image = afm + SONG_IMAGE;
+    uint32_t room = sizeof(songs) - FLOW_AT - SONG_IMAGE;
+    uint32_t loop;
+    uint32_t end;
+
+    memset(songs, 0, sizeof(songs));
+    setup_build(image + SONG_SETUP);
+    put32(afm + SONG_RELOCATION, SONG_SETUP);
+    put32(afm + SONG_RELOCATION + 4, SAMPLE_B);
+    put32(afm + SONG_RELOCATION + 8, 2 * FLOW_FRAMES);
+    loop = file_event(image, room, SONG_STREAMS, AFX_OP_NOTE, 0);
+    loop = file_event(image, room, loop, AFX_OP_WAIT8, FLOW_TICKS);
+    loop = file_event(image, room, loop, AFX_OP_KEYOFF, 0);
+    loop = file_event(image, room, loop, AFX_OP_WAIT8, FLOW_RELEASE_TICKS);
+    loop = file_event(image, room, loop, AFX_OP_NEXT, 0);
+    loop = file_event(image, room, loop, AFX_OP_END, 0);
+    end = file_event(image, room, loop, AFX_OP_WAIT8, SONG_LOOP_TICKS);
+    end = file_event(image, room, end, AFX_OP_NEXT, 0);
+    end = file_event(image, room, end, AFX_OP_END, 0);
+    put32(image + SONG_SECTIONS, SONG_STREAMS);
+    put32(image + SONG_SECTIONS + 4, loop - SONG_STREAMS);
+    put32(image + SONG_SECTIONS + 8, FLOW_TICKS + FLOW_RELEASE_TICKS);
+    put32(image + SONG_SECTIONS + 12, loop);
+    put32(image + SONG_SECTIONS + 16, end - loop);
+    put32(image + SONG_SECTIONS + 20, SONG_LOOP_TICKS);
+    put16(image + SONG_ORDER + 2, 1);
+    put32(image, 2);
+    put32(image + 4, 2);
+    put32(image + 8, 1);
+    put32(image + 12, SONG_SECTIONS);
+    put32(image + 16, SONG_ORDER);
+    put32(image + 20, SONG_STREAMS);
+    put32(image + 24, end - SONG_STREAMS);
+    put32(image + 28, 1);
+    put32(afm, AFX_SONG_MAGIC);
+    put32(afm + 4, AFX_SONG_VERSION);
+    put32(afm + 8, SONG_IMAGE + end);
+    put32(afm + 12, AFX_FLAG_MUSIC | AFX_FLAG_LANES);
+    put32(afm + 16, SONG_IMAGE);
+    put32(afm + 20, end);
+    put32(afm + 24, 1);
+    put32(afm + 28, SONG_RELOCATION);
+    put32(afm + 36, low);
+    put32(afm + 40, high);
+    put32(afm + 44, 1);
+    put32(afm + 52, 1000);
+    put32(afm + 56, 1);
+    put32(afm + 64, afx_control_id(image, end));
+    memcpy(songs, "SQF1", 4);
+    put32(songs + 4, 1);
+    songs[8] = SEQUENCE_BANK_NUMBER;
+    songs[9] = SONG_NUMBER;
+    put32(songs + 12, FLOW_AT);
+    put32(songs + 16, SONG_IMAGE + end);
+    return FLOW_AT + SONG_IMAGE + end;
 }
 
 static uint32_t channel_word(int channel, int field)
@@ -550,6 +644,28 @@ int main(void)
               (channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == 0x1f,
           "the pan at the start");
     afx_sequences_pan(FLOW_PORT, 0);
+
+    /* a song of a loop: its note, then a loop with nothing in it, which keeps
+     * the port playing after the note, until a stop */
+    {
+        uint32_t low;
+        uint32_t high;
+
+        bank_identity(&low, &high);
+        check(afx_sequences_attach(songs, songs_build(low, high)) == 1,
+              "the song attaches");
+    }
+    check(afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER, SONG_NUMBER) == 1,
+          "the song plays");
+    run(20);
+    check(channel_of(address + SAMPLE_B, 0) >= 0, "the song sounds");
+    run(FLOW_TICKS + FLOW_RELEASE_TICKS + 3 * SONG_LOOP_TICKS);
+    check(afx_sequences_playing(FLOW_PORT) &&
+              channel_of(address + SAMPLE_B, 0) < 0,
+          "its loop keeps the port");
+    afx_sequences_stop(FLOW_PORT);
+    run(20);
+    check(!afx_sequences_playing(FLOW_PORT), "a stop ends the song");
 
     /* a detach while they play stops them, and the flow, and gives the bank
      * back */

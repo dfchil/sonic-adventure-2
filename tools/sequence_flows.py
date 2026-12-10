@@ -2,13 +2,14 @@
 
 AICAforge's afx_mlt makes each sequence of an MLT file that plays a note an
 AFX flow bound to the program banks it plays from, byte for byte as the game
-uploads them. The game plays a sound of its lists as a sequence where the
-sound's number is 50 or more, where its bank is 6, or where its list flags it
-(src/sound/sound.c's sound_plays_as). Two lists flag any: an event's flags
-sequence 0 of bank 4 (modules/event/loader.c), and the Chao world's flags
-sequences 0 to 14 of bank 4, which CHAO_SOUND_STD.MLT holds
-(modules/chao/sound_banks.c). The flows of those sequences go on the disc,
-and no others.
+uploads them, or where the sequence loops forever, an AFM song, which plays
+until the game stops it. A flow file takes either. The game plays a sound of
+its lists as a sequence where the sound's number is 50 or more, where its
+bank is 6, or where its list flags it (src/sound/sound.c's sound_plays_as).
+Two lists flag any: an event's flags sequence 0 of bank 4
+(modules/event/loader.c), and the Chao world's flags sequences 0 to 14 of
+bank 4, which CHAO_SOUND_STD.MLT holds (modules/chao/sound_banks.c). The
+flows of those sequences go on the disc, and no others.
 
 The disc holds the events' MLT files in SONIC2/EVENT, and the game's others
 in SONIC2, packed as PRS files, which prskit unpacks. The game loads
@@ -56,8 +57,9 @@ SEQUENCE_BANK = 6
 # those of the MLTs named
 EVENT_FLAGGED = frozenset({(4, 0)})
 FLAGGED = {'CHAO_SOUND_STD': frozenset((4, number) for number in range(15))}
-# afx_mlt's name for sequence NUMBER of sequence bank BANK of STEM.MLT
-FLOW = re.compile(r'(?P<stem>.+)_(?P<bank>\d+)_(?P<number>\d+)\.afx')
+# afx_mlt's name for sequence NUMBER of sequence bank BANK of STEM.MLT: a
+# flow, or a song
+FLOW = re.compile(r'(?P<stem>.+)_(?P<bank>\d+)_(?P<number>\d+)\.af[xm]')
 # sdMidiPlay's bank and sequence are signed bytes
 MOST = 127
 
@@ -67,7 +69,7 @@ def aligned(offset):
 
 
 def pack(flows):
-    """The flow file of flows, (bank, number, AFX bytes) each, by bank and number."""
+    """The flow file of flows, (bank, number, AFX or AFM bytes) each, by bank and number."""
     flows = sorted(flows)
     if len({(bank, number) for bank, number, _ in flows}) != len(flows):
         raise ValueError('two flows of one sequence')
@@ -85,7 +87,7 @@ def pack(flows):
 def flows_of(directory, stem):
     """The flows afx_mlt wrote to directory for the MLT of stem, whatever the case of its name."""
     found = []
-    for path in sorted(directory.glob('*.afx')):
+    for path in sorted(directory.glob('*.af[xm]')):
         match = FLOW.fullmatch(path.name)
         if match is None:
             raise ValueError(f'{path}: not a name afx_mlt writes')

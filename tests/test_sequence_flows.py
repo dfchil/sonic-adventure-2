@@ -11,7 +11,8 @@ from support import TreeTest
 
 # A stand-in for afx_mlt: its first argument is the directory it writes to,
 # its second the MLT it converts, and any later one an MLT whose banks it may
-# play. Like afx_mlt, it names each flow STEM_BANK_NUMBER.afx. A flow of a
+# play. Like afx_mlt, it names each flow STEM_BANK_NUMBER.afx, and a song, a
+# sequence that loops forever, STEM_BANK_NUMBER.afm. A flow of a
 # sequence the game plays holds the first four bytes of the MLT and the count
 # of arguments, and one of the shared MLT's goes beside an event's, which the
 # event's file leaves out
@@ -24,7 +25,7 @@ case $stem in
 E_TEST|e_test) printf low > "$out/${stem}_0_1.afx"; printf "$seen" > "$out/${stem}_0_50.afx" ;;
 CHAO_SOUND_STD) printf "$seen" > "$out/${stem}_4_14.afx"; printf low > "$out/${stem}_4_15.afx" ;;
 SE_AC_PH|se_ac_ph) printf low > "$out/${stem}_4_0.afx"; printf low > "$out/${stem}_5_49.afx"
-   printf "$seen" > "$out/${stem}_4_53.afx"; printf "$seen" > "$out/${stem}_6_1.afx" ;;
+   printf "$seen" > "$out/${stem}_4_53.afm"; printf "$seen" > "$out/${stem}_6_1.afx"; printf bank > "$out/${stem}_smpb4.afb" ;;
 QUIET|TEXTURES) ;;
 BROKEN) echo 'no program bank' >&2; exit 1 ;;
 *) printf "$seen" > "$out/${stem}_4_0.afx"; printf low > "$out/${stem}_4_2.afx"
@@ -125,6 +126,7 @@ class ConvertTests(TreeTest):
         self.write('SONIC2/QUIET.PRS', b'\x0fSMLT')
         self.assertEqual(self.convert(), ['SONIC2/CHAO_SOUND_STD.SQF', 'SONIC2/SE_AC_PH.SQF',
                                           'SONIC2/EVENT/E_TEST.SQF'])
+        # a song goes in as a flow does, and a bank afx_mlt writes stays out
         self.assertEqual(flows('out/SE_AC_PH.SQF'), [(4, 53, b'SMLT2'), (6, 1, b'SMLT2')])
         self.assertEqual(flows('out/CHAO_SOUND_STD.SQF'), [(4, 14, b'SMLT2')])
 

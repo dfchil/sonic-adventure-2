@@ -111,19 +111,18 @@ the kart races', are in `SONIC2`, packed as PRS files.
 
 - `make dc-disc` with `AICAFLOW`, `AICAFORGE`, a checkout of
   [AICAforge](https://github.com/dfchil/AICAforge) with `afx_mlt`
-  (dfchil/AICAforge#19, with lanes), and `DISC_FILES` converts them at
-  build time
-  (`config/images.mk`). It builds `afx_mlt` against `AICAFLOW`'s format, and
-  `tools/sequence_flows.py` converts each event's MLT with `E_TEST.MLT`
-  beside it, and each packed MLT, unpacked with `prskit`, alone: the
-  sequences the game plays of it play from its own banks. Each of those
-  sequences that plays a note becomes an AFX flow, which plays its notes on
-  AICAflow's channels from the program banks they select, and an MLT's flows
-  go to a flow file beside it on the disc, its name with `.SQF` in place of
-  `.MLT` or `.PRS` (`sequences.h`). A sequence the game never plays as one,
-  such as those of the voices' bank 3, gets no flow. Neither the disc's
-  files nor the flows go into the tree: make writes them under
-  `build/dc/flows`.
+  (dfchil/AICAforge#19, with lanes and loops), and `DISC_FILES` converts
+  them at build time (`config/images.mk`). It builds `afx_mlt` against
+  `AICAFLOW`'s format, and `tools/sequence_flows.py` converts each event's
+  MLT with `E_TEST.MLT` beside it, and each packed MLT, unpacked with
+  `prskit`, alone: the sequences the game plays of it play from its own
+  banks. Each of those sequences that plays a note becomes an AFX flow,
+  which plays its notes on AICAflow's channels from the program banks they
+  select, and an MLT's flows go to a flow file beside it on the disc, its
+  name with `.SQF` in place of `.MLT` or `.PRS` (`sequences.h`). A sequence
+  the game never plays as one, such as those of the voices' bank 3, gets no
+  flow. Neither the disc's files nor the flows go into the tree: make writes
+  them under `build/dc/flows`.
 - A flow names its program banks by AICAforge's identity, FNV-1a of the
   bank's bytes, which `sfx.c` gives each program bank the game uploads, so
   the flow plays the samples already in sound memory. Its notes need up to
@@ -136,6 +135,16 @@ the kart races', are in `SONIC2`, packed as PRS files.
   the port playing until the flow ends, as the game waits on it. A stop
   stops the flow. AICAflow can't resume an instance, so a pause mutes the
   flow, which plays on, and a continue gives its level back.
+- A sequence that loops forever becomes an AFM song in place of an AFX flow,
+  and the flow file holds it as it holds a flow. The driver goes back from
+  a sequence's second loop mark to its first while notes still sound, and
+  the song plays the sequence until the loop's passes repeat, then those
+  passes again and again, its voices playing on across each join. It never
+  ends by itself: the port plays until the game stops it, as with the
+  driver. Of the 1010 sequences the game plays as sequences, 361 loop so,
+  each a sound and then a loop with nothing in it. That loop keeps the port
+  playing, so the sound's slot in `src/sound/sound.c` stays taken until the
+  game stops it, and isn't freed after one pass of the sound.
 - The port's volume (`sdMidiSetVol`) and the master volume set the flow's
   gain: each step of the port's volume below 0 takes it 0.375 dB lower, and
   each step of the master volume below 15 3 dB lower.

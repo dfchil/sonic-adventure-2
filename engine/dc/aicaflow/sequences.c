@@ -7,11 +7,13 @@
 #include <aicaflow/format.h>
 #include <aicaflow/host.h>
 #include <aicaflow/protocol.h>
+#include <aicaflow/song.h>
 #include <platform_shim.h>
 
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 /* the flows held at once: those of each file whose sequence banks sound
  * memory holds, such as a character's, a stage's and an event's, which on
@@ -240,19 +242,32 @@ static struct flow *flow_find(int bank, int number)
     return NULL;
 }
 
-/* upload the AFX file of size bytes at data as sequence number of sequence
- * bank bank, from the banks it names. it returns 0, or -1 where it isn't a
- * flow, a bank is missing or AICAflow refuses it */
+/* upload the AFX file, or AFM song, of size bytes at data as sequence number
+ * of sequence bank bank, from the banks it names. it returns 0, or -1 where
+ * it isn't a flow, a bank is missing or AICAflow refuses it */
 static int flow_attach(int bank, int number, const uint8_t *data, uint32_t size)
 {
     const afx_bank_t *banks[AFX_MAX_FLOW_BANKS];
     afx_file_header_t header;
+    afx_song_header_t song;
     struct flow *flow;
     uint32_t count;
     uint32_t slot;
+    int is_song = size >= 4 && afx_read32(data) == AFX_SONG_MAGIC;
+    int result;
     int i;
 
-    if (afx_file_validate(data, size, &header) != AFX_OK) {
+    if (is_song) {
+        if (afx_song_validate_layout(data, size, &song, NULL) != AFX_OK) {
+            return -1;
+        }
+        /* a song names its banks as a flow does */
+        memset(&header, 0, sizeof(header));
+        header.flags = song.flags;
+        header.banks_offset = song.banks_offset;
+        header.bank_id_low = song.bank_id_low;
+        header.bank_id_high = song.bank_id_high;
+    } else if (afx_file_validate(data, size, &header) != AFX_OK) {
         return -1;
     }
     count = afx_file_bank_count(data, &header);
@@ -280,7 +295,12 @@ static int flow_attach(int bank, int number, const uint8_t *data, uint32_t size)
         }
         flow->banks[slot] = banks[slot]->id;
     }
-    if (afx_flow_upload(banks, count, data, size, &flow->asset) != 0) {
+    if (is_song) {
+        result = afx_song_load(banks, count, data, size, &flow->asset);
+    } else {
+        result = afx_flow_upload(banks, count, data, size, &flow->asset);
+    }
+    if (result != 0) {
         flow->asset = AFX_ASSET_INVALID;
         return -1;
     }

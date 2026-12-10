@@ -12,15 +12,19 @@
  *
  * a flow file holds "SQF1", the count of flows, then a record of 12 bytes for
  * each: its sequence bank, its sequence, two bytes of 0, and the flow's offset
- * in the file and its bytes. each flow is an AFX file, at an offset of a
- * multiple of 32. its words are little-endian.
+ * in the file and its bytes. each flow is an AFX file, or for a sequence that
+ * loops forever an AFM song, at an offset of a multiple of 32. its words are
+ * little-endian.
  *
  * a sequence's start on a port plays its flow, if it has one, at the port's
  * volume less the master volume's fall, and the port plays until the flow
- * ends. the port's pan and pitch move the flow's lane 0, on which afx_mlt
- * puts every channel, as manatee.drv, the game's sound driver, moves the
- * port's voices: a flow of no lanes keeps its own. a pause mutes the flow,
- * which plays on, and a continue gives its level back.
+ * ends, or until the game stops it: a song of a loop never ends, as the
+ * driver's loop doesn't. the game's sequences loop so to keep their port, and
+ * the sound's slot, playing after the sound itself. the port's pan and pitch
+ * move the flow's lane 0, on which afx_mlt puts every channel, as
+ * manatee.drv, the game's sound driver, moves the port's voices: a flow of no
+ * lanes keeps its own. a pause mutes the flow, which plays on, and a
+ * continue gives its level back.
  *
  * none of these calls may be made from an interrupt handler */
 #ifndef AICAFLOW_SEQUENCES_H
