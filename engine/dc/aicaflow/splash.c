@@ -1,7 +1,8 @@
 /* AICAflow's splash with Ninja, as splash.h says. It follows AICAflow's own
  * (driver/splash/src/splash.c): the same timeline (splash_timeline.h), the
- * chip alone until the name comes in (NAME_FROM), the drift closer as it
- * fades out, the logo as the same centre-line frames
+ * chip alone until the name comes in (NAME_FROM), "flow", the name's last
+ * word, fading in as the chord lands (splash_word_fade), the drift closer as
+ * it fades out, the logo as the same centre-line frames
  * (generated/aicaflow_logo.h), and the same strips. Each frame, each stroke
  * becomes an opaque core strip and a
  * one-pixel translucent edge on each side, whose offsets along the frames'
@@ -82,6 +83,9 @@ static struct {
     size_t strokes; /* how many strokes to draw: the chip's, or all */
     /* 0 for black, 256 for full colour: the fade and the fog in one */
     Sint32 fade_q;
+    /* the same for "flow", the strokes from AICAFLOW_WORD_FIRST on, which
+     * fade in later */
+    Sint32 word_q;
 } s;
 
 static NJS_POLYGON_VTX strip[STRIP_VERTICES];
@@ -110,13 +114,19 @@ static void view_set(struct view *m, float k)
 /* a frame's colour over black: its alpha, the stroke's opacity, and fade_q
  * in one weight of 0 to 256, as AICAflow's splash blends it over its
  * background */
-static Uint32 shade(Uint32 argb)
+static Uint32 shade(Uint32 argb, Sint32 fade_q)
 {
     const Uint32 a = argb >> 24;
-    const Uint32 q = ((a + (a >> 7)) * (Uint32)s.fade_q) >> 8;
+    const Uint32 q = ((a + (a >> 7)) * (Uint32)fade_q) >> 8;
 
     return (((argb >> 16 & 0xffU) * q >> 8) << 16) |
            (((argb >> 8 & 0xffU) * q >> 8) << 8) | ((argb & 0xffU) * q >> 8);
+}
+
+/* stroke n's fade: "flow"'s, or the rest of the logo's */
+static Sint32 stroke_fade(size_t n)
+{
+    return n >= AICAFLOW_WORD_FIRST ? s.word_q : s.fade_q;
 }
 
 static void strip_end(Int trans)
@@ -159,6 +169,7 @@ static void draw_cores(const struct view *m, float k)
         const logo_stroke_t *stroke = &aicaflow_strokes[n];
         const logo_frame_t *f = &aicaflow_frames[stroke->first];
         const float inner_px = stroke->r * k - 0.5F;
+        const Sint32 fade_q = stroke_fade(n);
         float inner;
 
         if (inner_px <= 0.0F) {
@@ -166,7 +177,7 @@ static void draw_cores(const struct view *m, float k)
         }
         inner = inner_px / k;
         for (i = 0; i < stroke->count; i++) {
-            const Uint32 argb = 0xff000000U | shade(f[i].rgb);
+            const Uint32 argb = 0xff000000U | shade(f[i].rgb, fade_q);
 
             strip_put(m, &f[i], inner, stroke->depth, argb, FALSE);
             strip_put(m, &f[i], -inner, stroke->depth, argb, FALSE);
@@ -192,10 +203,11 @@ static void draw_edges(const struct view *m, float k)
         const float outer = (r_px + 0.5F) / k;
         const Uint32 alpha = (Uint32)(fminf(1.0F, 2.0F * r_px) * 255.0F + 0.5F)
                              << 24;
+        const Sint32 fade_q = stroke_fade(n);
 
         for (side = 1; side >= -1; side -= 2) {
             for (i = 0; i < stroke->count; i++) {
-                const Uint32 rgb = shade(f[i].rgb);
+                const Uint32 rgb = shade(f[i].rgb, fade_q);
 
                 if (f[i].side == -side) {
                     continue;
@@ -250,6 +262,7 @@ void aicaflow_splash_begin(void)
     s.view = splash_view_at(0.0F);
     s.strokes = AICAFLOW_MARK_STROKES;
     s.fade_q = 0;
+    s.word_q = 0;
     s.active = TRUE;
     if (splash_audio_load() == AFX_OK) {
         s.sound = TRUE;
@@ -309,6 +322,7 @@ Bool aicaflow_splash_update(Bool skip)
         t >= s.picture_end
             ? 0
             : (Sint32)(fade * (1.0F - splash_fog(s.view.zoom)) * 256.0F + 0.5F);
+    s.word_q = (Sint32)((float)s.fade_q * splash_word_fade(t) + 0.5F);
     if (s.sound) {
         if (s.skipped) {
             left =

@@ -33,9 +33,10 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
 
 ## Building
 
-From the tree's root, with a checkout of AICAflow's main from 22800d3 on,
+From the tree's root, with a checkout of AICAflow's main from 3f7dda7 on,
 which has the splash's fanfare and close-up on the chip
-(dfchil/AICAflow#47), `AFX_NO_FILE_IO`, `aicaflow/stream.h`,
+(dfchil/AICAflow#47), its "flow" fading in with the chord
+(dfchil/AICAflow#48), `AFX_NO_FILE_IO`, `aicaflow/stream.h`,
 `aicaflow/adx.h` and a splash that gives its sound's bank back after a skip,
 and with SH4ZAM fetched (`make dc-check` fetches it):
 
@@ -181,10 +182,11 @@ return, 3 dB a step as the chip's would, and 0 silences them:
 
 AICAflow's splash (its `driver/splash`) ends the logos: its chip alone turns
 in out of the fog and comes close until it nearly fills the screen, then
-pulls back to the whole logo, its name now beside it, while a fanfare spells
+pulls back to the whole logo, "AICA" now beside it, while a fanfare spells
 the name. It lands at 2 s on the fanfare's chord, which the DSP rings on,
-and drifts closer as it fades out. It runs about 5.5 s with the
-sound's tail, by Shinobi's timer, and Start fades it out in half a second.
+as "flow" fades in beside "AICA", fully there by 2.25 s, and drifts closer
+as it fades out. It runs about 5.5 s with the sound's tail, by Shinobi's
+timer, and Start fades it out in half a second.
 
 - The picture follows AICAflow's timeline and draws its logo's strips with
   Ninja's `njDrawPolygon` on the logos' black screen (`splash.c`): the

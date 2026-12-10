@@ -45,6 +45,8 @@ static const uint8_t firmware[] = {
 /* the chip alone is close, until the name comes in */
 #define CLOSE_FROM_MS ((uint32_t)(splash_moves[0].t1 * 1000.0F))
 #define NAME_FROM_MS ((uint32_t)(NAME_FROM * 1000.0F))
+/* "flow", the name's last word, is drawn black until the chord lands */
+#define WORD_FROM_MS ((uint32_t)(WORD_FADE_FROM * 1000.0F))
 /* the close chip's centre lines fill most of the screen's height */
 #define CLOSE_LEAST 400.0F
 /* the logo has landed half a second after its last move ends, until it
@@ -82,6 +84,7 @@ static void check(int ok, const char *what)
  * other blending, or of fewer than three vertices */
 static struct {
     int opaque, translucent, vertices, longest, off;
+    int black; /* the opaque cores' vertices drawn black */
     float left, right, top, bottom;
 } drawn;
 
@@ -133,6 +136,9 @@ void njDrawPolygon(NJS_POLYGON_VTX *polygon, Int count, Int trans)
             fabsf(v->y - SCREEN_HEIGHT * 0.5F) > SCREEN_HEIGHT * FAR_OFF ||
             (!trans && v->col >> 24 != 0xffU)) {
             drawn.off++;
+        }
+        if (!trans && (v->col & 0xffffffU) == 0) {
+            drawn.black++;
         }
         drawn.left = v->x < drawn.left ? v->x : drawn.left;
         drawn.right = v->x > drawn.right ? v->x : drawn.right;
@@ -203,6 +209,7 @@ int main(void)
     uint32_t before, loaded, ms = 0;
     uint64_t start;
     int running, ringing = 0, off = 0, landed = 0, close_polygons = 0;
+    int word_dark = 0;
 
     check(afx_init(firmware, sizeof(firmware)) == 0, "afx_init");
     before = used_bytes();
@@ -228,9 +235,17 @@ int main(void)
             check(drawn.bottom - drawn.top > CLOSE_LEAST,
                   "the close chip fills most of the screen's height");
         }
+        /* the name in, the chord not yet landed */
+        if (!word_dark && ms >= (NAME_FROM_MS + WORD_FROM_MS) / 2U &&
+            ms < WORD_FROM_MS) {
+            word_dark = 1;
+            check(drawn.black > 0, "\"flow\" is dark until the chord lands");
+        }
         /* landed, at full colour, out of the fog */
         if (!landed && ms >= LANDED_FROM_MS && ms < LANDED_UNTIL_MS) {
             landed = 1;
+            check(drawn.black == 0,
+                  "\"flow\" has faded in once the logo lands");
             check(drawn.opaque > close_polygons,
                   "the name comes in after the chip");
             check(drawn.opaque > 0 && drawn.translucent > 0,
@@ -250,6 +265,7 @@ int main(void)
            ms, ringing, loaded - before);
     check(close_polygons > 0, "the splash comes close on the chip");
     check(landed, "the splash reaches its landing");
+    check(word_dark, "the splash draws the name before the chord lands");
     check(!running, "the splash ends");
     check(ms >= PICTURE_MS && ms <= PICTURE_MS + TAIL_MOST_MS + 200U,
           "the splash ends after its picture, once its sound rings out");
