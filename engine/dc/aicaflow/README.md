@@ -92,10 +92,19 @@ an AICAflow setup as they stand.
   up the ring and character sounds. Its notes play from a flow of their own,
   where the disc holds one ([below](#sequences)).
 
-Not yet: drum banks (SMDB), noise splits, which no AICAflow flow can play,
-and the ports' effect levels (`sdMidiSetFxLev`), which the game sets only in
-the cart race's tunnels. A split's own send to the DSP plays, as its
-registers hold it.
+Not yet: noise splits, which no AICAflow flow can play, and the ports'
+effect levels (`sdMidiSetFxLev`), which the game sets only in the cart
+race's tunnels. A split's own send to the DSP plays, as its registers hold
+it.
+
+The game needs no drum banks (SMDB): none of its MLT files holds one. Five
+splits, programs 0 to 4 of bank 13 in `CHAO_SOUND_STD.MLT`, set a split's
+drum mode and drum group (its bytes 0x2d and 0x2e). As such a note starts,
+`manatee.drv` keys off the voices of its port and channel in the same group.
+Neither `sfx.c` nor `afx_mlt` does this, and it changes nothing: no list
+plays bank 13 as effects, and in the Chao world's sequences that play it
+(4:0 to 4:5 and 4:10 to 4:14) no note of a group starts while another of
+the same group still has its key down.
 
 ## Sequences
 
