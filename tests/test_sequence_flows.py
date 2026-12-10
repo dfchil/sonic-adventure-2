@@ -1,4 +1,5 @@
-"""tools/sequence_flows.py packs afx_mlt's flows into the files the AICAflow layer reads beside each event MLT."""
+"""tools/sequence_flows.py packs afx_mlt's flows of the sequences the game plays into the files the AICAflow layer
+reads beside each MLT."""
 
 import contextlib
 import io
@@ -10,19 +11,35 @@ from support import TreeTest
 
 # A stand-in for afx_mlt: its first argument is the directory it writes to,
 # its second the MLT it converts, and any later one an MLT whose banks it may
-# play. Like afx_mlt, it names each flow STEM_BANK_NUMBER.afx, and it writes
-# one of the shared MLT's beside an event's, which the event's file leaves out
+# play. Like afx_mlt, it names each flow STEM_BANK_NUMBER.afx. A flow of a
+# sequence the game plays holds the first four bytes of the MLT and the count
+# of arguments, and one of the shared MLT's goes beside an event's, which the
+# event's file leaves out
 AFX_MLT = '''#!/bin/sh
 out=$1
 name=$(basename "$2")
 stem=${name%.*}
+seen="$(head -c 4 "$2")$#"
 case $stem in
-E_TEST) printf shared > "$out/E_TEST_0_1.afx" ;;
-QUIET) ;;
+E_TEST|e_test) printf low > "$out/${stem}_0_1.afx"; printf "$seen" > "$out/${stem}_0_50.afx" ;;
+CHAO_SOUND_STD) printf "$seen" > "$out/${stem}_4_14.afx"; printf low > "$out/${stem}_4_15.afx" ;;
+SE_AC_PH|se_ac_ph) printf low > "$out/${stem}_4_0.afx"; printf low > "$out/${stem}_5_49.afx"
+   printf "$seen" > "$out/${stem}_4_53.afx"; printf "$seen" > "$out/${stem}_6_1.afx" ;;
+QUIET|TEXTURES) ;;
 BROKEN) echo 'no program bank' >&2; exit 1 ;;
-*) printf event > "$out/${stem}_4_0.afx"; printf other > "$out/${stem}_4_2.afx"
-   printf shared > "$out/E_TEST_0_1.afx" ;;
+*) printf "$seen" > "$out/${stem}_4_0.afx"; printf low > "$out/${stem}_4_2.afx"
+   printf shared > "$out/E_TEST_0_50.afx" ;;
 esac
+'''
+
+# A stand-in for prskit: its decompress drops the PRS's first byte, the flags
+# of an MLT's magic, and fails for BAD.PRS
+PRSKIT = '''#!/bin/sh
+test "$1" = decompress || exit 2
+case $(basename "$2") in
+BAD.PRS) echo 'stream ends early' >&2; exit 1 ;;
+esac
+tail -c +2 "$2" > "$3"
 '''
 
 
@@ -38,6 +55,12 @@ def records(data):
             raise AssertionError(f'record {index}: {zero} where 0 goes')
         found.append((bank, number, offset, size))
     return found
+
+
+def flows(path):
+    """The flows of the flow file at path, (bank, number, AFX bytes) each."""
+    data = Path(path).read_bytes()
+    return [(bank, number, data[offset:offset + size]) for bank, number, offset, size in records(data)]
 
 
 class PackTests(TreeTest):
@@ -63,48 +86,81 @@ class PackTests(TreeTest):
                     sequence_flows.pack([flow])
 
 
+class PlaysTests(TreeTest):
+    def test_a_sequence_plays_as_one_from_50_in_bank_6_or_where_flagged(self):
+        flagged = frozenset({(4, 0)})
+        for bank, number, plays in ((0, 50, True), (5, 127, True), (6, 0, True), (4, 0, True), (0, 49, False),
+                                    (4, 1, False), (3, 0, False)):
+            with self.subTest(bank=bank, number=number):
+                self.assertEqual(sequence_flows.plays_as_sequence(bank, number, flagged), plays)
+
+
 class ConvertTests(TreeTest):
     def setUp(self):
         super().setUp()
-        self.write('afx_mlt', AFX_MLT)
-        Path('afx_mlt').chmod(0o755)
+        for name, script in (('afx_mlt', AFX_MLT), ('prskit', PRSKIT)):
+            self.write(name, script)
+            Path(name).chmod(0o755)
         self.afx_mlt = Path('afx_mlt').resolve()
+        self.prskit = Path('prskit').resolve()
 
-    def test_each_event_converts_beside_the_shared_mlt_and_keeps_its_own_flows(self):
+    def convert(self, source='SONIC2'):
+        return sequence_flows.convert(self.afx_mlt, self.prskit, Path(source), Path('out'), 'SONIC2')
+
+    def test_each_event_converts_beside_the_shared_mlt_and_keeps_the_sequences_the_game_plays(self):
         for name in ('E_TEST.MLT', 'E0105.MLT', 'QUIET.MLT', 'E0105.PRS'):
-            self.write(Path('event') / name, b'mlt')
-        written = sequence_flows.convert(self.afx_mlt, Path('event'), Path('out'), 'SONIC2/EVENT')
-        self.assertEqual(written, ['SONIC2/EVENT/E0105.SQF', 'SONIC2/EVENT/E_TEST.SQF'])
-        self.assertEqual(sorted(path.name for path in Path('out').iterdir()), ['E0105.SQF', 'E_TEST.SQF'])
-        event = Path('out/E0105.SQF').read_bytes()
-        self.assertEqual(records(event), [(4, 0, 32, 5), (4, 2, 64, 5)])
-        self.assertEqual(event[32:37] + event[64:69], b'event' + b'other')
-        shared = Path('out/E_TEST.SQF').read_bytes()
-        self.assertEqual(records(shared), [(0, 1, 32, 6)])
+            self.write(Path('SONIC2/EVENT') / name, b'SMLT')
+        self.assertEqual(self.convert(), ['SONIC2/EVENT/E0105.SQF', 'SONIC2/EVENT/E_TEST.SQF'])
+        self.assertEqual(sorted(path.name for path in Path('out/EVENT').iterdir()), ['E0105.SQF', 'E_TEST.SQF'])
+        self.assertEqual(flows('out/EVENT/E0105.SQF'), [(4, 0, b'SMLT3')])
+        self.assertEqual(flows('out/EVENT/E_TEST.SQF'), [(0, 50, b'SMLT2')])
 
-    def test_a_lower_case_extraction_converts_under_the_disc_name(self):
-        for name in ('e_test.mlt', 'e0105.mlt'):
-            self.write(Path('event') / name, b'mlt')
-        written = sequence_flows.convert(self.afx_mlt, Path('event'), Path('out'), 'SONIC2/EVENT')
-        self.assertEqual(written, ['SONIC2/EVENT/E0105.SQF', 'SONIC2/EVENT/E_TEST.SQF'])
+    def test_a_packed_mlt_unpacks_and_converts_alone(self):
+        self.write('SONIC2/EVENT/E_TEST.MLT', b'SMLT')
+        self.write('SONIC2/SE_AC_PH.PRS', b'\x0fSMLT')
+        self.write('SONIC2/CHAO_SOUND_STD.PRS', b'\xffSMLT')
+        self.write('SONIC2/TEXTURES.PRS', b'\xffGJTL')
+        self.write('SONIC2/COPIED.PRS', b'\x07SMLT')
+        self.write('SONIC2/SHORT.PRS', b'\x0fSML')
+        self.write('SONIC2/QUIET.PRS', b'\x0fSMLT')
+        self.assertEqual(self.convert(), ['SONIC2/CHAO_SOUND_STD.SQF', 'SONIC2/SE_AC_PH.SQF',
+                                          'SONIC2/EVENT/E_TEST.SQF'])
+        self.assertEqual(flows('out/SE_AC_PH.SQF'), [(4, 53, b'SMLT2'), (6, 1, b'SMLT2')])
+        self.assertEqual(flows('out/CHAO_SOUND_STD.SQF'), [(4, 14, b'SMLT2')])
 
-    def test_the_events_need_the_shared_mlt(self):
-        self.write('event/E0105.MLT', b'mlt')
+    def test_a_lower_case_extraction_converts_under_the_disc_names(self):
+        for name in ('event/e_test.mlt', 'event/e0105.mlt', 'se_ac_ph.prs'):
+            self.write(Path('sonic2') / name, b'\x0fSMLT' if name.endswith('.prs') else b'SMLT')
+        self.assertEqual(self.convert('sonic2'), ['SONIC2/SE_AC_PH.SQF', 'SONIC2/EVENT/E0105.SQF',
+                                                  'SONIC2/EVENT/E_TEST.SQF'])
+        self.assertEqual(flows('out/EVENT/E_TEST.SQF'), [(0, 50, b'SMLT2')])
+
+    def test_the_events_need_their_directory_and_the_shared_mlt(self):
+        Path('SONIC2').mkdir()
+        with self.assertRaisesRegex(ValueError, 'holds no EVENT directory'):
+            self.convert()
+        self.write('SONIC2/EVENT/E0105.MLT', b'SMLT')
         with self.assertRaisesRegex(ValueError, 'holds no E_TEST.MLT'):
-            sequence_flows.convert(self.afx_mlt, Path('event'), Path('out'), 'SONIC2/EVENT')
+            self.convert()
 
-    def test_a_conversion_that_fails_names_its_mlt_and_says_why(self):
-        for name in ('E_TEST.MLT', 'BROKEN.MLT'):
-            self.write(Path('event') / name, b'mlt')
+    def test_a_tool_that_fails_names_the_file_and_says_why(self):
+        self.write('SONIC2/EVENT/E_TEST.MLT', b'SMLT')
+        self.write('SONIC2/EVENT/BROKEN.MLT', b'SMLT')
         with self.assertRaisesRegex(ValueError, r'BROKEN\.MLT: afx_mlt failed\nno program bank'):
-            sequence_flows.convert(self.afx_mlt, Path('event'), Path('out'), 'SONIC2/EVENT')
+            self.convert()
+        self.write('SONIC2/BAD.PRS', b'\x0fSMLT')
+        with self.assertRaisesRegex(ValueError, r'BAD\.PRS: prskit failed\nstream ends early'):
+            self.convert()
 
     def test_the_tool_prints_each_flow_file_on_the_disc(self):
-        for name in ('E_TEST.MLT', 'E0105.MLT'):
-            self.write(Path('event') / name, b'mlt')
+        for name in ('EVENT/E_TEST.MLT', 'EVENT/E0105.MLT'):
+            self.write(Path('SONIC2') / name, b'SMLT')
+        self.write('SONIC2/SE_AC_PH.PRS', b'\x0fSMLT')
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
-            sequence_flows.main([str(self.afx_mlt), 'event', 'out', 'SONIC2/EVENT'])
-        self.assertEqual(printed.getvalue(), 'SONIC2/EVENT/E0105.SQF\nSONIC2/EVENT/E_TEST.SQF\n')
+            sequence_flows.main([str(self.afx_mlt), str(self.prskit), 'SONIC2', 'out', 'SONIC2'])
+        self.assertEqual(printed.getvalue(),
+                         'SONIC2/SE_AC_PH.SQF\nSONIC2/EVENT/E0105.SQF\nSONIC2/EVENT/E_TEST.SQF\n')
         Path('empty').mkdir()
-        self.assertIn('holds no E_TEST.MLT', self.fails(sequence_flows.main, [str(self.afx_mlt), 'empty', 'out', 'X']))
+        self.assertIn('holds no EVENT directory',
+                      self.fails(sequence_flows.main, [str(self.afx_mlt), str(self.prskit), 'empty', 'out', 'X']))

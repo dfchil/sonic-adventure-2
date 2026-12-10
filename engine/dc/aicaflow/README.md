@@ -47,8 +47,8 @@ make -f engine/dc/aicaflow/aicaflow.mk check AICAFLOW=/path/to/AICAflow
 `make dc-disc` with `AICAFLOW` needs `DISC_FILES`: the boot file outgrows
 the sectors that the retail disc's layout, which `GDI` patches in place,
 leaves it, and a disc built from the files lays its track out afresh.
-With `AICAFORGE` too, `make dc-disc` converts the event sequences into
-flows on the disc ([below](#sequences)).
+With `AICAFORGE` too, `make dc-disc` converts the sequences the game plays
+into flows on the disc ([below](#sequences)).
 
 The first writes `build/aicaflow/libaicaflow.a` with the port's compiler
 flags, and `build/aicaflow/splash_audio.o` and `build/aicaflow/fx_program.o`,
@@ -95,20 +95,28 @@ registers hold it.
 
 ## Sequences
 
-The game's cutscenes play their music and sound as sequences of an MLT file
-in `SONIC2/EVENT`. Before each event it loads `E_TEST.MLT`, whose program
-bank 0 an event's channels play from where they select no bank of their
-own, and then the event's MLT.
+The game plays some of its sounds as sequences of its MLT files: a sound of
+its lists whose number is 50 or more, whose bank is 6, or that its list
+flags (`sound_plays_as` in `src/sound/sound.c`). Only two lists flag any: an
+event's flags its track, sequence 0 of bank 4, and the Chao world's flags
+sequences 0 to 14 of bank 4. The events' MLT files are in `SONIC2/EVENT`,
+and before each event the game loads `E_TEST.MLT`, whose program bank 0 an
+event's channels play from where they select no bank of their own. Its
+other MLT files, a character's, a stage's, the menus', the Chao world's and
+the kart races', are in `SONIC2`, packed as PRS files.
 
 - `make dc-disc` with `AICAFLOW`, `AICAFORGE`, a checkout of
   [AICAforge](https://github.com/dfchil/AICAforge) with `afx_mlt`
   (dfchil/AICAforge#19), and `DISC_FILES` converts them at build time
   (`config/images.mk`). It builds `afx_mlt` against `AICAFLOW`'s format, and
   `tools/sequence_flows.py` converts each event's MLT with `E_TEST.MLT`
-  beside it. Each sequence that plays a note becomes an AFX flow, which
-  plays its notes on AICAflow's channels from the program banks they
-  select, and an MLT's flows go to a flow file beside it on the disc, its
-  name with `.SQF` in place of `.MLT` (`sequences.h`). Neither the disc's
+  beside it, and each packed MLT, unpacked with `prskit`, alone: the
+  sequences the game plays of it play from its own banks. Each of those
+  sequences that plays a note becomes an AFX flow, which plays its notes on
+  AICAflow's channels from the program banks they select, and an MLT's flows
+  go to a flow file beside it on the disc, its name with `.SQF` in place of
+  `.MLT` or `.PRS` (`sequences.h`). A sequence the game never plays as one,
+  such as those of the voices' bank 3, gets no flow. Neither the disc's
   files nor the flows go into the tree: make writes them under
   `build/dc/flows`.
 - A flow names its program banks by AICAforge's identity, FNV-1a of the

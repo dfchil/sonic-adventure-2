@@ -2,12 +2,13 @@
  * aicaflow_sound.c.
  *
  * make dc-disc, given AICAFORGE, converts each sequence of an MLT file that
- * plays a note into an AICAflow flow at build time, with AICAforge's afx_mlt,
- * and packs a file's flows into a flow file beside it on the disc
- * (config/images.mk, tools/sequence_flows.py): the MLT's name with .SQF in
- * place of .MLT. a flow plays from the program banks of the game's own
- * upload, which it names by their identity: AICAforge's FNV-1a of the bank's
- * bytes, which sfx.c gives each program bank it attaches.
+ * the game plays as a sequence and that plays a note into an AICAflow flow at
+ * build time, with AICAforge's afx_mlt, and packs a file's flows into a flow
+ * file beside it on the disc (config/images.mk, tools/sequence_flows.py): the
+ * MLT's name with .SQF in place of its extension, .MLT or, for a packed MLT,
+ * .PRS. a flow plays from the program banks of the game's own upload, which it
+ * names by their identity: AICAforge's FNV-1a of the bank's bytes, which
+ * sfx.c gives each program bank it attaches.
  *
  * a flow file holds "SQF1", the count of flows, then a record of 12 bytes for
  * each: its sequence bank, its sequence, two bytes of 0, and the flow's offset

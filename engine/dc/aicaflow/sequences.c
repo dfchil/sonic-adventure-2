@@ -12,8 +12,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* the flows held at once: an event's, and those of the file the game loads
- * before each event */
+/* the flows held at once: those of each file whose sequence banks sound
+ * memory holds, such as a character's, a stage's and an event's, which on
+ * the game's disc come to fewer than 70 */
 #define FLOWS 128
 /* a flow file's head and each flow's record */
 #define FILE_MAGIC 0x31465153 /* "SQF1" */

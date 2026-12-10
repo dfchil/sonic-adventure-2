@@ -84,18 +84,19 @@ $(DC_MANIFEST): $(addprefix build/dc/,$(FILES)) $(DC_IMAGES:%=build/dc/receipts/
 dc-files: $(DC_MANIFEST)
 
 # With AICAFLOW, AICAFORGE, an AICAforge checkout, converts the sequences of
-# the event MLT files into AICAflow flows, which play their notes
-# (engine/dc/aicaflow/sequences.h). AICAforge's afx_mlt builds with CC
-# against AICAFLOW's format, the one the linked driver reads, and
-# tools/sequence_flows.py writes each event MLT's flows to a file beside
-# it, its name with .SQF in place of .MLT. A disc from DISC_FILES takes
+# the disc's MLT files that the game plays as sequences into AICAflow flows,
+# which play their notes (engine/dc/aicaflow/sequences.h). AICAforge's
+# afx_mlt builds with CC against AICAFLOW's format, the one the linked
+# driver reads, and tools/sequence_flows.py unpacks SONIC2's packed MLT
+# files with prskit and writes each MLT's flows to a file beside it, its
+# name with .SQF in place of .MLT or .PRS. A disc from DISC_FILES takes
 # them. The .gdi's rebuild places no file the disc lacks, so that disc,
 # like one without AICAFORGE, plays the sequences' controls alone, and make
 # dc-disc says so. afx.cmd holds afx_mlt's command, and disc.txt where make
-# takes the MLT files and their checksums, so that one replaced in place
-# converts again
+# takes the MLT and PRS files and their checksums, so that one replaced in
+# place converts again
 DC_FLOWS := build/dc/flows
-DC_FLOW_PLACE := SONIC2/EVENT
+DC_FLOW_PLACE := SONIC2
 ifneq ($(and $(AICAFLOW),$(AICAFORGE)),)
 ifneq ($(strip $(DISC_FILES)),)
 DC_AFX_MLT := $(DC_FLOWS)/afx_mlt
@@ -107,17 +108,17 @@ ifneq ($(filter dc-disc build/dc/flows/%,$(DC_GOALS)),)
 $(shell mkdir -p $(DC_FLOWS))
 $(call keep,$(DC_FLOWS)/afx.cmd,$(afx_mlt_cc))
 $(call keep,$(DC_FLOWS)/disc.txt,$(strip $(DISC_FILES)) $(shell cd $(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) \
-	2> /dev/null && cksum *.[Mm][Ll][Tt] 2> /dev/null))
+	2> /dev/null && cksum *.[Pp][Rr][Ss] */*.[Mm][Ll][Tt] 2> /dev/null))
 endif
 $(DC_AFX_MLT): $(DC_FLOWS)/afx.cmd $(DC_AFX_MLT_SOURCES) $(wildcard $(AICAFORGE)/src/afx_mlt_c.h \
 		$(AICAFORGE)/src/afx_compile_c.h $(AICAFLOW)/driver/format/include/aicaflow/*.h) $(CC_ID)
 	@$(call status,cc,$@)
 	$(Q)$(afx_mlt_cc)
-$(DC_FLOWS)/flows.txt: $(DC_FLOWS)/disc.txt $(DC_AFX_MLT) tools/sequence_flows.py tools/config.py \
+$(DC_FLOWS)/flows.txt: $(DC_FLOWS)/disc.txt $(DC_AFX_MLT) build/prskit tools/sequence_flows.py tools/config.py \
 		tools/tool_process.py $(DC_IMAGE_RULES)
 	@$(call status,flows,$(DC_FLOWS)/disc/$(DC_FLOW_PLACE))
 	$(Q)rm -rf $(DC_FLOWS)/disc && mkdir -p $(DC_FLOWS)/disc/$(DC_FLOW_PLACE) && \
-		$(python_cmd) tools/sequence_flows.py $(DC_AFX_MLT) $(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) \
+		$(python_cmd) tools/sequence_flows.py $(DC_AFX_MLT) build/prskit $(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) \
 		$(DC_FLOWS)/disc/$(DC_FLOW_PLACE) $(DC_FLOW_PLACE) > $@.part && mv $@.part $@
 DC_DISC_FLOWS := $(DC_FLOWS)/flows.txt
 else
