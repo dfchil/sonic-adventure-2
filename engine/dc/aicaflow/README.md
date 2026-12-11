@@ -133,18 +133,18 @@ other MLT files, a character's, a stage's, the menus', the Chao world's and
 the kart races', are in `SONIC2`, packed as PRS files.
 
 - `make dc-disc` with `AICAFLOW`, `AICAFORGE`, a checkout of
-  [AICAforge](https://github.com/dfchil/AICAforge)'s main, and
-  `DISC_FILES` converts them at build time (`config/images.mk`). It builds
-  `afx_mlt` against `AICAFLOW`'s format, and `tools/sequence_flows.py` converts each event's
-  MLT with `E_TEST.MLT` beside it, and each packed MLT, unpacked with
-  `prskit`, alone: the sequences the game plays of it play from its own
-  banks. Each of those sequences that plays a note becomes an AFX flow,
-  which plays its notes on AICAflow's channels from the program banks they
-  select, and an MLT's flows go to a flow file beside it on the disc, its
-  name with `.SQF` in place of `.MLT` or `.PRS` (`sequences.h`). A sequence
-  the game never plays as one, such as those of the voices' bank 3, gets no
-  flow. Neither the disc's files nor the flows go into the tree: make writes
-  them under `build/dc/flows`.
+  [AICAforge](https://github.com/dfchil/AICAforge)'s main, and `DISC_FILES`
+  converts them at build time (`config/images.mk`). It builds `afx_mlt`
+  against `AICAFLOW`'s format, and `tools/sequence_flows.py` converts each
+  event's MLT with `E_TEST.MLT` beside it, and each packed MLT, unpacked with
+  `prskit`, alone: the sequences the game plays of it play from its own banks.
+  Each of those sequences that plays a note becomes an AFX flow, which plays
+  its notes on AICAflow's channels from the program banks they select, and an
+  MLT's flows go to a flow file beside it on the disc, its name with `.SQF` in
+  place of `.MLT` or `.PRS` (`sequences.h`). A sequence the game never plays
+  as one, such as those of the voices' bank 3, gets no flow. Neither the
+  disc's files nor the flows go into the tree: make writes them under
+  `build/dc/flows`.
 - A flow names its program banks by AICAforge's identity, FNV-1a of the
   bank's bytes, which `sfx.c` gives each program bank the game uploads, so
   the flow plays the samples already in sound memory. Its notes need up to
