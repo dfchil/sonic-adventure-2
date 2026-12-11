@@ -307,6 +307,17 @@ too.
     -30 and at a volume of 85, play within 0.3 dB of it;
   - the cart race's effect level of -127 silences the reverb, as the
     driver's does.
+- Ordinary play, the title screen and the attract demo with no test patch,
+  against Sega's driver on the same console:
+  - the title music's two channels each play within 0.1 dB of it, their sum
+    within 0.2 dB in each third of an octave, and the right channel on the
+    same sample as the left;
+  - the demo's music, voices and effects play within 0.1 dB of it in each
+    band from 20 Hz to 20 kHz.
+
+  That takes AICAflow from dfchil/AICAflow#51 on, which keys a stream's
+  channels on together. Before it, the right channel came 0.72 ms late, and
+  the sum lost up to 3 dB above 500 Hz.
 
 The PC check's stand-in moves DMA data at once and knows nothing of the G2
 bus's FIFO, so only a console shows timing.
