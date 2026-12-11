@@ -266,8 +266,7 @@ endif
 
 # Translate SHC route defines to GCC -D flags. GCC_TARGET already defines DREAMCAST.
 gcc_defines = $(addprefix -D,$(filter-out DREAMCAST,$(subst $(comma), ,$(patsubst -define=%,%,$(filter -define=%,$1)))))
-# Honor SHC's -optimize=0 except for draw routines in GCC_DRAWN.
-gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) $(if $(filter -optimize=0,$2),$(if $(filter $(GCC_DRAWN),$1),,-O0)) \
+gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) \
 	$(call gcc_link_time,$1) $(call gcc_defines,$2) \
 	-frandom-seed=$1
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in
@@ -287,7 +286,7 @@ gcc_quiet = > $@.log 2>&1 || (cat $@.log; false)
 # and finds its quoted includes in the source's directory. GCC searches the
 # root last, so that a non-matching side names a header of engine/ by its
 # path from the root, as "engine/dc/turn.h" (ENGINE.md#kernels)
-gcc = $(call compile,$(call gcc_flags,$<,$2) $(if $3,-iquote $(<D)) $(addprefix -I,$(subst $(comma), ,$1) .),$(call \
+gcc = $(call compile,$(call gcc_flags,$<,$2) $(if $3,-iquote $(<D)) $4 $(addprefix -I,$(subst $(comma), ,$1) .),$(call \
 	unit,$(or $3,$<)))
 # $(call unit,C) is what GCC reads to compile C. For a body source it is
 # the source's polygon list declarations, dc_lists, with C included ahead
@@ -341,7 +340,7 @@ $(call dc_compile_at,$2,$(filter $3,$(DC_INLINE_OBJ)),$($1.sources)): $2/%.o: \
 		%.c build/dc/%.cmd $$(SPLIT_NEEDS) $$(GCC_ID) | $$(FETCHED)
 	@$$(call status,gcc,$$< (split))
 	$$(Q)$$(split)
-	$$(Q)$$(call gcc,$$($1.includes)$$(dc_body_search),$$($1.flags),$$(@:.o=.c))
+	$$(Q)lto_extra=; if [ -s $$(@:.o=_inline.s) ]; then lto_extra="-fno-lto -ffunction-sections -fdata-sections"; fi; $$(call gcc,$$($1.includes)$$(dc_body_search),$$($1.flags),$$(@:.o=.c),$$$$lto_extra)
 endef
 $(foreach r,$(ROUTES),$(eval $(call dc_route,$r,build/dc,%)))
 ifneq ($(DC_BODY_OBJ),)
@@ -793,13 +792,13 @@ tools/sh-elf/bin/sh-elf-gcc:
 
 # Pin upstream's headers, sources and license by their individual hashes,
 # and with them AGENTS.md, upstream's guide for coding agents, as the
-# commit below has them. That commit is three after v0.11.0's: two change
-# documents alone, and the third (#97) gives the second FIPR of
-# shz_vec3_dot3 the zero of its w lane in FR3. The guide is a document: the
-# library's objects come from source/sh4/ and GCC searches include/, so the
-# build reads no file at the pin's root. SH4ZAM may name a local checkout.
-# Fetch any file it cannot supply.
-SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/4fb8aa074384826069528b5c767720c008f88c80
+# commit below has them. That commit is past v0.11.0 and includes YZX Euler
+# rotations, shz_fipr(), vec2 perps, SH4 debug asserts, and scalar/complex
+# FMA optimizations. The guide is a document: the library's objects come from
+# source/sh4/ and GCC searches include/, so the build reads no file at the
+# pin's root. SH4ZAM may name a local checkout. Fetch any file it cannot
+# supply.
+SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/1707a39701429066c6eb5787d2dbe6670be27cb6
 # $(call copied,FROM,PATH) copies FROM to PATH where FROM holds the hash of
 # PATH's one line in tools/SHA256SUMS, and fails, writing nothing, where it
 # doesn't

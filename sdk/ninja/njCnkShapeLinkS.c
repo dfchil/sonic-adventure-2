@@ -5,6 +5,45 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+/* faster: hoist Catmull-Rom basis weights out of shape-link vertex loops and
+ * evaluate points/normals inline with SH4ZAM on Dreamcast */
+#ifdef DREAMCAST
+static inline shz_vec4_t shape_catmull_rom_weights(Float t)
+{
+    Float t2 = t * t;
+    Float t3 = t * t2;
+
+    return shz_vec4_init(
+        ((2.0F * t2) - t - t3) * 0.5F, (1.5F * t3) - (2.5F * t2) + 1.0F,
+        (0.5F * t) - (1.5F * t3) + (2.0F * t2), (t3 - t2) * 0.5F);
+}
+
+static inline void shape_eval_spline(shz_vec4_t weights, const Float *p0,
+                                     const Float *p1, const Float *p2,
+                                     const Float *p3, Float *dst)
+{
+    shz_vec3_deref(dst) =
+        shz_vec4_dot3(weights, shz_vec4_init(p0[0], p1[0], p2[0], p3[0]),
+                      shz_vec4_init(p0[1], p1[1], p2[1], p3[1]),
+                      shz_vec4_init(p0[2], p1[2], p2[2], p3[2]));
+}
+
+static inline void shape_eval_normal(const Float *n0, const Float *n1,
+                                     Float rate, Float *dst)
+{
+    shz_vec3_t blend =
+        shz_vec3_lerp(shz_vec3_deref(n0), shz_vec3_deref(n1), rate);
+    Float length2 = shz_vec3_magnitude_sqr(blend);
+
+    shz_vec3_deref(dst) =
+        (length2 > MIN_LENGTH2)
+            ? shz_vec3_scale(blend, shz_inv_sqrtf_fsrra(length2))
+            : shz_vec3_init(0.0F, 0.0F, 1.0F);
+}
+#endif
+#endif
+
 /* the member exports these functions and data, though no header of the SDK
  * declares them */
 /* NOLINTBEGIN(misc-use-internal-linkage) */
@@ -240,6 +279,159 @@ void njCnkSimpleShapeLinkSplinePoint(NJS_CNK_OBJECT *object)
         default:
             return;
         case SHAPE_POINTS:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+            /* faster: hoist Catmull-Rom weights and layout strides out of the
+             * vertex loop, evaluate inline with shz_vec4_dot3 and prefetch key
+             * streams */
+            {
+                shz_vec4_t pw = shape_catmull_rom_weights(point_t);
+                Sint32 step = _nj_cnk_shape_nextstep_;
+
+                if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                    const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
+
+                    if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                        const Float *src_n =
+                            (const Float *)(src + _nj_cnk_shape_n_ini_);
+
+                        for (i = 0; i < count; i++) {
+                            SHZ_PREFETCH(p0 + 8);
+                            SHZ_PREFETCH(p1 + 8);
+                            SHZ_PREFETCH(p2 + 8);
+                            SHZ_PREFETCH(p3 + 8);
+                            shape_eval_spline(pw, p0, p1, p2, p3,
+                                              (Float *)points);
+                            p0 += SHAPE_VECTOR;
+                            p1 += SHAPE_VECTOR;
+                            p2 += SHAPE_VECTOR;
+                            p3 += SHAPE_VECTOR;
+                            points += step;
+                            shz_vec3_deref(normals) = shz_vec3_deref(src_n);
+                            normals += step;
+                            src_n += step;
+                            *colors = *src_c;
+                            colors += step;
+                            src_c += step;
+                        }
+                    } else {
+                        for (i = 0; i < count; i++) {
+                            SHZ_PREFETCH(p0 + 8);
+                            SHZ_PREFETCH(p1 + 8);
+                            SHZ_PREFETCH(p2 + 8);
+                            SHZ_PREFETCH(p3 + 8);
+                            shape_eval_spline(pw, p0, p1, p2, p3,
+                                              (Float *)points);
+                            p0 += SHAPE_VECTOR;
+                            p1 += SHAPE_VECTOR;
+                            p2 += SHAPE_VECTOR;
+                            p3 += SHAPE_VECTOR;
+                            points += step;
+                            *colors = *src_c;
+                            colors += step;
+                            src_c += step;
+                        }
+                    }
+                } else if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                    const Float *src_n =
+                        (const Float *)(src + _nj_cnk_shape_n_ini_);
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                        shape_eval_spline(pw, p0, p1, p2, p3, (Float *)points);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        p2 += SHAPE_VECTOR;
+                        p3 += SHAPE_VECTOR;
+                        points += step;
+                        shz_vec3_deref(normals) = shz_vec3_deref(src_n);
+                        normals += step;
+                        src_n += step;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                        shape_eval_spline(pw, p0, p1, p2, p3, (Float *)points);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        p2 += SHAPE_VECTOR;
+                        p3 += SHAPE_VECTOR;
+                        points += step;
+                    }
+                }
+            }
+#else
+            if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                    for (i = 0; i < count; i++) {
+                        j = i * SHAPE_VECTOR;
+                        njCnkInterpolatesSF3(
+                            (NJS_POINT3 *)&p0[j], (NJS_POINT3 *)&p1[j],
+                            (NJS_POINT3 *)&p2[j], (NJS_POINT3 *)&p3[j], point_t,
+                            (NJS_POINT3 *)points);
+                        points += _nj_cnk_shape_nextstep_;
+                        ((Float *)normals)[0] =
+                            ((Float *)src)[_nj_cnk_shape_n_ini_];
+                        ((Float *)normals)[1] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[1];
+                        ((Float *)normals)[2] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[2];
+                        normals += _nj_cnk_shape_nextstep_;
+                        *colors = csrc[_nj_cnk_shape_c_ini_];
+                        colors += _nj_cnk_shape_nextstep_;
+                        src += _nj_cnk_shape_nextstep_;
+                        csrc += _nj_cnk_shape_nextstep_;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        j = i * SHAPE_VECTOR;
+                        njCnkInterpolatesSF3(
+                            (NJS_POINT3 *)&p0[j], (NJS_POINT3 *)&p1[j],
+                            (NJS_POINT3 *)&p2[j], (NJS_POINT3 *)&p3[j], point_t,
+                            (NJS_POINT3 *)points);
+                        points += _nj_cnk_shape_nextstep_;
+                        *colors = csrc[_nj_cnk_shape_c_ini_];
+                        colors += _nj_cnk_shape_nextstep_;
+                        csrc += _nj_cnk_shape_nextstep_;
+                    }
+                }
+            } else {
+                if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                    for (i = 0; i < count; i++) {
+                        j = i * SHAPE_VECTOR;
+                        njCnkInterpolatesSF3(
+                            (NJS_POINT3 *)&p0[j], (NJS_POINT3 *)&p1[j],
+                            (NJS_POINT3 *)&p2[j], (NJS_POINT3 *)&p3[j], point_t,
+                            (NJS_POINT3 *)points);
+                        points += _nj_cnk_shape_nextstep_;
+                        ((Float *)normals)[0] =
+                            ((Float *)src)[_nj_cnk_shape_n_ini_];
+                        ((Float *)normals)[1] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[1];
+                        ((Float *)normals)[2] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[2];
+                        normals += _nj_cnk_shape_nextstep_;
+                        src += _nj_cnk_shape_nextstep_;
+                    }
+                } else {
+                    for (i = 0, m = 0; i < count; i++, m += SHAPE_VECTOR) {
+                        j = m;
+                        njCnkInterpolatesSF3(
+                            (NJS_POINT3 *)&p0[j], (NJS_POINT3 *)&p1[j],
+                            (NJS_POINT3 *)&p2[j], (NJS_POINT3 *)&p3[j], point_t,
+                            (NJS_POINT3 *)points);
+                        points += _nj_cnk_shape_nextstep_;
+                    }
+                }
+            }
+#endif
+#else
             if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
                 if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
                     for (i = 0; i < count; i++) {
@@ -315,8 +507,86 @@ void njCnkSimpleShapeLinkSplinePoint(NJS_CNK_OBJECT *object)
                     }
                 }
             }
+#endif
             break;
         case SHAPE_NORMALS:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+            /* faster: inline normal blend with hoisted strides and prefetching
+             */
+            {
+                Sint32 step = _nj_cnk_shape_nextstep_;
+                const Float *src_v =
+                    (const Float *)(src + _nj_cnk_shape_v_ini_);
+
+                if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                    const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_deref(src_v);
+                        points += step;
+                        src_v += step;
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                        *colors = *src_c;
+                        colors += step;
+                        src_c += step;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_deref(src_v);
+                        points += step;
+                        src_v += step;
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                    }
+                }
+            }
+#else
+            if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                for (i = 0, m = 0; i < count; i++, m += SHAPE_VECTOR) {
+                    ((Float *)points)[0] = ((Float *)src)[_nj_cnk_shape_v_ini_];
+                    ((Float *)points)[1] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[1];
+                    ((Float *)points)[2] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[2];
+                    points += _nj_cnk_shape_nextstep_;
+                    j = m;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[j],
+                                            (NJS_VECTOR *)&n1[j],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                    *colors = csrc[_nj_cnk_shape_c_ini_];
+                    colors += _nj_cnk_shape_nextstep_;
+                    src += _nj_cnk_shape_nextstep_;
+                    csrc += _nj_cnk_shape_nextstep_;
+                }
+            } else {
+                for (i = 0; i < count; i++) {
+                    ((Float *)points)[0] = ((Float *)src)[_nj_cnk_shape_v_ini_];
+                    ((Float *)points)[1] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[1];
+                    ((Float *)points)[2] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[2];
+                    points += _nj_cnk_shape_nextstep_;
+                    j = i * SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[j],
+                                            (NJS_VECTOR *)&n1[j],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                    src += _nj_cnk_shape_nextstep_;
+                }
+            }
+#endif
+#else
             if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
                 /* @hack spelling: m, stepped by SHAPE_VECTOR beside i, where
                  * i * SHAPE_VECTOR would do */
@@ -359,8 +629,98 @@ void njCnkSimpleShapeLinkSplinePoint(NJS_CNK_OBJECT *object)
                     src += _nj_cnk_shape_nextstep_;
                 }
             }
+#endif
             break;
         case SHAPE_POINTS + SHAPE_NORMALS:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+            /* faster: hoist Catmull-Rom weights and layout strides out of the
+             * vertex loop, evaluate inline with SH4ZAM and prefetch key
+             * streams */
+            {
+                shz_vec4_t pw = shape_catmull_rom_weights(point_t);
+                Sint32 step = _nj_cnk_shape_nextstep_;
+
+                if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                    const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                        shape_eval_spline(pw, p0, p1, p2, p3, (Float *)points);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        p2 += SHAPE_VECTOR;
+                        p3 += SHAPE_VECTOR;
+                        points += step;
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                        *colors = *src_c;
+                        colors += step;
+                        src_c += step;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                        shape_eval_spline(pw, p0, p1, p2, p3, (Float *)points);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        p2 += SHAPE_VECTOR;
+                        p3 += SHAPE_VECTOR;
+                        points += step;
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                    }
+                }
+            }
+#else
+            if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                for (i = 0; i < count; i++) {
+                    j = i * SHAPE_VECTOR;
+                    njCnkInterpolatesSF3(
+                        (NJS_POINT3 *)&p0[j], (NJS_POINT3 *)&p1[j],
+                        (NJS_POINT3 *)&p2[j], (NJS_POINT3 *)&p3[j], point_t,
+                        (NJS_POINT3 *)points);
+                    points += _nj_cnk_shape_nextstep_;
+                    k = i * SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[k],
+                                            (NJS_VECTOR *)&n1[k],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                    *colors = csrc[_nj_cnk_shape_c_ini_];
+                    colors += _nj_cnk_shape_nextstep_;
+                    csrc += _nj_cnk_shape_nextstep_;
+                }
+            } else {
+                for (i = 0, m = 0; i < count; i++, m += SHAPE_VECTOR) {
+                    j = m;
+                    njCnkInterpolatesSF3(
+                        (NJS_POINT3 *)&p0[j], (NJS_POINT3 *)&p1[j],
+                        (NJS_POINT3 *)&p2[j], (NJS_POINT3 *)&p3[j], point_t,
+                        (NJS_POINT3 *)points);
+                    points += _nj_cnk_shape_nextstep_;
+                    k = m;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[k],
+                                            (NJS_VECTOR *)&n1[k],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                }
+            }
+#endif
+#else
             if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
                 for (i = 0; i < count; i++) {
                     j = i * SHAPE_VECTOR;
@@ -399,6 +759,7 @@ void njCnkSimpleShapeLinkSplinePoint(NJS_CNK_OBJECT *object)
                     normals += _nj_cnk_shape_nextstep_;
                 }
             }
+#endif
         }
         _nj_cnk_shapelink_vlist_[_nj_mot_current_data_] = buf;
         /* @hack spelling: the end chunk's word written through a pointer sum,
@@ -568,6 +929,143 @@ void njCnkSimpleShapeLinkLinearPoint(NJS_CNK_OBJECT *object)
         default:
             return;
         case SHAPE_POINTS:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+            /* faster: inline point lerp with hoisted layout strides and
+             * prefetching; also repairs the NJD_CV uninitialized p2/p3 bug */
+            {
+                Sint32 step = _nj_cnk_shape_nextstep_;
+
+                if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                    const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
+
+                    if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                        const Float *src_n =
+                            (const Float *)(src + _nj_cnk_shape_n_ini_);
+
+                        for (i = 0; i < count; i++) {
+                            SHZ_PREFETCH(p0 + 8);
+                            SHZ_PREFETCH(p1 + 8);
+                            shz_vec3_deref(points) =
+                                shz_vec3_lerp(shz_vec3_deref(p0),
+                                              shz_vec3_deref(p1), point_t);
+                            p0 += SHAPE_VECTOR;
+                            p1 += SHAPE_VECTOR;
+                            points += step;
+                            shz_vec3_deref(normals) = shz_vec3_deref(src_n);
+                            normals += step;
+                            src_n += step;
+                            *colors = *src_c;
+                            colors += step;
+                            src_c += step;
+                        }
+                    } else {
+                        for (i = 0; i < count; i++) {
+                            SHZ_PREFETCH(p0 + 8);
+                            SHZ_PREFETCH(p1 + 8);
+                            shz_vec3_deref(points) =
+                                shz_vec3_lerp(shz_vec3_deref(p0),
+                                              shz_vec3_deref(p1), point_t);
+                            p0 += SHAPE_VECTOR;
+                            p1 += SHAPE_VECTOR;
+                            points += step;
+                            *colors = *src_c;
+                            colors += step;
+                            src_c += step;
+                        }
+                    }
+                } else if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                    const Float *src_n =
+                        (const Float *)(src + _nj_cnk_shape_n_ini_);
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_lerp(
+                            shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        points += step;
+                        shz_vec3_deref(normals) = shz_vec3_deref(src_n);
+                        normals += step;
+                        src_n += step;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_lerp(
+                            shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        points += step;
+                    }
+                }
+            }
+#else
+            if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                    for (i = 0; i < count; i++) {
+                        j = i * SHAPE_VECTOR;
+                        njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
+                                            (NJS_POINT3 *)&p1[j],
+                                            (NJS_POINT3 *)points, point_t);
+                        points += _nj_cnk_shape_nextstep_;
+                        ((Float *)normals)[0] =
+                            ((Float *)src)[_nj_cnk_shape_n_ini_];
+                        ((Float *)normals)[1] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[1];
+                        ((Float *)normals)[2] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[2];
+                        normals += _nj_cnk_shape_nextstep_;
+                        *colors = csrc[_nj_cnk_shape_c_ini_];
+                        colors += _nj_cnk_shape_nextstep_;
+                        src += _nj_cnk_shape_nextstep_;
+                        csrc += _nj_cnk_shape_nextstep_;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        j = i * SHAPE_VECTOR;
+                        njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
+                                            (NJS_POINT3 *)&p1[j],
+                                            (NJS_POINT3 *)points, point_t);
+                        points += _nj_cnk_shape_nextstep_;
+                        *colors = csrc[_nj_cnk_shape_c_ini_];
+                        colors += _nj_cnk_shape_nextstep_;
+                        csrc += _nj_cnk_shape_nextstep_;
+                    }
+                }
+            } else {
+                if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
+                    for (i = 0; i < count; i++) {
+                        j = i * SHAPE_VECTOR;
+                        njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
+                                            (NJS_POINT3 *)&p1[j],
+                                            (NJS_POINT3 *)points, point_t);
+                        points += _nj_cnk_shape_nextstep_;
+                        ((Float *)normals)[0] =
+                            ((Float *)src)[_nj_cnk_shape_n_ini_];
+                        ((Float *)normals)[1] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[1];
+                        ((Float *)normals)[2] =
+                            ((Float *)&src[_nj_cnk_shape_n_ini_])[2];
+                        normals += _nj_cnk_shape_nextstep_;
+                        src += _nj_cnk_shape_nextstep_;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        j = i * SHAPE_VECTOR;
+                        /* this side repairs the uninitialized p2/p3 defect by
+                         * blending p0 and p1 in a straight line */
+                        njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
+                                            (NJS_POINT3 *)&p1[j],
+                                            (NJS_POINT3 *)points, point_t);
+                        points += _nj_cnk_shape_nextstep_;
+                    }
+                }
+            }
+#endif
+#else
             if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
                 if (_nj_cnk_shape_n_ini_ != SHAPE_NONE) {
                     for (i = 0; i < count; i++) {
@@ -636,27 +1134,96 @@ void njCnkSimpleShapeLinkLinearPoint(NJS_CNK_OBJECT *object)
                          * words of the frame (ADD R15,R7 at 0x8c124d06 and ADD
                          * R15,R6 at 0x8c124d0a, before JSR @R3 at
                          * 0x8c124d0e) */
-#ifdef NONMATCHING
-                        /* this side repairs the defect the tag above names.
-                         * it blends p0 and p1 in a straight line, as each
-                         * other arm does */
-                        njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
-                                            (NJS_POINT3 *)&p1[j],
-                                            (NJS_POINT3 *)points, point_t);
-#else
                         /* NOLINTBEGIN(clang-diagnostic-uninitialized) */
                         njCnkInterpolatesSF3(
                             (NJS_POINT3 *)&p0[j], (NJS_POINT3 *)&p1[j],
                             (NJS_POINT3 *)&p2[j], (NJS_POINT3 *)&p3[j], point_t,
                             (NJS_POINT3 *)points);
                         /* NOLINTEND(clang-diagnostic-uninitialized) */
-#endif
                         points += _nj_cnk_shape_nextstep_;
                     }
                 }
             }
+#endif
             break;
         case SHAPE_NORMALS:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+            /* faster: inline normal blend with hoisted strides and prefetching
+             */
+            {
+                Sint32 step = _nj_cnk_shape_nextstep_;
+                const Float *src_v =
+                    (const Float *)(src + _nj_cnk_shape_v_ini_);
+
+                if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                    const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_deref(src_v);
+                        points += step;
+                        src_v += step;
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                        *colors = *src_c;
+                        colors += step;
+                        src_c += step;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_deref(src_v);
+                        points += step;
+                        src_v += step;
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                    }
+                }
+            }
+#else
+            if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                for (i = 0; i < count; i++) {
+                    ((Float *)points)[0] = ((Float *)src)[_nj_cnk_shape_v_ini_];
+                    ((Float *)points)[1] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[1];
+                    ((Float *)points)[2] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[2];
+                    points += _nj_cnk_shape_nextstep_;
+                    j = i * SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[j],
+                                            (NJS_VECTOR *)&n1[j],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                    *colors = csrc[_nj_cnk_shape_c_ini_];
+                    colors += _nj_cnk_shape_nextstep_;
+                    src += _nj_cnk_shape_nextstep_;
+                    csrc += _nj_cnk_shape_nextstep_;
+                }
+            } else {
+                for (i = 0; i < count; i++) {
+                    ((Float *)points)[0] = ((Float *)src)[_nj_cnk_shape_v_ini_];
+                    ((Float *)points)[1] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[1];
+                    ((Float *)points)[2] =
+                        ((Float *)&src[_nj_cnk_shape_v_ini_])[2];
+                    points += _nj_cnk_shape_nextstep_;
+                    j = i * SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[j],
+                                            (NJS_VECTOR *)&n1[j],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                    src += _nj_cnk_shape_nextstep_;
+                }
+            }
+#endif
+#else
             if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
                 for (i = 0; i < count; i++) {
                     /* @hack spelling: a vertex's second and third floats read
@@ -697,8 +1264,88 @@ void njCnkSimpleShapeLinkLinearPoint(NJS_CNK_OBJECT *object)
                     src += _nj_cnk_shape_nextstep_;
                 }
             }
+#endif
             break;
         case SHAPE_POINTS + SHAPE_NORMALS:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+            /* faster: inline point and normal blends with hoisted strides and
+             * prefetching */
+            {
+                Sint32 step = _nj_cnk_shape_nextstep_;
+
+                if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                    const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_lerp(
+                            shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        points += step;
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                        *colors = *src_c;
+                        colors += step;
+                        src_c += step;
+                    }
+                } else {
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_lerp(
+                            shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        points += step;
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                    }
+                }
+            }
+#else
+            if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
+                for (i = 0; i < count; i++) {
+                    j = i * SHAPE_VECTOR;
+                    njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
+                                        (NJS_POINT3 *)&p1[j],
+                                        (NJS_POINT3 *)points, point_t);
+                    points += _nj_cnk_shape_nextstep_;
+                    k = i * SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[k],
+                                            (NJS_VECTOR *)&n1[k],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                    *colors = csrc[_nj_cnk_shape_c_ini_];
+                    colors += _nj_cnk_shape_nextstep_;
+                    csrc += _nj_cnk_shape_nextstep_;
+                }
+            } else {
+                for (i = 0; i < count; i++) {
+                    j = i * SHAPE_VECTOR;
+                    njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
+                                        (NJS_POINT3 *)&p1[j],
+                                        (NJS_POINT3 *)points, point_t);
+                    points += _nj_cnk_shape_nextstep_;
+                    k = i * SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)&n0[k],
+                                            (NJS_VECTOR *)&n1[k],
+                                            (Float *)normals, normal_t);
+                    normals += _nj_cnk_shape_nextstep_;
+                }
+            }
+#endif
+#else
             if (_nj_cnk_shape_c_ini_ != SHAPE_NONE) {
                 for (i = 0; i < count; i++) {
                     j = i * SHAPE_VECTOR;
@@ -733,6 +1380,7 @@ void njCnkSimpleShapeLinkLinearPoint(NJS_CNK_OBJECT *object)
                     normals += _nj_cnk_shape_nextstep_;
                 }
             }
+#endif
         }
         _nj_cnk_shapelink_vlist_[_nj_mot_current_data_] = buf;
         /* @hack spelling: the end chunk's word written through a pointer sum,
@@ -790,6 +1438,24 @@ void njCnkMakeSimpleShapeLink(NJS_CNK_OBJECT *object)
             slot1 += SHAPE_HEAD;
             switch (type) {
             case NJD_CV:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+                /* faster: inline point lerp with hoisted rate and prefetching
+                 */
+                {
+                    Float rate = _nj_mot_current_frame_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(slot0 + 8);
+                        SHZ_PREFETCH(slot1 + 8);
+                        shz_vec3_deref(out) = shz_vec3_lerp(
+                            shz_vec3_deref(slot0), shz_vec3_deref(slot1), rate);
+                        slot0 += SHAPE_VECTOR;
+                        slot1 += SHAPE_VECTOR;
+                        out += SHAPE_VECTOR;
+                    }
+                }
+#else
                 for (i = 0; i < count; i++) {
                     njCnkInterpolatesF3((NJS_POINT3 *)slot0,
                                         (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
@@ -798,8 +1464,49 @@ void njCnkMakeSimpleShapeLink(NJS_CNK_OBJECT *object)
                     slot1 += SHAPE_VECTOR;
                     out += SHAPE_VECTOR;
                 }
+#endif
+#else
+                for (i = 0; i < count; i++) {
+                    njCnkInterpolatesF3((NJS_POINT3 *)slot0,
+                                        (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
+                                        _nj_mot_current_frame_);
+                    slot0 += SHAPE_VECTOR;
+                    slot1 += SHAPE_VECTOR;
+                    out += SHAPE_VECTOR;
+                }
+#endif
                 break;
             case NJD_CV_D8:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+                /* faster: inline point lerp with hoisted rate and prefetching
+                 */
+                {
+                    Float rate = _nj_mot_current_frame_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(slot0 + 8);
+                        SHZ_PREFETCH(slot1 + 8);
+                        shz_vec3_deref(out) = shz_vec3_lerp(
+                            shz_vec3_deref(slot0), shz_vec3_deref(slot1), rate);
+                        slot0 += SHAPE_VECTOR;
+                        out += SHAPE_VECTOR;
+                        slot1 += SHAPE_VECTOR;
+                        *out++ = *slot0++;
+                    }
+                }
+#else
+                for (i = 0; i < count; i++) {
+                    njCnkInterpolatesF3((NJS_POINT3 *)slot0,
+                                        (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
+                                        _nj_mot_current_frame_);
+                    slot0 += SHAPE_VECTOR;
+                    out += SHAPE_VECTOR;
+                    slot1 += SHAPE_VECTOR;
+                    *out++ = *slot0++;
+                }
+#endif
+#else
                 for (i = 0; i < count; i++) {
                     njCnkInterpolatesF3((NJS_POINT3 *)slot0,
                                         (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
@@ -811,8 +1518,33 @@ void njCnkMakeSimpleShapeLink(NJS_CNK_OBJECT *object)
                     slot1 += SHAPE_VECTOR;
                     *out++ = *slot0++;
                 }
+#endif
                 break;
             case NJD_CV_VN:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+                /* faster: inline point and normal blends with hoisted rate and
+                 * prefetching */
+                {
+                    Float rate = _nj_mot_current_frame_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(slot0 + 8);
+                        SHZ_PREFETCH(slot1 + 8);
+                        shz_vec3_deref(out) = shz_vec3_lerp(
+                            shz_vec3_deref(slot0), shz_vec3_deref(slot1), rate);
+                        slot0 += SHAPE_VECTOR;
+                        slot1 += SHAPE_VECTOR;
+                        out += SHAPE_VECTOR;
+                        shape_eval_normal((const Float *)slot0,
+                                          (const Float *)slot1, rate,
+                                          (Float *)out);
+                        slot0 += SHAPE_VECTOR;
+                        slot1 += SHAPE_VECTOR;
+                        out += SHAPE_VECTOR;
+                    }
+                }
+#else
                 for (i = 0; i < count; i++) {
                     njCnkInterpolatesF3((NJS_POINT3 *)slot0,
                                         (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
@@ -827,8 +1559,68 @@ void njCnkMakeSimpleShapeLink(NJS_CNK_OBJECT *object)
                     slot1 += SHAPE_VECTOR;
                     out += SHAPE_VECTOR;
                 }
+#endif
+#else
+                for (i = 0; i < count; i++) {
+                    njCnkInterpolatesF3((NJS_POINT3 *)slot0,
+                                        (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
+                                        _nj_mot_current_frame_);
+                    slot0 += SHAPE_VECTOR;
+                    slot1 += SHAPE_VECTOR;
+                    out += SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)slot0,
+                                            (NJS_VECTOR *)slot1, (Float *)out,
+                                            _nj_mot_current_frame_);
+                    slot0 += SHAPE_VECTOR;
+                    slot1 += SHAPE_VECTOR;
+                    out += SHAPE_VECTOR;
+                }
+#endif
                 break;
             case NJD_CV_VN_D8:
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+                /* faster: inline point and normal blends with hoisted rate and
+                 * prefetching */
+                {
+                    Float rate = _nj_mot_current_frame_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(slot0 + 8);
+                        SHZ_PREFETCH(slot1 + 8);
+                        shz_vec3_deref(out) = shz_vec3_lerp(
+                            shz_vec3_deref(slot0), shz_vec3_deref(slot1), rate);
+                        slot0 += SHAPE_VECTOR;
+                        slot1 += SHAPE_VECTOR;
+                        out += SHAPE_VECTOR;
+                        shape_eval_normal((const Float *)slot0,
+                                          (const Float *)slot1, rate,
+                                          (Float *)out);
+                        slot0 += SHAPE_VECTOR;
+                        out += SHAPE_VECTOR;
+                        slot1 += SHAPE_VECTOR;
+                        *out++ = *slot0++;
+                    }
+                }
+#else
+                for (i = 0; i < count; i++) {
+                    njCnkInterpolatesF3((NJS_POINT3 *)slot0,
+                                        (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
+                                        _nj_mot_current_frame_);
+                    slot0 += SHAPE_VECTOR;
+                    slot1 += SHAPE_VECTOR;
+                    out += SHAPE_VECTOR;
+                    njCnkInterpolatesNormal((NJS_VECTOR *)slot0,
+                                            (NJS_VECTOR *)slot1, (Float *)out,
+                                            _nj_mot_current_frame_);
+                    slot0 += SHAPE_VECTOR;
+                    out += SHAPE_VECTOR;
+                    slot1 += SHAPE_VECTOR;
+                    *out = *slot0++;
+                    out++;
+                }
+#endif
+#else
                 for (i = 0; i < count; i++) {
                     njCnkInterpolatesF3((NJS_POINT3 *)slot0,
                                         (NJS_POINT3 *)slot1, (NJS_POINT3 *)out,
@@ -849,6 +1641,7 @@ void njCnkMakeSimpleShapeLink(NJS_CNK_OBJECT *object)
                     *out = *slot0++;
                     out++;
                 }
+#endif
                 break;
             default:
                 /* @hack spelling: a goto to the draw, where the draw in this

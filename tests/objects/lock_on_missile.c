@@ -173,6 +173,10 @@ void njRotateY(NJS_MATRIX *m, Angle angle)
 void njRotateZ(NJS_MATRIX *m, Angle angle)
 {
 }
+void shz_xmtrx_rotate_yzx_u16(unsigned short y, unsigned short z,
+                              unsigned short x)
+{
+}
 Sint32 njSetTexture(NJS_TEXLIST *textures)
 {
     return 0;

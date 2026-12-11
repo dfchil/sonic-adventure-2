@@ -26,8 +26,74 @@ void njPtclSpriteEnd(void)
     njSetkmPointer();
 }
 
-/* clang-format off */
 #ifdef DREAMCAST
+#ifdef NONMATCHING
+#include <kamui.h>
+#include <machine.h>
+#include <sh4zam/shz_mem.h>
+
+/* faster: replace the per-sprite FDIV with shz_invf_fsrra (view.z >=
+ * _nj_near_clip_ > 0 is guaranteed by the clip test), transform with SH4ZAM's
+ * XMTRX helper, hoist screen/clip globals out of the loop, and prefetch the
+ * next point ahead */
+#define PTCL_SPRITE_WORDS 16
+#define PTCL_SPRITE_UV0 0x00003f80U
+#define PTCL_SPRITE_UV1 0x00000000U
+#define PTCL_SPRITE_UV2 0x3f800000U
+
+void njPtclDrawSprite(NJS_POINT3 *p, Sint32 n, Float w, Float h)
+{
+    Float near_clip = _nj_near_clip_;
+    Float far_clip = _nj_far_clip_;
+    Float dist = _nj_screen_.dist;
+    Float scale_x = dist * _nj_scr_aspect_x_;
+    Float scale_y = dist * _nj_scr_aspect_y_;
+    Float cx = _nj_screen_.cx;
+    Float cy = _nj_screen_.cy;
+    Float w_dist = w * dist;
+    Float h_dist = h * dist;
+    Float *sq = (Float *)_nj_ptcl_sq_ptr_;
+    shz_vec3_t view;
+    Float depth;
+    Float x;
+    Float y;
+    Float hw;
+    Float hh;
+
+    for (; n > 0; n--, p++) {
+        SHZ_PREFETCH(p + 1);
+        view = shz_xmtrx_transform_point3(zam_load_vec3(p));
+        if (near_clip > view.z || view.z > far_clip) {
+            continue;
+        }
+        depth = shz_invf_fsrra(view.z);
+        x = (view.x * scale_x * depth) + cx;
+        y = (view.y * scale_y * depth) + cy;
+        hw = w_dist * depth;
+        hh = h_dist * depth;
+        *(Uint32 *)&sq[0] = KM_VERTEXPARAM_ENDOFSTRIP;
+        sq[1] = x - hw;
+        sq[2] = y + hh;
+        sq[3] = depth;
+        sq[4] = x - hw;
+        sq[5] = y - hh;
+        sq[6] = depth;
+        sq[7] = x + hw;
+        prefetch(sq);
+        sq[8] = y - hh;
+        sq[9] = depth;
+        sq[10] = x + hw;
+        sq[11] = y + hh;
+        *(Uint32 *)&sq[13] = PTCL_SPRITE_UV0;
+        *(Uint32 *)&sq[14] = PTCL_SPRITE_UV1;
+        *(Uint32 *)&sq[15] = PTCL_SPRITE_UV2;
+        prefetch(&sq[8]);
+        sq += PTCL_SPRITE_WORDS;
+    }
+    _nj_ptcl_sq_ptr_ = (Uint32 *)sq;
+}
+#else
+/* clang-format off */
 /* FTRV transforms each point in FV0 by XMTRX. FLDI1 then sets FR3 back to 1,
  * so FDIV makes 1 / z whatever XMTRX's last column holds. 1 / z is the depth
  * of the sprite's corners. w and h scale by the screen's distance over z.
@@ -171,5 +237,6 @@ void njPtclDrawSprite(NJS_POINT3 *p, Sint32 n, Float w, Float h)
 ?u1_v0:
         .DATA.L     H'3F800000
 }
-#endif
 /* clang-format on */
+#endif
+#endif

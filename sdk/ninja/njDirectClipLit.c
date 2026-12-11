@@ -30,6 +30,43 @@
 
 #ifdef DREAMCAST
 
+#ifdef NONMATCHING
+/* faster: compute the edge crossing and corner projection in C with SH4ZAM's
+ * FSRRA reciprocal in place of the shipped inline assembly's FDIVs; the edge
+ * corners straddle z = 1 so |1 - first->z| / |second->z - first->z| keeps the
+ * exact sign of the ratio */
+void njDirectClipAdjust(const struct direct_lit_corner *first,
+                        const struct direct_lit_corner *second,
+                        struct direct_lit_screen_vertex *out,
+                        const Float *screen)
+{
+    Float t = shz_fabsf(1.0F - first->z) * shz_invf_fsrra(second->z - first->z);
+
+    out->x =
+        ((first->x + (t * (second->x - first->x))) * screen[0]) + screen[2];
+    out->y =
+        ((first->y + (t * (second->y - first->y))) * screen[1]) + screen[3];
+    out->inverse_z = 1.0F;
+    out->intensity =
+        first->intensity + (t * (second->intensity - first->intensity));
+    out->u = first->u + (t * (second->u - first->u));
+    out->v = first->v + (t * (second->v - first->v));
+}
+
+void njDirectClipAdjust2(const struct direct_lit_corner *corner,
+                         struct direct_lit_screen_vertex *out,
+                         const Float *screen)
+{
+    Float inv_z = shz_invf_fsrra(corner->z);
+
+    out->x = ((corner->x * screen[0]) * inv_z) + screen[2];
+    out->y = ((corner->y * screen[1]) * inv_z) + screen[3];
+    out->inverse_z = inv_z;
+    out->intensity = corner->intensity;
+    out->u = corner->u;
+    out->v = corner->v;
+}
+#else
 /* clang-format off */
 /* @asm epilogue: dead-return, SHC's RTS at 0x8c1272d8 follows the body's own
  * at 0x8c1272d2 */
@@ -134,6 +171,7 @@ void njDirectClipAdjust2(const struct direct_lit_corner *corner,
 {
     project_corner(corner, out, screen);
 }
+#endif
 
 /* clang-format off */
 /* @asm operand: fipr-registers, FIPR FV0,FV4 at 0x8c127326 takes the
@@ -574,3 +612,81 @@ void njDirectDrawObject(NJS_DIRECT_HEAD *model)
         (Uint32 *)(((Uint32)trans_queue & SQ_OFFSET) | trans_base);
     njSetkmPointer();
 }
+
+#ifdef NONMATCHING
+/* faster: batch direct draws across world_land_draw_entries so njGetkmPointer,
+ * njSetkmPointer and QACR0/QACR1 writes are hoisted outside the per-chunk
+ * loop */
+static Uint32 direct_batch_opaque_base;
+static Uint32 direct_batch_opaque_area;
+static Uint32 *direct_batch_opaque_queue;
+static Uint32 direct_batch_trans_base;
+static Uint32 direct_batch_trans_area;
+static Uint32 *direct_batch_trans_queue;
+static Uint32 direct_batch_qacr;
+
+void njDirectDrawBegin(void)
+{
+    Uint32 address;
+
+    njGetkmPointer();
+    address = (Uint32)_nj_parameterkm_.opaque;
+    direct_batch_opaque_base = address & ~SQ_OFFSET;
+    direct_batch_opaque_area = (address >> QACR_AREA_SHIFT) & QACR_AREA;
+    direct_batch_opaque_queue = SQ_ADDRESS(address);
+    address = (Uint32)_nj_parameterkm_.trans;
+    direct_batch_trans_base = address & ~SQ_OFFSET;
+    direct_batch_trans_area = (address >> QACR_AREA_SHIFT) & QACR_AREA;
+    direct_batch_trans_queue = SQ_ADDRESS(address);
+    direct_batch_qacr = ~0U;
+}
+
+void njDirectDrawObjectBatched(NJS_DIRECT_HEAD *model)
+{
+    void *cursor;
+    Sint32 visibility;
+    struct direct_lighting *light = &direct_light;
+    NJS_DIRECT_HEAD *head = model;
+    Uint32 *opaque_queue = direct_batch_opaque_queue;
+    Uint32 *trans_queue = direct_batch_trans_queue;
+    Uint32 qacr = direct_batch_qacr;
+
+    do {
+        visibility = njDirectClip((Float *)head, (Float *)&direct_clip);
+        if (visibility != 0) {
+            cursor = head + 1;
+            if (head->nOP) {
+                if (qacr != direct_batch_opaque_area) {
+                    qacr = direct_batch_opaque_area;
+                    *(volatile Uint32 *)&QACR0 = qacr;
+                    *(volatile Uint32 *)&QACR1 = qacr;
+                }
+                DRAW_LIST(light, opaque_queue, head->nOP);
+            }
+            if (head->nTR) {
+                if (qacr != direct_batch_trans_area) {
+                    qacr = direct_batch_trans_area;
+                    *(volatile Uint32 *)&QACR0 = qacr;
+                    *(volatile Uint32 *)&QACR1 = qacr;
+                }
+                DRAW_LIST(light, trans_queue, head->nTR);
+            }
+        }
+        head = head->next;
+    } while (head);
+    direct_batch_opaque_queue = opaque_queue;
+    direct_batch_trans_queue = trans_queue;
+    direct_batch_qacr = qacr;
+}
+
+void njDirectDrawEnd(void)
+{
+    _nj_parameterkm_.opaque =
+        (Uint32 *)(((Uint32)direct_batch_opaque_queue & SQ_OFFSET) |
+                   direct_batch_opaque_base);
+    _nj_parameterkm_.trans =
+        (Uint32 *)(((Uint32)direct_batch_trans_queue & SQ_OFFSET) |
+                   direct_batch_trans_base);
+    njSetkmPointer();
+}
+#endif

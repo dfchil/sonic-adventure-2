@@ -238,6 +238,8 @@ ZAM_INLINE void zam_njScale(NJS_MATRIX *m, Float sx, Float sy, Float sz)
     }
     shz_mat4x4_scale((shz_mat4x4_t *)m, sx, sy, sz);
 }
+ZAM_ASSERT_COMPATIBLE(njScale);
+#define njScale(m, sx, sy, sz) zam_njScale(m, sx, sy, sz)
 
 /* zam_njScale by v's x, y and z */
 ZAM_INLINE void zam_njScaleV(NJS_MATRIX *m, NJS_VECTOR *v)
@@ -246,6 +248,8 @@ ZAM_INLINE void zam_njScaleV(NJS_MATRIX *m, NJS_VECTOR *v)
 
     zam_njScale(m, by.x, by.y, by.z);
 }
+ZAM_ASSERT_COMPATIBLE(njScaleV);
+#define njScaleV(m, v) zam_njScaleV(m, v)
 
 /* SH4ZAM's scale takes one FMUL for each element of XMTRX's rows 0 to 2. the
  * element is FMUL's Rn, and its row's factor is Rm, as in the shipped body */
@@ -256,22 +260,49 @@ ZAM_INLINE void zam_njScaleEx(NJS_VECTOR *v)
 ZAM_ASSERT_COMPATIBLE(njScaleEx);
 #define njScaleEx(v) zam_njScaleEx(v)
 
+/* a null md multiplies ms before XMTRX here. any other md calls the body,
+ * which keeps XMTRX */
+ZAM_INLINE void zam_njMultiMatrix(NJS_MATRIX *md, NJS_MATRIX *ms)
+{
+    if (md == NULL) {
+        shz_xmtrx_apply_4x4((const shz_mat4x4_t *)ms);
+    } else {
+        (njMultiMatrix)(md, ms);
+    }
+}
+ZAM_ASSERT_COMPATIBLE(njMultiMatrix);
+#define njMultiMatrix(md, ms) zam_njMultiMatrix(md, ms)
+
 /* the helper turns XMTRX in the shipped body's order. it turns about z, y and
  * x, or about y, x and z where lv is above 0. so a point takes the turns in the
- * reverse order, as ninja.h says. SH4ZAM makes the three turns in one, from
- * one batch of FSCAs and three FTRVs, where the shipped body makes them one at
- * a time and skips an Angle of 0. the turn ends with FPSCR.FR flipped, which
- * GCC's code doesn't read */
+ * reverse order, as ninja.h says. zero angles return immediately, a single
+ * non-zero axis runs one FSCA and two FTRVs without FRCHG or FR12-15 spills,
+ * and two or three non-zero axes run SH4ZAM's fused turn */
 ZAM_INLINE_FLAT void zam_njRotateEx(Angle *ang, Sint32 lv)
 {
-    Angle x = ang[0];
-    Angle y = ang[1];
-    Angle z = ang[2];
+    uint16_t x = (uint16_t)ang[0];
+    uint16_t y = (uint16_t)ang[1];
+    uint16_t z = (uint16_t)ang[2];
 
+    if ((x | y | z) == 0) {
+        return;
+    }
+    if ((y | z) == 0) {
+        shz_xmtrx_rotate_x_u16(x);
+        return;
+    }
+    if ((x | z) == 0) {
+        shz_xmtrx_rotate_y_u16(y);
+        return;
+    }
+    if ((x | y) == 0) {
+        shz_xmtrx_rotate_z_u16(z);
+        return;
+    }
     if (lv > 0) {
-        shz_xmtrx_rotate_yxz_u16((uint16_t)y, (uint16_t)x, (uint16_t)z);
+        shz_xmtrx_rotate_yxz_u16(y, x, z);
     } else {
-        shz_xmtrx_rotate_zyx_u16((uint16_t)z, (uint16_t)y, (uint16_t)x);
+        shz_xmtrx_rotate_zyx_u16(z, y, x);
     }
 }
 ZAM_ASSERT_COMPATIBLE(njRotateEx);
@@ -347,15 +378,28 @@ ZAM_ASSERT_COMPATIBLE(njGetTranslation);
 /* the dot product of v1 and v2, by SH4ZAM's */
 ZAM_INLINE Float zam_njInnerProduct(NJS_VECTOR *v1, NJS_VECTOR *v2)
 {
-    return shz_vec3_dot(shz_vec3_deref(v1), shz_vec3_deref(v2));
+    return shz_vec3_dot(zam_load_vec3(v1), zam_load_vec3(v2));
 }
 ZAM_ASSERT_COMPATIBLE(njInnerProduct);
 #define njInnerProduct(v1, v2) zam_njInnerProduct(v1, v2)
 
+/* v1 cross v2, stored in ov, returning ov's length. callers that discard the
+ * return value let GCC dead-code-eliminate the square root */
+ZAM_INLINE Float zam_njOuterProduct(NJS_VECTOR *v1, NJS_VECTOR *v2,
+                                    NJS_VECTOR *ov)
+{
+    shz_vec3_t out = shz_vec3_cross(zam_load_vec3(v1), zam_load_vec3(v2));
+
+    zam_store_vec3(ov, out);
+    return shz_vec3_magnitude(out);
+}
+ZAM_ASSERT_COMPATIBLE(njOuterProduct);
+#define njOuterProduct(v1, v2, ov) zam_njOuterProduct(v1, v2, ov)
+
 /* v's length, by SH4ZAM's: FSQRT of the sum of its squares */
 ZAM_INLINE Float zam_njScalor(NJS_VECTOR *v)
 {
-    return shz_vec3_magnitude(shz_vec3_deref(v));
+    return shz_vec3_magnitude(zam_load_vec3(v));
 }
 ZAM_ASSERT_COMPATIBLE(njScalor);
 #define njScalor(v) zam_njScalor(v)
@@ -363,7 +407,7 @@ ZAM_ASSERT_COMPATIBLE(njScalor);
 /* the square of v's length, by SH4ZAM's */
 ZAM_INLINE Float zam_njScalor2(NJS_VECTOR *v)
 {
-    return shz_vec3_magnitude_sqr(shz_vec3_deref(v));
+    return shz_vec3_magnitude_sqr(zam_load_vec3(v));
 }
 ZAM_ASSERT_COMPATIBLE(njScalor2);
 #define njScalor2(v) zam_njScalor2(v)
@@ -410,10 +454,9 @@ ZAM_ASSERT_COMPATIBLE(njCalcVector);
 #define ZAM_SAME_POINT 0.025F
 ZAM_INLINE Float zam_njDistanceP2P(NJS_POINT3 *p1, NJS_POINT3 *p2)
 {
-    Float d2 =
-        shz_vec3_distance_sqr(shz_vec3_deref(&p1->x), shz_vec3_deref(&p2->x));
+    Float d2 = shz_vec3_distance_sqr(zam_load_vec3(p1), zam_load_vec3(p2));
 
-    return d2 < ZAM_SAME_POINT ? 0.0F : shz_sqrtf(d2);
+    return d2 < ZAM_SAME_POINT ? 0.0F : shz_sqrtf_fsrra(d2);
 }
 ZAM_ASSERT_COMPATIBLE(njDistanceP2P);
 #define njDistanceP2P(p1, p2) zam_njDistanceP2P(p1, p2)

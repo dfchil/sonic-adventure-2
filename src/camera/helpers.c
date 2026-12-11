@@ -135,6 +135,17 @@ static void look_vector(struct angles *ang, NJS_VECTOR *out)
 
 void look_vector_xy(struct angles *ang, NJS_VECTOR *out)
 {
+#ifdef NONMATCHING
+    /* faster: rotate (0, 0, -1) about x then y using two shz_sincosu16 calls
+     * instead of pushing/popping XMTRX */
+    shz_sincos_t sx = shz_sincosu16((Uint16)ang->x);
+    shz_sincos_t sy = shz_sincosu16((Uint16)ang->y);
+
+    out->x = -sx.cos * sy.sin;
+    out->y = sx.sin;
+    out->z = -sx.cos * sy.cos;
+    return;
+#endif
     out->x = 0.0F;
     out->y = 0.0F;
     out->z = -1.0F;

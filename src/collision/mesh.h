@@ -88,6 +88,26 @@ Float vector_length2(Float x, Float y, Float z);
  * image calls mesh_point_distance2_across */
 Float mesh_point_distance2(const NJS_POINT3 *from, const NJS_POINT3 *to);
 Float mesh_point_distance2_across(const NJS_POINT3 *from, const NJS_POINT3 *to);
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+/* faster: inline vector_length2 and mesh_point_distance2 via SH4ZAM FIPR so
+ * the O(N^2) collision broadphase avoids out-of-line .src calls per pair */
+ZAM_INLINE Float zam_vector_length2(Float x, Float y, Float z)
+{
+    return shz_mag_sqr3f(x, y, z);
+}
+ZAM_ASSERT_COMPATIBLE(vector_length2);
+#define vector_length2(x, y, z) zam_vector_length2(x, y, z)
+
+ZAM_INLINE Float zam_mesh_point_distance2(const NJS_POINT3 *from,
+                                          const NJS_POINT3 *to)
+{
+    return shz_vec3_distance_sqr(zam_load_vec3(from), zam_load_vec3(to));
+}
+ZAM_ASSERT_COMPATIBLE(mesh_point_distance2);
+#define mesh_point_distance2(from, to) zam_mesh_point_distance2(from, to)
+#endif
+#endif
 /* transform point in place by XMTRX, the matrix in the FPU's back bank,
  * translation included. no image calls it */
 void matrix_calc_point(NJS_POINT3 *point);

@@ -3172,6 +3172,17 @@ void turn_zxy(Angle angx, Angle angy, Angle angz)
     shz_xmtrx_rotate_zxy_u16((uint16_t)angz, (uint16_t)angx, (uint16_t)angy);
 }
 
+void turn_yzx(Angle angx, Angle angy, Angle angz)
+{
+    shz_xmtrx_rotate_yzx_u16((uint16_t)angy, (uint16_t)angz, (uint16_t)angx);
+}
+
+void init_yzx(Angle angx, Angle angy, Angle angz)
+{
+    shz_xmtrx_init_rotation_yzx_u16((uint16_t)angy, (uint16_t)angz,
+                                    (uint16_t)angx);
+}
+
 void invert_rigid(void)
 {
     shz_xmtrx_invert_rigid();
@@ -3282,6 +3293,32 @@ class TurnedUnitMatrices(unittest.TestCase):
                 with self.subTest(level=level, case=case, angles=(angx, angy, angz)):
                     got = self.compiled_call(level, 'turn_zxy', xmtrx, fr, [angx, angy, angz])
                     self.assert_near(got, want, scale, scale)
+
+    def test_fused_turn_about_y_z_and_x_comes_near_the_images_three_turns(self):
+        for case in range(TURNED_CASES):
+            fr = case % 2
+            xmtrx = [self.float_bits(100.0) for _ in range(16)]
+            angx, angy, angz = self.angle(), self.angle(), self.angle()
+            want = self.turned(xmtrx, fr, (('sdk/ninja/njRotateY.c', angy), ('sdk/ninja/njRotateZ.c', angz),
+                                           ('sdk/ninja/njRotateX.c', angx)))
+            scale = max(1.0, *(abs(host(word)) for word in xmtrx))
+            for level in LEVELS:
+                with self.subTest(level=level, case=case, angles=(angx, angy, angz)):
+                    got = self.compiled_call(level, 'turn_yzx', xmtrx, fr, [angx, angy, angz])
+                    self.assert_near(got, want, scale, scale)
+
+    def test_fused_init_about_y_z_and_x_comes_near_the_images_three_turns(self):
+        for case in range(TURNED_CASES):
+            fr = case % 2
+            unit = [ONE if i % 5 == 0 else 0 for i in range(16)]
+            xmtrx = [self.float_bits(100.0) for _ in range(16)]
+            angx, angy, angz = self.angle(), self.angle(), self.angle()
+            want = self.turned(unit, fr, (('sdk/ninja/njRotateY.c', angy), ('sdk/ninja/njRotateZ.c', angz),
+                                          ('sdk/ninja/njRotateX.c', angx)))
+            for level in LEVELS:
+                with self.subTest(level=level, case=case, angles=(angx, angy, angz)):
+                    got = self.compiled_call(level, 'init_yzx', xmtrx, fr, [angx, angy, angz])
+                    self.assert_near(got, want, 1.0, 1.0)
 
     def test_rigid_inverse_comes_near_the_images_inverse_of_a_zones_matrix_and_of_its_inverse(self):
         for case in range(TURNED_CASES):

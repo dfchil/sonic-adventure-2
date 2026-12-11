@@ -22,6 +22,11 @@
  * gain at the camera's 70 degree view, from 41 degrees off its middle to
  * 47 */
 #define WIDE_VIEW_GAIN ((Angle)(6 * ANGLE_PER_DEGREE))
+#ifdef NONMATCHING
+/* faster: cos^2(50 deg) and cos^2(56 deg) for sphere_out_of_view's cone test */
+#define VIEW_COS2 0.41317591F
+#define WIDE_VIEW_COS2 0.31269670F
+#endif
 /* the squared distance from the camera, plus the radius squared, below which
  * a sphere is in view */
 #define VIEW_NEAR_DISTANCE2 2500.0F
@@ -99,6 +104,29 @@ void draw_line_facing(const struct angles *ang, const NJS_POINT3 *pos,
 
 Bool sphere_out_of_view(const NJS_POINT3 *center, Float radius)
 {
+#ifdef NONMATCHING
+    /* faster: test the view cone by squared cosine against dot^2 and reuse the
+     * squared distance, avoiding two normalizations, acosf and a dead cross
+     * product; under 16:9 the cone widens by WIDE_VIEW_GAIN */
+    const struct camera_place *camera = camera_views[camera_current_index];
+    shz_vec3_t to_center = shz_vec3_sub(
+        shz_vec3_init(center->x, center->y, center->z),
+        shz_vec3_init(camera->pos.x, camera->pos.y, camera->pos.z));
+    shz_vec3_t view =
+        shz_vec3_init(camera->dir.x, camera->dir.y, camera->dir.z);
+    Float len_sq = shz_vec3_magnitude_sqr(to_center);
+    Float view_sq = shz_vec3_magnitude_sqr(view);
+    Float dot = shz_vec3_dot(to_center, view);
+    Float cos_sq = port_wide ? WIDE_VIEW_COS2 : VIEW_COS2;
+
+    if (dot > 0.0F && (dot * dot) > (cos_sq * len_sq * view_sq)) {
+        return FALSE;
+    }
+    if (len_sq + (radius * radius) < VIEW_NEAR_DISTANCE2) {
+        return FALSE;
+    }
+    return TRUE;
+#else
     NJS_VECTOR to_center;
     NJS_VECTOR view;
     /* @hack redundant: 12 bytes nothing reads or writes */
@@ -108,13 +136,7 @@ Bool sphere_out_of_view(const NJS_POINT3 *center, Float radius)
     njUnitVector(&view);
     vector_diff(center, &camera_views[camera_current_index]->pos, &to_center);
     njUnitVector(&to_center);
-#ifdef NONMATCHING
-    /* this side's cone gains what the picture's corners gain under 16:9 */
-    if (vector_angle(&to_center, &view, NULL) <
-        VIEW_ANGLE + (port_wide ? WIDE_VIEW_GAIN : 0)) {
-#else
     if (vector_angle(&to_center, &view, NULL) < VIEW_ANGLE) {
-#endif
         return FALSE;
     }
     vector_diff(center, &camera_views[camera_current_index]->pos, &to_center);
@@ -122,4 +144,5 @@ Bool sphere_out_of_view(const NJS_POINT3 *center, Float radius)
         return FALSE;
     }
     return TRUE;
+#endif
 }

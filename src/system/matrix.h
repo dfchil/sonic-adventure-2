@@ -31,4 +31,31 @@ void matrix_multiply_after_pairs(const NJS_MATRIX *matrix);
  * or FALSE, changing nothing, where the stack is full */
 Bool matrix_push_unit(void);
 
+#ifdef DREAMCAST
+#ifdef NONMATCHING
+/* faster: inline SH4ZAM XMTRX loads and multiplies at each call site;
+ * src/system/matrix.c undefines these macros to emit the callable symbols */
+ZAM_INLINE void zam_matrix_set(const NJS_MATRIX *matrix)
+{
+    shz_xmtrx_load_4x4((const shz_mat4x4_t *)matrix);
+}
+ZAM_ASSERT_COMPATIBLE(matrix_set);
+#define matrix_set(matrix) zam_matrix_set(matrix)
+
+ZAM_INLINE void zam_matrix_multiply_before(const NJS_MATRIX *matrix)
+{
+    shz_xmtrx_apply_4x4((const shz_mat4x4_t *)matrix);
+}
+ZAM_ASSERT_COMPATIBLE(matrix_multiply_before);
+#define matrix_multiply_before(matrix) zam_matrix_multiply_before(matrix)
+
+ZAM_INLINE void zam_matrix_multiply_after(const NJS_MATRIX *matrix)
+{
+    shz_xmtrx_apply_reverse_4x4((const shz_mat4x4_t *)matrix);
+}
+ZAM_ASSERT_COMPATIBLE(matrix_multiply_after);
+#define matrix_multiply_after(matrix) zam_matrix_multiply_after(matrix)
+#endif
+#endif
+
 #endif

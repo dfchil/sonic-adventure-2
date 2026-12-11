@@ -12,6 +12,20 @@
 #define GREEN_SHIFT 8
 #define BLUE_SHIFT 0
 
+#ifdef NONMATCHING
+/* faster: wrap key indices in [0, nbkeys) without software integer division
+ * (__udivsi3_i4i) */
+static inline Uint32 key_next(Uint32 index, Uint32 nb)
+{
+    return (index + 1U < nb) ? (index + 1U) : 0U;
+}
+
+static inline Uint32 key_prev(Uint32 index, Uint32 nb)
+{
+    return (index > 0U) ? (index - 1U) : (nb - 1U);
+}
+#endif
+
 /* the member exports these functions, though no header of the SDK declares
  * them */
 /* NOLINTBEGIN(misc-use-internal-linkage) */
@@ -47,6 +61,24 @@ Sint32 _nj_cnk_shape_c_ini_;
 Float njCnkGetSplineKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
                            void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nbkeys software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    Uint32 next_i = key_next(index, nbkeys);
+    NJS_MKEY_P *before = &key[key_prev(index, nbkeys)];
+    NJS_MKEY_P *at = &key[index];
+    NJS_MKEY_P *next = &key[next_i];
+    NJS_MKEY_P *after = &key[key_next(next_i, nbkeys)];
+    Sint32 span = (Sint32)(next->keyframe - at->keyframe);
+    Float dt = _nj_shape_data_info_.frame - (Float)at->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = before->key;
+    out[1] = at->key;
+    out[2] = next->key;
+    out[3] = after->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -57,26 +89,32 @@ Float njCnkGetSplineKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - at->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shape_data_info_.frame - (Float)at->keyframe,
-                       divisor[(Sint32)(next->keyframe - at->keyframe) > 0]);
-#else
     t = (_nj_shape_data_info_.frame - (Float)at->keyframe) /
         divisor[(Sint32)(next->keyframe - at->keyframe) > 0];
-#endif
     out[0] = before->key;
     out[1] = at->key;
     out[2] = next->key;
     out[3] = after->key;
     return t;
+#endif
 }
 
 Float njCnkGetLinearKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
                            void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nbkeys software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    NJS_MKEY_P *at = &key[index];
+    NJS_MKEY_P *next = &key[key_next(index, nbkeys)];
+    Sint32 span = (Sint32)(next->keyframe - at->keyframe);
+    Float dt = _nj_shape_data_info_.frame - (Float)at->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = at->key;
+    out[1] = next->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -85,24 +123,30 @@ Float njCnkGetLinearKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - at->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shape_data_info_.frame - (Float)at->keyframe,
-                       divisor[(Sint32)(next->keyframe - at->keyframe) > 0]);
-#else
     t = (_nj_shape_data_info_.frame - (Float)at->keyframe) /
         divisor[(Sint32)(next->keyframe - at->keyframe) > 0];
-#endif
     out[0] = at->key;
     out[1] = next->key;
     return t;
+#endif
 }
 
 Float njCnkGetLinearKFdataU(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
                             void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nbkeys software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    NJS_MKEY_P *at = &key[index];
+    NJS_MKEY_P *next = &key[key_next(index, nbkeys)];
+    Sint32 span = (Sint32)(next->keyframe - at->keyframe);
+    Float dt = _nj_shape_data_info_.frame - (Float)at->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = at->key;
+    out[1] = next->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -111,24 +155,43 @@ Float njCnkGetLinearKFdataU(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - at->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shape_data_info_.frame - (Float)at->keyframe,
-                       divisor[(Sint32)(next->keyframe - at->keyframe) > 0]);
-#else
     t = (_nj_shape_data_info_.frame - (Float)at->keyframe) /
         divisor[(Sint32)(next->keyframe - at->keyframe) > 0];
-#endif
     out[0] = at->key;
     out[1] = next->key;
     return t;
+#endif
 }
 
 void njCnkInterpolatesColor(NJS_COLOR *c1, NJS_COLOR *c2, NJS_COLOR *out,
                             Float rate)
 {
+#ifdef NONMATCHING
+    /* faster: 8-bit fixed-point SWAR lerp (c1 * (256 - w) + c2 * w) >> 8
+     * replaces 8 int<->float conversions per vertex */
+    Sint32 wi = (Sint32)(rate * 256.0F);
+    Uint32 w;
+    Uint32 w1;
+    Uint32 rb;
+    Uint32 ag;
+
+    if (wi < 0) {
+        w = 0U;
+    } else if (wi > 256) {
+        w = 256U;
+    } else {
+        w = (Uint32)wi;
+    }
+    w1 = 256U - w;
+    rb =
+        ((((c1->color & 0x00ff00ffU) * w1) + ((c2->color & 0x00ff00ffU) * w)) >>
+         8) &
+        0x00ff00ffU;
+    ag = ((((c1->color >> 8) & 0x00ff00ffU) * w1) +
+          (((c2->color >> 8) & 0x00ff00ffU) * w)) &
+         0xff00ff00U;
+    out->color = ag | rb;
+#else
     Uint32 a;
     Uint32 r;
     Uint32 g;
@@ -144,6 +207,7 @@ void njCnkInterpolatesColor(NJS_COLOR *c1, NJS_COLOR *c2, NJS_COLOR *out,
                  ((Float)((c2->color >> BLUE_SHIFT) & 0xff) * rate));
     out->color = ((a & 0xff) << ALPHA_SHIFT) | ((r & 0xff) << RED_SHIFT) |
                  ((g & 0xff) << GREEN_SHIFT) | ((b & 0xff) << BLUE_SHIFT);
+#endif
 }
 
 void njCnkInterpolatesF3(NJS_POINT3 *p1, NJS_POINT3 *p2, NJS_POINT3 *out,

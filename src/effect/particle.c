@@ -752,11 +752,12 @@ static void particle_draw_all(void)
             /* this side repairs the bug tagged above: skip a moved particle
              * whose point.z is 0 instead of dividing by 0. where nothing moved
              * z, z was point.z, which the test of NEAR_Z holds positive, so
-             * quad.z, FSRRA's reciprocal of it, stands for 1 / point.z */
+             * quad.z, FSRRA's reciprocal of it, stands for 1 / point.z; where z
+             * moved, shz_invf uses FSRRA while keeping point.z's sign */
             if (moved && point.z == 0.0F) {
                 continue;
             }
-            inv_z = moved ? 1.0F / point.z : quad.z;
+            inv_z = moved ? shz_invf(point.z) : quad.z;
 #else
             inv_z = 1.0F / point.z;
 #endif

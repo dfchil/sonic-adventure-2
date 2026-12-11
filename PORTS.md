@@ -34,7 +34,7 @@ With the default `SH_ELF=tools/sh-elf`, make downloads stock GCC 16.2.0, binutil
 
 ## Flags and warnings
 
-[`config/gcc.mk`](config/gcc.mk) builds most C at `-Os` to fit the retail memory map. `GCC_HOT` selects `-O2` for hot per-frame loops (vertices, polygons, particles, objects, collisions and their math); `-O3` previously grew `1ST_READ.BIN` past the sectors the retail disc allocates it. Sources built with SHC's `-optimize=0` take `-O0` under GCC unless `GCC_DRAWN` overrides them (draw-only sources that would otherwise link unoptimized copies of SH4ZAM's inline helpers).
+[`config/gcc.mk`](config/gcc.mk) builds most C at `-Os` to fit the retail memory map. `GCC_HOT` selects `-O2` for hot per-frame loops (vertices, polygons, particles, objects, collisions and their math); `-O3` previously grew `1ST_READ.BIN` past the sectors the retail disc allocates it. Only sources in `GCC_NOOPT` (`sdk/backup/rfiber.c`, which keeps non-volatile locals across `setjmp`/`longjmp`) compile at `-O0`.
 
 GCC compiles the port's C as GNU C17 with `NDEBUG` defined and ignores SHC's `#pragma inline` and `#pragma section` (so modem constructor and destructor tables stay in `.data`). Warnings from GNU as or GCC fail the build, including LTO-time diagnostics. Where inlining makes GCC warn about a local that every reachable game path sets, the non-matching branch initializes the local first.
 
@@ -83,7 +83,7 @@ Port-written GNU `asm` statements must disclose exactly what they read, write an
 
 ## SH4ZAM and the runtime
 
-The port pins [SH4ZAM at `4fb8aa0`](https://github.com/gyrovorbis/sh4zam/tree/4fb8aa074384826069528b5c767720c008f88c80) (v0.11.0 plus the `shz_vec3_dot3` stale-`FR3` fix, [#97](https://github.com/gyrovorbis/sh4zam/pull/97)). Make stages files under `tools/sh4zam/` from `SH4ZAM=dir` when hashes match or downloads them otherwise, preserving timestamps on unchanged files so repinning only rebuilds affected objects. GCC and GNU as compile the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
+The port pins [SH4ZAM at `1707a39`](https://github.com/gyrovorbis/sh4zam/tree/1707a39701429066c6eb5787d2dbe6670be27cb6) (v0.11.0 plus YZX Euler rotations, `shz_fipr()`, `shz_vec3_dot3` stale-`FR3` fix, and scalar/complex FMA optimizations). Make stages files under `tools/sh4zam/` from `SH4ZAM=dir` when hashes match or downloads them otherwise, preserving timestamps on unchanged files so repinning only rebuilds affected objects. GCC and GNU as compile the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
 
 Prefer SH4ZAM routines over custom inline assembly unless a hardware benchmark justifies an exception, and retain a precise routine only where a call site provably requires it.
 

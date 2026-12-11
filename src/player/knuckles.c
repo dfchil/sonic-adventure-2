@@ -1628,7 +1628,13 @@ static void hunter_next_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         } else if (record->ball->up.y < PLAYER_SLIDE_STEEP &&
+#ifdef NONMATCHING
+                   /* faster: compare squared magnitude without FSQRT */
+                   njScalor2(&record->spd) > record->consts.slide_speed *
+                                                 record->consts.slide_speed) {
+#else
                    njScalor(&record->spd) > record->consts.slide_speed) {
+#endif
             work->mode = PLAYER_MODE_SLIDE;
             if (player_turn_along_slope(work, motion, record) < 0.0F) {
                 record->anim.next = ANIM_SLIDE_BACK;
@@ -1741,10 +1747,20 @@ static void hunter_next_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -1840,10 +1856,20 @@ static void hunter_next_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -2509,7 +2535,13 @@ static void hunter_next_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         }
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&motion->spd) <
+                record->consts.slide_speed * record->consts.slide_speed ||
+#else
         if (njScalor(&motion->spd) < record->consts.slide_speed ||
+#endif
             record->ball->up.y > PLAYER_SLIDE_LEVEL) {
             work->mode = PLAYER_MODE_STAND;
             record->mode_steps = 0;
@@ -2662,10 +2694,20 @@ static void hunter_next_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                 }
@@ -2864,7 +2906,12 @@ static void hunter_next_mode(struct task_work *work,
         } else if (player_test_stand(work, motion, record)) {
             work->ang.x = motion->aim_x;
             work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&motion->spd) < PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
             if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                 record->anim.next = ANIM_HOLD_STAND;
             } else {
                 record->anim.next = ANIM_HOLD_LAND_FAST;
@@ -2890,7 +2937,13 @@ static void hunter_next_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_HOLD_STAND;
                 } else {
                     record->anim.next = ANIM_HOLD_LAND_FAST;
@@ -2998,15 +3051,31 @@ static void hunter_next_mode(struct task_work *work,
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
                 if (work->flags & PLAYER_WORK_HOLDING) {
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                    if (njScalor2(&motion->spd) <
+                        PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                     if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                         record->anim.next = ANIM_HOLD_STAND;
                     } else {
                         record->anim.next = ANIM_HOLD_LAND_FAST;
                     }
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -3565,8 +3634,22 @@ void knuckles_draw(struct task *task)
     }
     light_apply_player(record->slot);
     drawn_record = record;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&view_to_world);
+        njInvertMatrix(&view_to_world);
+    }
+#else
     njGetMatrix(&view_to_world);
     njInvertMatrix(&view_to_world);
+#endif
     njCnkSetMotionCallback(knuckles_node_callback);
     current = record->anim.current;
     /* @hack redundant: the test that the timer, a Uint16, is at least 0 */
@@ -3627,10 +3710,19 @@ void knuckles_draw(struct task *task)
                 rate = 1.0F - (record->anim.frame /
                                ANIM_MOTION(record, current)->nbFrame);
                 ang = hunter->by_character.hunter.glide_roll * rate;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about y, x and z, in the order of
+                 * the calls below */
+                shz_xmtrx_rotate_yxz_u16(
+                    (Uint16)(HALF_TURN - work->ang.y), (Uint16)ang,
+                    (Uint16)(-(Angle)(acosf(record->ball->hit.normal.y) *
+                                      ANGLE_PER_RADIAN)));
+#else
                 njRotateY(NULL, HALF_TURN - work->ang.y);
                 njRotateX(NULL, ang);
                 njRotateZ(NULL, -(Angle)(acosf(record->ball->hit.normal.y) *
                                          ANGLE_PER_RADIAN));
+#endif
                 break;
             default:
 #ifdef NONMATCHING
@@ -3934,8 +4026,22 @@ void rouge_draw(struct task *task)
     }
     light_apply_player(record->slot);
     drawn_record = record;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&view_to_world);
+        njInvertMatrix(&view_to_world);
+    }
+#else
     njGetMatrix(&view_to_world);
     njInvertMatrix(&view_to_world);
+#endif
     njCnkSetMotionCallback(rouge_node_callback);
     current = record->anim.current;
     /* @hack redundant: the test that the timer, a Uint16, is at least 0 */
@@ -3951,9 +4057,16 @@ void rouge_draw(struct task *task)
             pos.x = pos.z = 0.0F;
             pos.y = -(record->consts.height * 0.5F);
             njPushMatrix(&_nj_unit_matrix_);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+             * calls below, from one batch of FSCAs and three FTRVs */
+            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                     (Uint16)(-work->ang.y));
+#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             rotate_y(NULL, -work->ang.y);
+#endif
             njCalcVector(NULL, &pos, &center);
             njPopMatrixEx();
             center.x += shape->center.x;
@@ -3990,15 +4103,32 @@ void rouge_draw(struct task *task)
                 rate = 1.0F - (record->anim.frame /
                                ANIM_MOTION(record, current)->nbFrame);
                 ang = hunter->by_character.hunter.glide_roll * rate;
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about y, x and z, in the order of
+                 * the calls below */
+                shz_xmtrx_rotate_yxz_u16(
+                    (Uint16)(HALF_TURN - work->ang.y), (Uint16)ang,
+                    (Uint16)(-(Angle)(acosf(record->ball->hit.normal.y) *
+                                      ANGLE_PER_RADIAN)));
+#else
                 rotate_y(NULL, HALF_TURN - work->ang.y);
                 njRotateX(NULL, ang);
                 njRotateZ(NULL, -(Angle)(acosf(record->ball->hit.normal.y) *
                                          ANGLE_PER_RADIAN));
+#endif
                 break;
             default:
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
+                 * the calls below, from one batch of FSCAs and three FTRVs */
+                shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z,
+                                         (Uint16)work->ang.x,
+                                         (Uint16)(HALF_TURN - work->ang.y));
+#else
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
                 rotate_y(NULL, HALF_TURN - work->ang.y);
+#endif
                 break;
             }
         }
@@ -5384,7 +5514,12 @@ static void hunter_place_held(struct task_work *work,
         down.x = record->unk_284.x + record->unk_290.x;
         down.y = record->unk_284.y + record->unk_290.y;
         down.z = record->unk_284.z + record->unk_290.z;
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&down) == 0.0F) {
+#else
         if (njScalor(&down) == 0.0F) {
+#endif
             down.x = down.y = down.z = 0.0F;
         } else {
             njUnitVector(&down);
@@ -6624,7 +6759,13 @@ static void hunter_earthflame_step(struct task *task)
                 record->confused_steps = EARTHFLAME_CONFUSION;
                 confu_stars_start(other);
             }
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+        } else if (njScalor2(&record->spd) < record->consts.running_speed *
+                                                 record->consts.running_speed) {
+#else
         } else if (njScalor(&record->spd) < record->consts.running_speed) {
+#endif
             if ((mode < PLAYER_MODE_HUNTER_DIG || mode > PLAYER_MODE_UNK_3F) &&
                 (mode < PLAYER_MODE_HUNTER_WALL_DIG ||
                  mode > PLAYER_MODE_UNK_43)) {
@@ -7498,7 +7639,12 @@ Bool hunter_test_bump(struct task_work *work, struct player_motion *motion,
                 work->flags &= ~PLAYER_WORK_ATTACK;
                 dir = motion->spd;
                 dir.y = 0.0F;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&dir) > 0.0F) {
+#else
                 if (njScalor(&dir) > 0.0F) {
+#endif
                     njUnitVector(&dir);
                     player_face_along(record->slot, dir.x, 0.0F, dir.z);
                 } else {

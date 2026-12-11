@@ -217,8 +217,16 @@ void garden_sample_height_map(Float x, Float z, NJS_POINT2 *height)
     corner[1] = CELL_HEIGHT(MAP_CELL(ix + 1, iz));
     corner[2] = CELL_HEIGHT(MAP_CELL(ix, iz + 1));
     corner[3] = CELL_HEIGHT(MAP_CELL(ix + 1, iz + 1));
+#ifdef NONMATCHING
+    /* faster: dx and dz are already clamped non-negative and truncated to
+     * ix/iz above, and FracInt is unused here, avoiding two out-of-line
+     * njFraction calls per sample */
+    dx -= (Float)ix;
+    dz -= (Float)iz;
+#else
     dx = njFraction(dx);
     dz = njFraction(dz);
+#endif
     near_edge = (corner[1] * dx) + ((1.0F - dx) * corner[0]);
     far_edge = (corner[3] * dx) + ((1.0F - dx) * corner[2]);
     height->y = (dz * far_edge) + (near_edge * (1.0F - dz));

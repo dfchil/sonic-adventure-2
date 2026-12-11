@@ -200,6 +200,32 @@ static void model_object_step(register struct task *task)
     }
     work->mode = MODE_FAR;
     if (player_work[0] != NULL) {
+#ifdef NONMATCHING
+        /* faster: reject outside the Y slab or circumscribed XZ circle and
+         * accept inside the inscribed XZ circle before the matching Y T point
+         * matrix window (tools/windows.py forbids guarding non-kernel windows
+         * directly) */
+        Float dx = player_work[0]->pos.x - work->pos.x;
+        Float dy = player_work[0]->pos.y - work->pos.y;
+        Float dz = player_work[0]->pos.z - work->pos.z;
+        Float nx = model_objects_near.x;
+        Float nz = model_objects_near.z;
+        Float r2;
+        Float min_n;
+
+        if (njAbs(dy) >= model_objects_near.y) {
+            return;
+        }
+        r2 = (dx * dx) + (dz * dz);
+        if (r2 >= (nx * nx) + (nz * nz)) {
+            return;
+        }
+        min_n = nx < nz ? nx : nz;
+        if (r2 < min_n * min_n) {
+            work->mode = MODE_NEAR;
+            return;
+        }
+#endif
         njPushMatrixEx();
         njUnitMatrix(NULL);
         njRotateY(NULL, -work->ang.y);

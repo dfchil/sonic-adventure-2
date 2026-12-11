@@ -1683,7 +1683,17 @@ static void chaos_control_draw_model(struct player *record, NJS_POINT3 *pos,
         njSetTexture(&sh_efftex_texlist);
     }
     njTranslateEx(pos);
+#ifdef DREAMCAST
+#ifdef NONMATCHING
+    /* faster: frame is a bounded animation counter and FracInt is unused here,
+     * so use SH4ZAM shz_truncf instead of out-of-line njFraction */
+    if (shz_fabsf(frame - shz_truncf(frame)) < NEAR_WHOLE) {
+#else
     if (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE) {
+#endif
+#else
+    if (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE) {
+#endif
         /* the quad's half gray, scaled by 1 less the screen's color, replaces
          * the screen. that is the screen inverted at half brightness */
         njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_INVDESTCOLOR);
@@ -1823,7 +1833,17 @@ static void flash_draw_model(struct model_effect *flash)
     njPushMatrixEx();
     njSetTexture(&flash->texlist);
     njTranslateEx(&flash->pos);
+#ifdef DREAMCAST
+#ifdef NONMATCHING
+    /* faster: frame is a bounded animation counter and FracInt is unused here,
+     * so use SH4ZAM shz_truncf instead of out-of-line njFraction */
+    if (shz_fabsf(frame - shz_truncf(frame)) < NEAR_WHOLE) {
+#else
     if (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE) {
+#endif
+#else
+    if (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE) {
+#endif
         njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
         njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_ONE);
         njPushMatrixEx();

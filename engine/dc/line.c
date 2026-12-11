@@ -16,6 +16,7 @@
 #include <nj_line.h>
 #include <sg_xpt.h>
 
+#include <sh4zam/shz_scalar.h>
 #include <sh4zam/shz_vector.h>
 
 #include "draw_transform.h"
@@ -53,12 +54,17 @@ Int njCalcPoint3DLine(const NJS_POINT3 *points, struct line_point *out,
     for (i = 0; i < count; ++i) {
         struct vector4 view =
             xmtrx_transform(points[i].x, points[i].y, points[i].z, 1.0F);
-        Float inverse_depth = view.w / view.z;
+        Float inverse_depth;
 
         /* w is 1 where XMTRX is affine. a point whose z isn't above w is
-         * then at or behind the near plane */
-        if (!(view.z > view.w)) {
+         * then at or behind the near plane. on the hot in-front path z > 0 is
+         * guaranteed so shz_invf_fsrra replaces FDIV; behind the near plane
+         * shz_invf preserves sign for njCalcLine3DNearClip */
+        if (view.z > view.w) {
+            inverse_depth = view.w * shz_invf_fsrra(view.z);
+        } else {
             ++at_or_behind;
+            inverse_depth = view.w * shz_invf(view.z);
         }
         out[i].screen_x = ((view.x * line_projection.scale_x) * inverse_depth) +
                           line_projection.center_x;

@@ -1055,7 +1055,12 @@ static void walker_step(struct task *task)
                 njSubVector(&toward, &record->unk_23c);
                 facing.y = 0.0F;
                 toward.y = 0.0F;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitudes without FSQRT */
+                if (njScalor2(&facing) != 0.0F && njScalor2(&toward) != 0.0F) {
+#else
                 if (njScalor(&facing) != 0.0F && njScalor(&toward) != 0.0F) {
+#endif
                     axis.z = 0.0F;
                     axis.x = 0.0F;
                     axis.y = 1.0F;
@@ -1225,7 +1230,13 @@ static void walker_step(struct task *task)
         }
         walker_run_anim(work, motion, record);
         if (record->kind == PLAYER_TAILS_MECH) {
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&record->spd) >=
+                record->consts.running_speed * record->consts.running_speed) {
+#else
             if (njScalor(&record->spd) >= record->consts.running_speed) {
+#endif
                 NJS_POINT3 pos;
                 NJS_VECTOR spd;
                 Float reach;
@@ -1239,14 +1250,26 @@ static void walker_step(struct task *task)
                 spd.x = record->unk_2b4.x * reach;
                 spd.y = record->unk_2b4.y * reach;
                 spd.z = record->unk_2b4.z * reach;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&record->spd) >
+                    record->consts.full_speed * record->consts.full_speed) {
+#else
                 if (njScalor(&record->spd) > record->consts.full_speed) {
+#endif
                     kind = JET_LARGE;
                 } else {
                     kind = JET_SMALL;
                 }
                 walker_jet_create(record->slot, kind, &pos, &spd, reach);
                 if (speed < record->consts.full_speed &&
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                    njScalor2(&motion->spd) >
+                        record->consts.full_speed * record->consts.full_speed) {
+#else
                     njScalor(&motion->spd) > record->consts.full_speed) {
+#endif
                     reach = -BOOST_BLAST_SPEED;
                     spd.x = record->unk_2b4.x * reach;
                     spd.y = record->unk_2b4.y * reach;
@@ -1610,7 +1633,13 @@ static void walker_choose_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         } else if (record->ball->up.y < PLAYER_SLIDE_STEEP &&
+#ifdef NONMATCHING
+                   /* faster: compare squared magnitude without FSQRT */
+                   njScalor2(&record->spd) > record->consts.slide_speed *
+                                                 record->consts.slide_speed) {
+#else
                    njScalor(&record->spd) > record->consts.slide_speed) {
+#endif
             work->mode = PLAYER_MODE_SLIDE;
             if (player_turn_along_slope(work, motion, record) < 0.0F) {
                 record->anim.next = ANIM_SLIDE_BACK;
@@ -1677,7 +1706,13 @@ static void walker_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    WALKER_HARD_LANDING * WALKER_HARD_LANDING) {
+#else
                 if (njScalor(&motion->spd) < WALKER_HARD_LANDING) {
+#endif
                     record->anim.next = ANIM_LAND;
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
@@ -1759,7 +1794,13 @@ static void walker_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    WALKER_HARD_LANDING * WALKER_HARD_LANDING) {
+#else
                 if (njScalor(&motion->spd) < WALKER_HARD_LANDING) {
+#endif
                     record->anim.next = ANIM_LAND;
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
@@ -1810,7 +1851,13 @@ static void walker_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    WALKER_HARD_LANDING * WALKER_HARD_LANDING) {
+#else
                 if (njScalor(&motion->spd) < WALKER_HARD_LANDING) {
+#endif
                     record->anim.next = ANIM_LAND;
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
@@ -1957,7 +2004,13 @@ static void walker_choose_mode(struct task_work *work,
             work->mode = PLAYER_MODE_RUN;
             record->anim.next = ANIM_WALK;
             break;
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+        } else if (njScalor2(&motion->spd) < record->consts.slide_speed *
+                                                 record->consts.slide_speed ||
+#else
         } else if (njScalor(&motion->spd) < record->consts.slide_speed ||
+#endif
                    record->ball->up.y > PLAYER_SLIDE_LEVEL) {
             work->mode = PLAYER_MODE_STAND;
             record->mode_steps = 0;
@@ -2331,8 +2384,22 @@ static void ewalk_draw(struct task *task)
     }
     light_apply_player(record->slot);
     walker_drawn = walker;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&view_to_world);
+        njInvertMatrix(&view_to_world);
+    }
+#else
     njGetMatrix(&view_to_world);
     njInvertMatrix(&view_to_world);
+#endif
     njCnkSetMotionCallback(ewalk_motion_callback);
     anim = record->anim.current;
     /* @hack redundant: a test that never runs, which reads anim three
@@ -2870,8 +2937,22 @@ static void cwalk_draw(struct task *task)
     }
     light_apply_player(record->slot);
     walker_drawn = walker;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&view_to_world);
+        njInvertMatrix(&view_to_world);
+    }
+#else
     njGetMatrix(&view_to_world);
     njInvertMatrix(&view_to_world);
+#endif
     njCnkSetMotionCallback(cwalk_motion_callback);
     anim = record->anim.current;
     /* @hack redundant: a test of the timer at 0 or more, which always
@@ -3086,8 +3167,22 @@ static void bwalk_draw(struct task *task)
     }
     light_apply_player(record->slot);
     walker_drawn = walker;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&view_to_world);
+        njInvertMatrix(&view_to_world);
+    }
+#else
     njGetMatrix(&view_to_world);
     njInvertMatrix(&view_to_world);
+#endif
     njCnkSetMotionCallback(ewalk_motion_callback);
     anim = record->anim.current;
     /* @hack redundant: a test of the timer at 0 or more, which always
@@ -3459,8 +3554,22 @@ static void twalk_draw(struct task *task)
     }
     light_apply_player(record->slot);
     walker_drawn = walker;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&view_to_world);
+        njInvertMatrix(&view_to_world);
+    }
+#else
     njGetMatrix(&view_to_world);
     njInvertMatrix(&view_to_world);
+#endif
     njCnkSetMotionCallback(twalk_motion_callback);
     anim = record->anim.current;
     /* @hack redundant: a test of the timer at 0 or more, which always
@@ -3780,7 +3889,12 @@ static void walker_free_move(struct task_work *work,
         if (x > PAD_DEAD_ZONE || x < -PAD_DEAD_ZONE || y > PAD_DEAD_ZONE ||
             y < -PAD_DEAD_ZONE) {
             if (y != 0.0F) {
+#ifdef NONMATCHING
+                /* faster: sign of non-zero y without FSQRT and FDIV */
+                sign = y < 0.0F ? -1.0F : 1.0F;
+#else
                 sign = y / njSqrt(y * y);
+#endif
             } else {
                 sign = 0.0F;
             }
@@ -4437,7 +4551,12 @@ static Bool walker_target_near(struct task_work *work, struct player *record)
          * was held to this one, which only a game of two players reaches */
         player_slide_y = pos.y;
 #endif
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&pos) < STRIKE_NEAR * STRIKE_NEAR) {
+#else
         if (njScalor(&pos) < STRIKE_NEAR) {
+#endif
             return TRUE;
         }
     }
@@ -4478,7 +4597,12 @@ static Bool walker_target_near(struct task_work *work, struct player *record)
              * tested lies above the strike's reach */
             player_slide_y = pos.y;
 #endif
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&pos) < STRIKE_NEAR * STRIKE_NEAR) {
+#else
             if (njScalor(&pos) < STRIKE_NEAR) {
+#endif
                 return TRUE;
             }
         }
@@ -5212,9 +5336,15 @@ static void lock_blast_draw(struct task *task)
     njRotateY(NULL, 0xe000);
     lock_blast_draw_part(size, fade, work->tick + 1, character);
     matrix_load_parent();
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about y, x and z, in the order of the calls
+     * below */
+    shz_xmtrx_rotate_yxz_u16(0x8000, 0xe000, 0x1000);
+#else
     njRotateY(NULL, 0x8000);
     njRotateX(NULL, 0xe000);
     njRotateZ(NULL, 0x1000);
+#endif
     njRotateY(NULL, 0xe000);
     lock_blast_draw_part(size - 6.0F, fade, work->tick + 2, character);
     matrix_load_parent();
@@ -5223,15 +5353,27 @@ static void lock_blast_draw(struct task *task)
     njRotateY(NULL, 0xe000);
     lock_blast_draw_part(size - 15.0F, fade, work->tick + 4, character);
     matrix_load_parent();
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about y, x and z, in the order of the calls
+     * below */
+    shz_xmtrx_rotate_yxz_u16(0x1000, 0x2800, 0xe000);
+#else
     njRotateY(NULL, 0x1000);
     njRotateX(NULL, 0x2800);
     njRotateZ(NULL, 0xe000);
+#endif
     njRotateY(NULL, 0xe000);
     lock_blast_draw_part(size - 15.0F, fade, work->tick + 5, character);
     matrix_load_parent();
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about y, x and z, in the order of the calls
+     * below */
+    shz_xmtrx_rotate_yxz_u16(0x4000, 0x4000, 0x3000);
+#else
     njRotateY(NULL, 0x4000);
     njRotateX(NULL, 0x4000);
     njRotateZ(NULL, 0x3000);
+#endif
     njRotateY(NULL, 0xe000);
     lock_blast_draw_part(size + 5.0F, fade, work->tick + 6, character);
     njPopMatrix(2);

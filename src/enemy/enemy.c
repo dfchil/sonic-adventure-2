@@ -594,6 +594,59 @@ static void enemy_meet_floor(struct task_work *work, struct enemy_work *enemy)
  * toward the side. the wall's plane passes through (plane_x, point.y, plane_z),
  * and plane_x and plane_z may read wall. the macro uses enemy_meet_walls'
  * locals */
+#ifdef NONMATCHING
+/* faster: wall->normal is unit length and plane shares point.y and one of
+ * point.x/point.z, so point-to-plane distance reduces to a single fabsf(mul)
+ * without calling njDistanceP2PL (whose nearest output is discarded) */
+#define MEET_WALL(side, dir_x, dir_z, plane_x, plane_z)                        \
+    do {                                                                       \
+        if (probe->sides[side].found) {                                        \
+            NJS_VECTOR push;                                                   \
+            NJS_VECTOR axis;                                                   \
+            NJS_VECTOR reflect;                                                \
+                                                                               \
+            wall = &probe->sides[side];                                        \
+            if ((((dir_x) * wall->normal.x) + ((dir_z) * wall->normal.z)) <    \
+                -WALL_FACING) {                                                \
+                overlap =                                                      \
+                    radius -                                                   \
+                    ((dir_x) != 0.0F                                           \
+                         ? shz_fabsf((point.x - (plane_x)) * wall->normal.x)   \
+                         : shz_fabsf((point.z - (plane_z)) * wall->normal.z)); \
+                if (overlap > 0.0F) {                                          \
+                    push.x = wall->normal.x;                                   \
+                    push.y = 0.0F;                                             \
+                    push.z = wall->normal.z;                                   \
+                    push.x *= overlap * WALL_UNDONE;                           \
+                    push.y *= overlap * WALL_UNDONE;                           \
+                    push.z *= overlap * WALL_UNDONE;                           \
+                    njAddVector(&work->pos, &push);                            \
+                    enemy->flags |= ENEMY_AT_WALL;                             \
+                    if (njInnerProduct(&enemy->spd, &wall->normal) < 0.0F) {   \
+                        reflect = wall->normal;                                \
+                        if (njUnitVector(&reflect) == 0.0F) {                  \
+                            reflect.x = 1.0F;                                  \
+                            reflect.y = 0.0F;                                  \
+                            reflect.z = 0.0F;                                  \
+                        }                                                      \
+                        scale = -(njInnerProduct(&enemy->spd, &reflect) *      \
+                                  enemy->wall_bounce * 2.0F);                  \
+                        reflect.x *= scale;                                    \
+                        reflect.y *= scale;                                    \
+                        reflect.z *= scale;                                    \
+                        njAddVector(&enemy->spd, &reflect);                    \
+                        njOuterProduct(&reflect, &enemy->spd, &axis);          \
+                        if (axis.y > 0.0F) {                                   \
+                            work->ang.y -= enemy->wall_turn;                   \
+                        } else {                                               \
+                            work->ang.y += enemy->wall_turn;                   \
+                        }                                                      \
+                    }                                                          \
+                }                                                              \
+            }                                                                  \
+        }                                                                      \
+    } while (0)
+#else
 #define MEET_WALL(side, dir_x, dir_z, plane_x, plane_z)                        \
     do {                                                                       \
         if (probe->sides[side].found) {                                        \
@@ -645,6 +698,7 @@ static void enemy_meet_floor(struct task_work *work, struct enemy_work *enemy)
             }                                                                  \
         }                                                                      \
     } while (0)
+#endif
 
 static void enemy_meet_walls(struct task_work *work, struct enemy_work *enemy)
 {
@@ -828,6 +882,25 @@ Angle enemy_turn_to_home(struct task_work *work, struct enemy_work *enemy)
 void enemy_keep_near_home(struct task_work *work, struct enemy_work *enemy,
                           Float range)
 {
+#ifdef NONMATCHING
+    /* faster: compare squared distance against range^2 and reuse it with
+     * shz_inv_sqrtf_fsrra when clamping, avoiding FSQRT */
+    shz_vec3_t away_v =
+        shz_vec3_sub(shz_vec3_deref(&work->pos), shz_vec3_deref(&enemy->home));
+    Float dist2 = shz_vec3_magnitude_sqr(away_v);
+
+    if (range <= 0.0F || dist2 >= (range * range)) {
+        if (dist2 > 0.0F) {
+            Float scale = range * shz_inv_sqrtf_fsrra(dist2);
+
+            work->pos.x = enemy->home.x + (away_v.x * scale);
+            work->pos.z = enemy->home.z + (away_v.z * scale);
+        } else {
+            work->pos.x = enemy->home.x;
+            work->pos.z = enemy->home.z;
+        }
+    }
+#else
     NJS_VECTOR away;
     NJS_POINT3 center;
     /* @hack spelling: distance, a local for njDistanceP2P's result, where the
@@ -848,11 +921,31 @@ void enemy_keep_near_home(struct task_work *work, struct enemy_work *enemy,
         work->pos.x = away.x;
         work->pos.z = away.z;
     }
+#endif
 }
 
 void enemy_keep_near_home_flat(struct task_work *work, struct enemy_work *enemy,
                                Float range)
 {
+#ifdef NONMATCHING
+    /* faster: compare squared XZ distance against range^2 and reuse it with
+     * shz_inv_sqrtf_fsrra when clamping, avoiding FSQRT */
+    Float dx = work->pos.x - enemy->home.x;
+    Float dz = work->pos.z - enemy->home.z;
+    Float dist2 = (dx * dx) + (dz * dz);
+
+    if (range <= 0.0F || dist2 >= (range * range)) {
+        if (dist2 > 0.0F) {
+            Float scale = range * shz_inv_sqrtf_fsrra(dist2);
+
+            work->pos.x = enemy->home.x + (dx * scale);
+            work->pos.z = enemy->home.z + (dz * scale);
+        } else {
+            work->pos.x = enemy->home.x;
+            work->pos.z = enemy->home.z;
+        }
+    }
+#else
     NJS_VECTOR away;
     NJS_POINT3 center;
     /* @hack spelling: distance, a local for njScalor's result, where the call
@@ -874,6 +967,7 @@ void enemy_keep_near_home_flat(struct task_work *work, struct enemy_work *enemy,
         work->pos.x = away.x;
         work->pos.z = away.z;
     }
+#endif
 }
 
 Float enemy_player_distance2(struct task_work *work, int player)

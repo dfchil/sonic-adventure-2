@@ -1,20 +1,20 @@
 /* The loader addresses the header and calls its callbacks. It does not
-   jump into the header. dc_overlay supplies this image's P0 or P1 base. */
+   jump into the header. dc_overlay supplies this image's P0 or P1 base.
+   The SH-4 runs overlays from unmapped RAM, so one PT_LOAD segment avoids
+   4 KiB page gaps between header, code and data. */
 PHDRS
 {
-  header PT_LOAD FLAGS(6);
-  code PT_LOAD FLAGS(5);
-  data PT_LOAD FLAGS(6);
+  overlay PT_LOAD FLAGS(7);
 }
 SECTIONS
 {
-  .head overlay_base : { KEEP(*(.head)) } :header
-  . = ALIGN(0x1000);
-  .text : { *(.text .text.* .gnu.linkonce.t.* P PPOSE PSG) } :code
-  .rodata : { *(.rodata .rodata.* .gnu.linkonce.r.*) } :code
-  . = ALIGN(0x1000);
-  .data : { *(.data .data.* .sdata .sdata.* .gnu.linkonce.d.*) } :data
-  .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* .gnu.linkonce.b.* COMMON) } :data
-  .unexpected : { INPUT_SECTION_FLAGS(SHF_ALLOC) *(*) } :data
+  .head overlay_base : { KEEP(*(.head)) } :overlay
+  . = ALIGN(32);
+  .text : { *(.text .text.* .gnu.linkonce.t.* P PPOSE PSG) } :overlay
+  .rodata : { *(.rodata .rodata.* .gnu.linkonce.r.*) } :overlay
+  . = ALIGN(32);
+  .data : { *(.data .data.* .sdata .sdata.* .gnu.linkonce.d.*) } :overlay
+  .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* .gnu.linkonce.b.* COMMON) } :overlay
+  .unexpected : { INPUT_SECTION_FLAGS(SHF_ALLOC) *(*) } :overlay
 }
 ASSERT(SIZEOF(.unexpected) == 0, "unplaced overlay storage")

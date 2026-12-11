@@ -348,6 +348,26 @@ static Bool point_near_either(const Float *point, Float x, Float y, Float z,
 static Bool point_near(const Float *point, Float x, Float y, Float z,
                        Float range)
 {
+#ifdef NONMATCHING
+    /* faster: defer loading point[1] and point[2] until prior axes pass, as
+     * point_near_either does */
+    Float d;
+    Float sum;
+
+    d = x - point[0];
+    sum = d * d;
+    if (sum > range) {
+        return FALSE;
+    }
+    d = y - point[1];
+    sum += d * d;
+    if (sum > range) {
+        return FALSE;
+    }
+    d = z - point[2];
+    sum += d * d;
+    return !(sum > range);
+#else
     Float px;
     Float py;
     Float pz;
@@ -374,6 +394,7 @@ static Bool point_near(const Float *point, Float x, Float y, Float z,
         }
     }
     return FALSE;
+#endif
 }
 
 /* @hack type: player_work seen as a struct of two slots, where
@@ -427,6 +448,89 @@ static void set_pass_two_players(void)
 no_other:
     other = NULL;
 have_other:
+#ifdef NONMATCHING
+    /* faster: hoist set_list->kinds / set_list->count outside the 1,535-item
+     * loop and prefetch the next placement's set_entry */
+    {
+        struct object_list *list = set_list;
+        struct object_kind *kinds = list != NULL ? list->kinds : NULL;
+        int kind_count = (list != NULL && kinds != NULL) ? list->count : 0;
+
+        if (kind_count > 0) {
+            placement = placements;
+            for (i = placement_count - 1; i >= 0; placement++, i--) {
+                int kind_index;
+
+                flags = placement->flags;
+                if (flags >= 0 || (flags & PLACEMENT_LIVE)) {
+                    continue;
+                }
+                if (i > 0 && placement[1].flags < 0 &&
+                    !(placement[1].flags & PLACEMENT_LIVE)) {
+                    SHZ_PREFETCH(placement[1].entry);
+                }
+                entry = placement->entry;
+                if (entry == NULL) {
+                    continue;
+                }
+                kind_index = entry->id & SET_KIND;
+                if (kind_index >= kind_count) {
+                    continue;
+                }
+                kind = &kinds[kind_index];
+                saved = flags & PLACEMENT_SAVED;
+                attr = kind->attr;
+                if (attr & KIND_RANGE) {
+                    range = kind->range;
+                } else if (attr & KIND_ALWAYS) {
+                    range = ALWAYS_RANGE;
+                    in_range = TRUE;
+                    goto two_player_spawn;
+                } else {
+                    range = PLACE_RANGE;
+                }
+                if ((attr & KIND_FIRST) && !set_passed) {
+                    in_range = TRUE;
+                } else if (saved == 0) {
+                    in_range =
+                        point_near_either(&entry->pos.x, x, y, z, range, other);
+                } else {
+                    in_range = point_near_either(&placement->leave.pose->pos.x,
+                                                 x, y, z, range, other);
+                }
+            two_player_spawn:
+                if (!in_range) {
+                    continue;
+                }
+                task = task_create(kind->flags, kind->level, kind->step,
+                                   kind->name);
+                if (task != NULL) {
+                    placement->tasks++;
+                    placement->flags |= PLACEMENT_LIVE;
+                    task->placement = placement;
+                    work = task->work;
+                    if (work != NULL) {
+                        if (saved) {
+                            work->pos = placement->leave.pose->pos;
+                            work->ang = placement->leave.pose->ang;
+                            work->scl = placement->leave.pose->scl;
+                            syFree(placement->leave.pose);
+                            placement->flags &= ~PLACEMENT_SAVED;
+                        } else {
+                            work->pos = *(NJS_POINT3 *)&entry->pos.x;
+                            work->ang.x = entry->ang_x;
+                            work->ang.y = entry->ang_y;
+                            work->ang.z = entry->ang_z;
+                            work->scl = *(NJS_POINT3 *)&entry->scl.x;
+                        }
+                    }
+                    placement->leave.range = range + LEAVE_MARGIN;
+                    placement->task = task;
+                }
+            }
+        }
+    }
+#else
     placement = placements;
     for (i = placement_count - 1; i >= 0; placement++, i--) {
         flags = placement->flags;
@@ -436,15 +540,7 @@ have_other:
             continue;
         }
         entry = placement->entry;
-#ifdef NONMATCHING
-        /* this side skips an entry whose id lies past the list's kinds */
-        kind = set_entry_kind(set_list, entry);
-        if (kind == NULL) {
-            continue;
-        }
-#else
         kind = &set_list->kinds[entry->id & SET_KIND];
-#endif
         saved = flags & PLACEMENT_SAVED;
         /* @hack spelling: a do { } while (0) whose breaks skip the distance,
          * where a goto past the distance would do */
@@ -501,6 +597,7 @@ have_other:
             placement->task = task;
         }
     }
+#endif
     /* @hack redundant: set_passed set here as well as in set_pass */
     set_passed = TRUE;
 }
@@ -536,6 +633,89 @@ static void set_pass_one_player(void)
         y = player_work[0]->pos.y;
         z = player_work[0]->pos.z;
     }
+#ifdef NONMATCHING
+    /* faster: hoist set_list->kinds / set_list->count outside the 1,535-item
+     * loop and prefetch the next placement's set_entry */
+    {
+        struct object_list *list = set_list;
+        struct object_kind *kinds = list != NULL ? list->kinds : NULL;
+        int kind_count = (list != NULL && kinds != NULL) ? list->count : 0;
+
+        if (kind_count <= 0) {
+            return;
+        }
+        placement = placements;
+        for (i = placement_count - 1; i >= 0; placement++, i--) {
+            int kind_index;
+
+            flags = placement->flags;
+            if (flags >= 0 || (flags & PLACEMENT_LIVE)) {
+                continue;
+            }
+            if (i > 0 && placement[1].flags < 0 &&
+                !(placement[1].flags & PLACEMENT_LIVE)) {
+                SHZ_PREFETCH(placement[1].entry);
+            }
+            entry = placement->entry;
+            if (entry == NULL) {
+                continue;
+            }
+            kind_index = entry->id & SET_KIND;
+            if (kind_index >= kind_count) {
+                continue;
+            }
+            kind = &kinds[kind_index];
+            saved = flags & PLACEMENT_SAVED;
+            attr = kind->attr;
+            if (attr & KIND_RANGE) {
+                range = kind->range;
+            } else if (attr & KIND_ALWAYS) {
+                range = ALWAYS_RANGE;
+                in_range = TRUE;
+                goto one_player_spawn;
+            } else {
+                range = PLACE_RANGE;
+            }
+            if ((attr & KIND_FIRST) && !set_passed) {
+                in_range = TRUE;
+            } else if (saved == 0) {
+                in_range = point_near(&entry->pos.x, x, y, z, range);
+            } else {
+                in_range =
+                    point_near(&placement->leave.pose->pos.x, x, y, z, range);
+            }
+        one_player_spawn:
+            if (!in_range) {
+                continue;
+            }
+            task =
+                task_create(kind->flags, kind->level, kind->step, kind->name);
+            if (task != NULL) {
+                placement->tasks++;
+                placement->flags |= PLACEMENT_LIVE;
+                task->placement = placement;
+                work = task->work;
+                if (work != NULL) {
+                    if (saved) {
+                        work->pos = placement->leave.pose->pos;
+                        work->ang = placement->leave.pose->ang;
+                        work->scl = placement->leave.pose->scl;
+                        syFree(placement->leave.pose);
+                        placement->flags &= ~PLACEMENT_SAVED;
+                    } else {
+                        work->pos = *(NJS_POINT3 *)&entry->pos.x;
+                        work->ang.x = entry->ang_x;
+                        work->ang.y = entry->ang_y;
+                        work->ang.z = entry->ang_z;
+                        work->scl = *(NJS_POINT3 *)&entry->scl.x;
+                    }
+                }
+                placement->leave.range = range + LEAVE_MARGIN;
+                placement->task = task;
+            }
+        }
+    }
+#else
     placement = placements;
     for (i = placement_count - 1; i >= 0; placement++, i--) {
         flags = placement->flags;
@@ -545,15 +725,7 @@ static void set_pass_one_player(void)
             continue;
         }
         entry = placement->entry;
-#ifdef NONMATCHING
-        /* this side skips an entry whose id lies past the list's kinds */
-        kind = set_entry_kind(set_list, entry);
-        if (kind == NULL) {
-            continue;
-        }
-#else
         kind = &set_list->kinds[entry->id & SET_KIND];
-#endif
         saved = flags & PLACEMENT_SAVED;
         /* @hack spelling: a do { } while (0) whose breaks skip the distance,
          * where a goto past the distance would do */
@@ -609,6 +781,7 @@ static void set_pass_one_player(void)
             placement->task = task;
         }
     }
+#endif
 }
 
 static void set_pass(void)

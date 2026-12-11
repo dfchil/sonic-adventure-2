@@ -2,21 +2,29 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* this side multiplies by SH4ZAM, which doesn't keep the console's bits. a
- * Ninja row is a column of SH4ZAM's, so ms before md is md times ms there. for
- * md in memory, SH4ZAM's product clobbers XMTRX, which gets it back */
-void njMultiMatrix(NJS_MATRIX *md, NJS_MATRIX *ms)
+/* faster: SH4ZAM's matrix multiply, with the memory-destination path out of
+ * line so a null md needs no stack frame or 32-byte alignment. a Ninja row is
+ * a column of SH4ZAM's, so ms before md is md times ms there. for md in
+ * memory, SH4ZAM's product clobbers XMTRX, which gets it back */
+static void __attribute__((noinline, cold)) mult_memory(NJS_MATRIX *md,
+                                                        NJS_MATRIX *ms)
 {
     SHZ_ALIGNAS(32) shz_mat4x4_t keep;
 
-    if (md == NULL) {
-        shz_xmtrx_apply_4x4((const shz_mat4x4_t *)ms);
-        return;
-    }
     shz_xmtrx_store_4x4(&keep);
     shz_mat4x4_mult((shz_mat4x4_t *)md, (const shz_mat4x4_t *)md,
                     (const shz_mat4x4_t *)ms);
     shz_xmtrx_load_4x4(&keep);
+}
+
+#undef njMultiMatrix
+void njMultiMatrix(NJS_MATRIX *md, NJS_MATRIX *ms)
+{
+    if (md == NULL) {
+        shz_xmtrx_apply_4x4((const shz_mat4x4_t *)ms);
+        return;
+    }
+    mult_memory(md, ms);
 }
 #else
 /* clang-format off */
