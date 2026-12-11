@@ -706,9 +706,18 @@ static void lock_on_missile_draw(struct task *task)
     njPopMatrix(1);
     njPushMatrix(NULL);
     njTranslateV(NULL, &MISSILE(task)->pos);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about y, z and x, in the order of the calls
+     * below, from one batch of FSCAs and three FTRVs
+     * (test_zam.TurnedUnitMatrices) */
+    shz_xmtrx_rotate_yzx_u16((Uint16)MISSILE(task)->yaw,
+                             (Uint16)MISSILE(task)->pitch,
+                             (Uint16)MISSILE(task)->roll);
+#else
     njRotateY(NULL, MISSILE(task)->yaw);
     njRotateZ(NULL, MISSILE(task)->pitch);
     njRotateX(NULL, MISSILE(task)->roll);
+#endif
     if (work->ang.x & MISSILE_UPSIDE_DOWN) {
         njRotateZ(NULL, HALF_TURN);
     }

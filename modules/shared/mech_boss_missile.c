@@ -421,9 +421,17 @@ static void missile_draw(struct task *task)
     njPushMatrixEx();
     njTranslateV(NULL, &work->pos);
     njTranslate(NULL, 0.0F, MISSILE_Y, 0.0F);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about y, z and x, in the order of the calls
+     * below, from one batch of FSCAs and three FTRVs
+     * (test_zam.TurnedUnitMatrices) */
+    shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
+                             (Uint16)work->ang.x);
+#else
     njRotateY(NULL, work->ang.y);
     njRotateZ(NULL, work->ang.z);
     njRotateX(NULL, work->ang.x);
+#endif
     njRotateY(NULL, QUARTER_TURN);
     njCnkSimpleDrawObject(&mech_boss_missile_object);
     if (work->mode == MECH_BOSS_MISSILE_FLYING) {

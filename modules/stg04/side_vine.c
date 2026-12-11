@@ -256,9 +256,17 @@ static void side_vine_pose(struct task *task, Float scale, Angle swing,
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njTranslateV(NULL, &work->pos);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about y, z and x, in the order of the calls
+     * below, from one batch of FSCAs and three FTRVs
+     * (test_zam.TurnedUnitMatrices) */
+    shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
+                             (Uint16)turn);
+#else
     njRotateY(NULL, work->ang.y);
     njRotateZ(NULL, work->ang.z);
     njRotateX(NULL, turn);
+#endif
     njRotateY(NULL, *bend);
     njScale(NULL, *stretch, 1.0F, 1.0F);
     offset = *(NJS_POINT3 *)side_vine_tip[0].pos;
@@ -500,10 +508,19 @@ static void side_vine_run(struct task *task)
                 vibration_start(PLAYER(work), THROW_POWER, THROW_FREQ,
                                 VIBRATION_UNTIMED);
                 njPushMatrix(NULL);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused YZX rotation initialization replaces
+                 * the unit load and three single turns
+                 * (test_zam.TurnedUnitMatrices) */
+                shz_xmtrx_init_rotation_yzx_u16((Uint16)work->ang.y,
+                                                (Uint16)work->ang.z,
+                                                (Uint16)work->ang.x);
+#else
                 njUnitMatrix(NULL);
                 njRotateY(NULL, work->ang.y);
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
+#endif
                 njRotateY(NULL, QUARTER_TURN);
                 dir.x = 0.0F;
                 dir.y = 0.0F;

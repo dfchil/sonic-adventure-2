@@ -582,9 +582,16 @@ static void bigfoot_jets(struct task *task, NJS_VECTOR *scale)
     Angle *pitch;
 
     njPushMatrix(&_nj_unit_matrix_);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused YZX rotation initialization replaces three single
+     * turns on the unit matrix (test_zam.TurnedUnitMatrices) */
+    shz_xmtrx_init_rotation_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
+                                    (Uint16)work->ang.x);
+#else
     njRotateY(NULL, work->ang.y);
     njRotateZ(NULL, work->ang.z);
     njRotateX(NULL, work->ang.x);
+#endif
     /* @hack spelling: the pitches walked by a pointer, where pitches[i]
      * would do */
     for (i = 0, pitch = pitches; i < JETS; i++) {
