@@ -1655,6 +1655,18 @@ void spin_charge_light_create(int player)
  * a frame less than NEAR_WHOLE past a whole one counts as whole */
 #define CHAOS_LAST_FRAME 60.0F
 #define NEAR_WHOLE 0.1F
+#ifdef NONMATCHING
+/* faster: frame is a bounded animation counter and FracInt is unused here, so
+ * use SH4ZAM shz_truncf instead of out-of-line njFraction */
+#ifdef DREAMCAST
+#define FRAME_NEAR_WHOLE(frame)                                                \
+    (shz_fabsf((frame) - shz_truncf(frame)) < NEAR_WHOLE)
+#else
+#define FRAME_NEAR_WHOLE(frame) (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE)
+#endif
+#else
+#define FRAME_NEAR_WHOLE(frame) (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE)
+#endif
 
 /* draw the Chaos Control's rings at pos, at frame of their animation.
  * each ring grows in x and z from its first frame by its own rate a frame. it
@@ -1683,7 +1695,7 @@ static void chaos_control_draw_model(struct player *record, NJS_POINT3 *pos,
         njSetTexture(&sh_efftex_texlist);
     }
     njTranslateEx(pos);
-    if (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE) {
+    if (FRAME_NEAR_WHOLE(frame)) {
         /* the quad's half gray, scaled by 1 less the screen's color, replaces
          * the screen. that is the screen inverted at half brightness */
         njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_INVDESTCOLOR);
@@ -1823,7 +1835,7 @@ static void flash_draw_model(struct model_effect *flash)
     njPushMatrixEx();
     njSetTexture(&flash->texlist);
     njTranslateEx(&flash->pos);
-    if (_builtin_fabsf(njFraction(frame)) < NEAR_WHOLE) {
+    if (FRAME_NEAR_WHOLE(frame)) {
         njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
         njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_ONE);
         njPushMatrixEx();

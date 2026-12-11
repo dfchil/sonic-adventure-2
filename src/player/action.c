@@ -424,7 +424,12 @@ void player_ground_step(struct task *task, struct task_work *work,
         line.vz = near.z;
         njDistanceP2L(&work->pos, &line, &near);
         njSubVector(&near, &work->pos);
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&near) < LINE_REACH * LINE_REACH) {
+#else
         if (njScalor(&near) < LINE_REACH) {
+#endif
             if (game_state.cleared != 1 && (work->flags & WORK_ON_TOP) &&
                 falling == TRUE) {
                 switch (collision_get_up_axis()) {
@@ -1103,7 +1108,12 @@ void player_hang_ledge(struct task_work *work, struct player_motion *motion,
     Float reach;
     int sound;
 
+#ifdef NONMATCHING
+    /* faster: compare squared magnitude without FSQRT */
+    if (njScalor2(&record->wall_normal) == 0.0F) {
+#else
     if (njScalor(&record->wall_normal) == 0.0F) {
+#endif
         return;
     }
     motion->aim_y = work->ang.y =
@@ -1565,7 +1575,12 @@ Bool player_test_fall(struct task_work *work, struct player_motion *motion,
             njInnerProduct(&record->ground_normal, &world_gravity) <
                 -NEAR_LEVEL &&
             record->spd.x >= record->consts.trot_speed &&
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            njScalor2(&record->wall_normal) == 0.0F) {
+#else
             njScalor(&record->wall_normal) == 0.0F) {
+#endif
             if (((world_gravity.y < -GRAVITY_STRAIGHT &&
                   record->ground.below_y <= work->pos.y - TEETER_DROP) ||
                  (world_gravity.y > GRAVITY_STRAIGHT &&
@@ -1857,6 +1872,28 @@ Bool player_test_petting(struct task_work *work, struct player_motion *motion,
                 } else {
                     near = PET_NEAR;
                 }
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT and reuse
+                 * njUnitVector's returned length */
+                {
+                    Float way2 = njScalor2(&way);
+                    Float near1 = near + 1.0F;
+
+                    if (way2 >= near * near) {
+                        if (way2 >= near1 * near1) {
+                            njUnitVector(&way);
+                        } else {
+                            near = njUnitVector(&way) - near;
+                            way.x *= near;
+                            way.y *= near;
+                            way.z *= near;
+                        }
+                        work->pos.x += way.x;
+                        work->pos.y += way.y;
+                        work->pos.z += way.z;
+                    }
+                }
+#else
                 if (njScalor(&way) >= near) {
                     if (njScalor(&way) >= near + 1.0F) {
                         njUnitVector(&way);
@@ -1871,6 +1908,7 @@ Bool player_test_petting(struct task_work *work, struct player_motion *motion,
                     work->pos.y += way.y;
                     work->pos.z += way.z;
                 }
+#endif
             }
             return TRUE;
         }
@@ -2759,7 +2797,12 @@ void player_ripple(int slot, NJS_POINT3 *pos, struct angles *ang)
     if (pos->y > work->pos.y + record->consts.height) {
         return;
     }
+#ifdef NONMATCHING
+    /* faster: compare squared magnitude without FSQRT */
+    if (njScalor2(&record->spd) == 0.0F) {
+#else
     if (njScalor(&record->spd) == 0.0F) {
+#endif
         return;
     }
     if (!((Float)rand() * RAND_SCALE > RIPPLE_CHANCE)) {
@@ -2788,7 +2831,13 @@ void player_splash(int slot, NJS_POINT3 *pos, struct angles *ang)
     if (player_hooks.splash == NULL) {
         return;
     }
+#ifdef NONMATCHING
+    /* faster: compare squared magnitude without FSQRT */
+    if (!(njScalor2(&player_records[slot]->spd) >
+          SPLASH_SLOWEST * SPLASH_SLOWEST)) {
+#else
     if (!(njScalor(&player_records[slot]->spd) > SPLASH_SLOWEST)) {
+#endif
         return;
     }
     if (_builtin_fabsf(player_work[slot]->pos.y -
@@ -3508,8 +3557,22 @@ static void flute_draw(struct task *task)
     if (flute->shown == 1) {
         flute_drawing = flute;
         njCnkSetMotionCallback(flute_locate);
+#ifdef NONMATCHING
+        /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+         * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+         * the matrix stack is full so a failed push never pops the caller */
+        if (njPushMatrixEx()) {
+            shz_xmtrx_invert_rigid();
+            njGetMatrix(&view_to_world);
+            njPopMatrixEx();
+        } else {
+            njGetMatrix(&view_to_world);
+            njInvertMatrix(&view_to_world);
+        }
+#else
         njGetMatrix(&view_to_world);
         njInvertMatrix(&view_to_world);
+#endif
         alpha = (Uint32)(flute->alpha * 255.0F);
         if (alpha > 255) {
             alpha = 255;

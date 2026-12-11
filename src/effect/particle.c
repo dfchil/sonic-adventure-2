@@ -752,7 +752,9 @@ static void particle_draw_all(void)
             /* this side repairs the bug tagged above: skip a moved particle
              * whose point.z is 0 instead of dividing by 0. where nothing moved
              * z, z was point.z, which the test of NEAR_Z holds positive, so
-             * quad.z, FSRRA's reciprocal of it, stands for 1 / point.z */
+             * quad.z, FSRRA's reciprocal of it, stands for 1 / point.z; where z
+             * moved, keep 1.0F / point.z so tiny nonzero depths do not
+             * underflow to 0 when squared */
             if (moved && point.z == 0.0F) {
                 continue;
             }
