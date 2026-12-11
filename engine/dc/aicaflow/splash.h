@@ -1,18 +1,8 @@
 /* AICAflow's splash, which ends the logos in dc.mk's AICAFLOW builds
- * (modules/otherprint/logos.c): AICAflow's chip turns in out of the fog and
- * comes close, then the view pulls back to the whole logo, its name beside
- * the chip, while a fanfare spells the name and the sound chip's DSP rings
- * its chord. About 5.5 seconds with the sound's tail; Start fades it out
- * over half a second.
- *
- * It plays AICAflow's own splash (AICAflow's driver/splash): its timeline,
- * logo and sound, the picture drawn with Ninja in place of KOS. The picture
- * is splash.c's, a member of the library aicaflow.mk builds, which
- * OTHERPRINT.PRS takes. The sound is AICAflow's splash_audio.c, which the
- * main executable links whole (dc.mk's DC_AICAFLOW_RESIDENT), so that the
- * overlay calls it there, on the main executable's AICAflow. Its DSP scene
- * takes the place of the game's effect, which goes back in as the sound
- * ends (fx_program.h) */
+ * (modules/otherprint/logos.c): AICAflow's own (its driver/splash), about
+ * 5.5 seconds, the picture drawn with Ninja (splash.c, in OTHERPRINT.PRS)
+ * and the sound AICAflow's splash_audio.c, in the main executable (dc.mk's
+ * DC_AICAFLOW_RESIDENT). Start fades it out over half a second */
 #ifndef ENGINE_DC_AICAFLOW_SPLASH_H
 #define ENGINE_DC_AICAFLOW_SPLASH_H
 #include <sg_xpt.h>

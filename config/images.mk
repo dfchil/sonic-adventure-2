@@ -83,21 +83,11 @@ $(DC_MANIFEST): $(addprefix build/dc/,$(FILES)) $(DC_IMAGES:%=build/dc/receipts/
 
 dc-files: $(DC_MANIFEST)
 
-# With AICAFLOW, AICAFORGE, an AICAforge checkout, converts the sequences of
-# the disc's MLT files that the game plays as sequences into AICAflow flows,
-# which play their notes (engine/dc/aicaflow/sequences.h). AICAforge's
-# afx_mlt builds with CC against AICAFLOW's format, the one the linked
-# driver reads, and tools/sequence_flows.py unpacks SONIC2's packed MLT
-# files with prskit and writes each MLT's flows to a file beside it, its
-# name with .SQF in place of .MLT or .PRS. A disc from DISC_FILES takes
-# them. The .gdi's rebuild places no file the disc lacks, so that disc,
-# like one without AICAFORGE, plays the sequences' controls alone, and make
-# dc-disc says so. afx.cmd holds afx_mlt's command, and disc.txt where make
-# takes the MLT and PRS files and their checksums, so that one replaced in
-# place converts again
+# AICAFORGE, an AICAforge checkout, converts the sequences of a DISC_FILES
+# disc to AICAflow's flows, which the disc takes (tools/sequence_flows.py)
 DC_FLOWS := build/dc/flows
 DC_FLOW_PLACE := SONIC2
-ifneq ($(and $(AICAFLOW),$(AICAFORGE)),)
+ifneq ($(AICAFORGE),)
 ifneq ($(strip $(DISC_FILES)),)
 DC_AFX_MLT := $(DC_FLOWS)/afx_mlt
 DC_AFX_MLT_SOURCES := $(addprefix $(AICAFORGE)/src/,afx_mlt.c afx_mlt_c.c afx_compile_c.c) \
@@ -119,7 +109,7 @@ $(DC_FLOWS)/flows.txt: $(DC_FLOWS)/disc.txt $(DC_AFX_MLT) build/prskit tools/seq
 	@$(call status,flows,$(DC_FLOWS)/disc/$(DC_FLOW_PLACE))
 	$(Q)rm -rf $(DC_FLOWS)/disc && mkdir -p $(DC_FLOWS)/disc/$(DC_FLOW_PLACE) && \
 		$(python_cmd) tools/sequence_flows.py $(DC_AFX_MLT) build/prskit $(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) \
-		$(DC_FLOWS)/disc/$(DC_FLOW_PLACE) $(DC_FLOW_PLACE) > $@.part && mv $@.part $@
+		$(DC_FLOWS)/disc/$(DC_FLOW_PLACE) && touch $@
 DC_DISC_FLOWS := $(DC_FLOWS)/flows.txt
 else
 DC_FLOWS_SKIPPED := the sequences play their controls alone: a .gdi's disc takes no file it lacks, and DISC_FILES gives \

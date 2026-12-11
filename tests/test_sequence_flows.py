@@ -1,8 +1,6 @@
 """tools/sequence_flows.py packs afx_mlt's flows of the sequences the game plays into the files the AICAflow layer
 reads beside each MLT."""
 
-import contextlib
-import io
 from pathlib import Path
 import struct
 
@@ -64,6 +62,11 @@ def flows(path):
     return [(bank, number, data[offset:offset + size]) for bank, number, offset, size in records(data)]
 
 
+def written():
+    """The flow files convert wrote to out, by their paths there."""
+    return sorted(path.relative_to('out').as_posix() for path in Path('out').rglob('*.SQF'))
+
+
 class PackTests(TreeTest):
     def test_flows_go_by_bank_and_number_each_at_a_32_byte_offset(self):
         data = sequence_flows.pack([(4, 2, b'b' * 40), (0, 7, b'a' * 5), (4, 0, b'c')])
@@ -73,15 +76,12 @@ class PackTests(TreeTest):
         self.assertEqual(data[64:96], b'a' * 5 + bytes(27))
         self.assertEqual(data[128:], b'b' * 40 + bytes(24))
 
-    def test_a_file_of_no_flows_is_its_head(self):
-        self.assertEqual(sequence_flows.pack([]), b'SQF1' + bytes(4) + bytes(24))
-
     def test_a_sequence_takes_one_flow(self):
         with self.assertRaisesRegex(ValueError, 'two flows of one sequence'):
             sequence_flows.pack([(4, 0, b'a'), (4, 0, b'b')])
 
     def test_a_flow_the_game_cannot_play_is_refused(self):
-        for flow in ((128, 0, b'a'), (4, 128, b'a'), (-1, 0, b'a'), (4, 0, b'')):
+        for flow in ((128, 0, b'a'), (4, 128, b'a'), (4, 0, b'')):
             with self.subTest(flow=flow[:2]):
                 with self.assertRaisesRegex(ValueError, 'not a flow the game can play'):
                     sequence_flows.pack([flow])
@@ -106,13 +106,13 @@ class ConvertTests(TreeTest):
         self.prskit = Path('prskit').resolve()
 
     def convert(self, source='SONIC2'):
-        return sequence_flows.convert(self.afx_mlt, self.prskit, Path(source), Path('out'), 'SONIC2')
+        return sequence_flows.convert(self.afx_mlt, self.prskit, Path(source), Path('out'))
 
     def test_each_event_converts_beside_the_shared_mlt_and_keeps_the_sequences_the_game_plays(self):
         for name in ('E_TEST.MLT', 'E0105.MLT', 'QUIET.MLT', 'E0105.PRS'):
             self.write(Path('SONIC2/EVENT') / name, b'SMLT')
-        self.assertEqual(self.convert(), ['SONIC2/EVENT/E0105.SQF', 'SONIC2/EVENT/E_TEST.SQF'])
-        self.assertEqual(sorted(path.name for path in Path('out/EVENT').iterdir()), ['E0105.SQF', 'E_TEST.SQF'])
+        self.convert()
+        self.assertEqual(written(), ['EVENT/E0105.SQF', 'EVENT/E_TEST.SQF'])
         self.assertEqual(flows('out/EVENT/E0105.SQF'), [(4, 0, b'SMLT3')])
         self.assertEqual(flows('out/EVENT/E_TEST.SQF'), [(0, 50, b'SMLT2')])
 
@@ -124,8 +124,8 @@ class ConvertTests(TreeTest):
         self.write('SONIC2/COPIED.PRS', b'\x07SMLT')
         self.write('SONIC2/SHORT.PRS', b'\x0fSML')
         self.write('SONIC2/QUIET.PRS', b'\x0fSMLT')
-        self.assertEqual(self.convert(), ['SONIC2/CHAO_SOUND_STD.SQF', 'SONIC2/SE_AC_PH.SQF',
-                                          'SONIC2/EVENT/E_TEST.SQF'])
+        self.convert()
+        self.assertEqual(written(), ['CHAO_SOUND_STD.SQF', 'EVENT/E_TEST.SQF', 'SE_AC_PH.SQF'])
         # a song goes in as a flow does, and a bank afx_mlt writes stays out
         self.assertEqual(flows('out/SE_AC_PH.SQF'), [(4, 53, b'SMLT2'), (6, 1, b'SMLT2')])
         self.assertEqual(flows('out/CHAO_SOUND_STD.SQF'), [(4, 14, b'SMLT2')])
@@ -133,8 +133,8 @@ class ConvertTests(TreeTest):
     def test_a_lower_case_extraction_converts_under_the_disc_names(self):
         for name in ('event/e_test.mlt', 'event/e0105.mlt', 'se_ac_ph.prs'):
             self.write(Path('sonic2') / name, b'\x0fSMLT' if name.endswith('.prs') else b'SMLT')
-        self.assertEqual(self.convert('sonic2'), ['SONIC2/SE_AC_PH.SQF', 'SONIC2/EVENT/E0105.SQF',
-                                                  'SONIC2/EVENT/E_TEST.SQF'])
+        self.convert('sonic2')
+        self.assertEqual(written(), ['EVENT/E0105.SQF', 'EVENT/E_TEST.SQF', 'SE_AC_PH.SQF'])
         self.assertEqual(flows('out/EVENT/E_TEST.SQF'), [(0, 50, b'SMLT2')])
 
     def test_the_events_need_their_directory_and_the_shared_mlt(self):
@@ -153,16 +153,3 @@ class ConvertTests(TreeTest):
         self.write('SONIC2/BAD.PRS', b'\x0fSMLT')
         with self.assertRaisesRegex(ValueError, r'BAD\.PRS: prskit failed\nstream ends early'):
             self.convert()
-
-    def test_the_tool_prints_each_flow_file_on_the_disc(self):
-        for name in ('EVENT/E_TEST.MLT', 'EVENT/E0105.MLT'):
-            self.write(Path('SONIC2') / name, b'SMLT')
-        self.write('SONIC2/SE_AC_PH.PRS', b'\x0fSMLT')
-        printed = io.StringIO()
-        with contextlib.redirect_stdout(printed):
-            sequence_flows.main([str(self.afx_mlt), str(self.prskit), 'SONIC2', 'out', 'SONIC2'])
-        self.assertEqual(printed.getvalue(),
-                         'SONIC2/SE_AC_PH.SQF\nSONIC2/EVENT/E0105.SQF\nSONIC2/EVENT/E_TEST.SQF\n')
-        Path('empty').mkdir()
-        self.assertIn('holds no EVENT directory',
-                      self.fails(sequence_flows.main, [str(self.afx_mlt), str(self.prskit), 'empty', 'out', 'X']))

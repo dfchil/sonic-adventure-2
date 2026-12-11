@@ -260,9 +260,9 @@ GCC_LTO_LINK = $(filter -m%,$(GCC_TARGET)) -O2 -flto=$(GCC_LTO_WORKERS) -flto-pa
 # by a call of __sdivsi3_i4i or __udivsi3_i4i, and engine/dc/divide.s's
 # wrapper of each gives 0 for a divisor of 0, as SHC's runtime does, where
 # libgcc's routine takes an address error (PORTS.md#shcs-c-under-gcc). A
-# link that takes libgcc.a takes the archive that holds the wrappers, dc.mk's
-# DC_GAS_LIB, ahead of it, and one that takes neither leaves each call to the
-# link that does
+# link that takes libgcc.a takes the wrappers' archive, dc.mk's
+# DC_DIVIDE_LIB, ahead of it, and one that takes neither leaves each call
+# to the link that does
 GCC_WRAPPED := __sdivsi3_i4i __udivsi3_i4i
 GCC_LTO_LINK += $(GCC_WRAPPED:%=-Wl,--wrap=%)
 

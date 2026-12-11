@@ -4,10 +4,9 @@
  * word, fading in as the chord lands (splash_word_fade), the drift closer as
  * it fades out, the logo as the same centre-line frames
  * (generated/aicaflow_logo.h), and the same strips. Each frame, each stroke
- * becomes an opaque core strip and a
- * one-pixel translucent edge on each side, whose offsets along the frames'
- * normals follow the zoom, so the edge stays one screen pixel wide however
- * close the view is.
+ * becomes an opaque core strip and a one-pixel translucent edge on each side,
+ * whose offsets along the frames' normals follow the zoom, so the edge stays
+ * one screen pixel wide however close the view is.
  *
  * AICAflow's draws through the PVR's table fog over the program's
  * background. This one draws on the logos' black screen and puts the fog in
@@ -15,11 +14,9 @@
  * hair of paint order, so the fog is one weight a frame (splash_fog). The
  * view is worked out here, and leaves XMTRX and Ninja's matrices alone.
  *
- * The sound's calls (splash_audio.h) run in the main executable, which links
- * splash_audio.c whole, on its AICAflow (splash.h). As the sound gives the
- * DSP up, the game's effect program goes back in (fx_program.h), which the
- * main executable links whole too. This file calls nothing else of
- * AICAflow's, so the overlay that takes it holds no AICAflow of its own */
+ * Beside the sound's calls (splash_audio.h) and the game's effect's
+ * (fx_program.h), which run in the main executable, this file calls nothing
+ * of AICAflow's, so the overlay holds no AICAflow of its own */
 #include <engine/dc/aicaflow/fx_program.h>
 #include <engine/dc/aicaflow/splash.h>
 
@@ -76,7 +73,6 @@ static struct {
     float t; /* seconds since the first update */
     float fade_out_start, fade_out_end;
     float picture_end; /* when the picture is over */
-    float picture_over; /* when it was over, or < 0 */
     float flow_ended; /* when the flow was first seen ended, or < 0 */
     Uint32 last; /* syTmrGetCount's count at the last update */
     splash_view_t view;
@@ -257,7 +253,6 @@ void aicaflow_splash_begin(void)
     s.fade_out_start = FADE_OUT_START;
     s.fade_out_end = FADE_OUT_END;
     s.picture_end = SPLASH_SECONDS;
-    s.picture_over = -1.0F;
     s.flow_ended = -1.0F;
     s.view = splash_view_at(0.0F);
     s.strokes = AICAFLOW_MARK_STROKES;
@@ -336,9 +331,6 @@ Bool aicaflow_splash_update(Bool skip)
     if (t < s.picture_end) {
         return TRUE;
     }
-    if (s.picture_over < 0.0F) {
-        s.picture_over = t;
-    }
     if (!s.sound || s.skipped) {
         return FALSE;
     }
@@ -346,7 +338,7 @@ Bool aicaflow_splash_update(Bool skip)
     if (s.flow_ended >= 0.0F) {
         return t < s.flow_ended + SOUND_TAIL;
     }
-    return t < s.picture_over + SOUND_TAIL_MAX;
+    return t < s.picture_end + SOUND_TAIL_MAX;
 }
 
 void aicaflow_splash_end(void)

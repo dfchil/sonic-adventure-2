@@ -50,6 +50,8 @@ int afx_sequences_play(int port, int bank, int number);
 void afx_sequences_stop(int port);
 /* whether the port's flow plays, or waits to start */
 int afx_sequences_playing(int port);
+/* whether the port is paused, from a pause until a continue or a play */
+int afx_sequences_paused(int port);
 /* pause the port's flow where paused isn't 0, and resume it where it is 0:
  * a flow that waits to start waits for the resume. a play ends the pause */
 void afx_sequences_pause(int port, int paused);

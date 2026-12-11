@@ -484,6 +484,11 @@ int afx_sequences_playing(int number)
     return ports[number].flow != AFX_ASSET_INVALID;
 }
 
+int afx_sequences_paused(int number)
+{
+    return number >= 0 && number < SFX_PORTS && ports[number].paused;
+}
+
 void afx_sequences_pause(int number, int paused)
 {
     struct port *port;

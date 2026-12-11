@@ -80,16 +80,12 @@ void afx_sfx_port_stop(int port);
  * half of it, in quarters of the chip's steps, as manatee.drv's do: -119
  * and below send nothing. the notes that sound keep theirs */
 void afx_sfx_port_effect(int port, int level);
-/* the chip's level, 0 to 15, that manatee.drv sets as a note starts for a
- * send's or a direct level of quarters, 0 to 63, which is four times the
- * split's own, at a port's level of -128 to 127: the port adds half its
- * level, and the sum holds within 0 to 63 */
+/* the chip's send or direct level, 0 to 15, that manatee.drv sets as a note
+ * starts for four times the split's, quarters, at a port's level of -128 to
+ * 127 (sfx.c's driver_levels) */
 int afx_sfx_driver_level(int quarters, int port_level);
 /* the chip's total level, 0 to 255, that manatee.drv sets for a voice's
- * linear level of 0 to 255, held within it: its table at 0x4f70. the driver
- * multiplies a note's velocity by its curve, its channel's volume and
- * expression and what its split's total level leaves to that level, and adds
- * twice its port's volume */
+ * linear level, held within 0 to 255 (sfx.c's driver_totals and voice_mix) */
 int afx_sfx_driver_total(int linear);
 /* the chip's pan that manatee.drv gives a MIDI pan of 0 to 127, held
  * within it: the 3 dB steps by which the side away from the pan falls, 0 to

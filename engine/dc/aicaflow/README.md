@@ -28,8 +28,6 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
   (`src/sound/adx.c`, `sdk/sofdec/adx_inis.c`).
 - AICAflow's splash ends the logos, after Sofdec's where the edition shows
   it (`splash.c`, [below](#the-splash)).
-- `AICAFLOW_SELFTEST=1` adds a hardware self-test at boot (`selftest.c`),
-  which reports through kos-tool's GD resident.
 
 ## Building
 
@@ -48,15 +46,12 @@ leaves it, and a disc built from the files lays its track out afresh.
 With `AICAFORGE` too, `make dc-disc` converts the sequences the game plays
 into flows on the disc ([below](#sequences)).
 
-The first writes `build/aicaflow/libaicaflow.a` with the port's compiler
-flags, and `build/aicaflow/splash_audio.o` and `build/aicaflow/fx_program.o`,
-which the main executable links whole. The second runs the layer on the PC,
-against a stand-in for the SDK (`test/`) over AICAflow's software sound
-chip, and runs AICAflow's console checks through it, then the effects' and
-a sequence flow's (`test/check_sfx.c`), the DSP effect's
-(`test/check_fx_program.c`) and the splash's (`test/check_splash.c`). The
-splash's runs in real time; the effects' runs on a clock of its own, which
-a busy PC doesn't upset.
+The first writes `build/aicaflow/libaicaflow.a`, and the two objects the
+main executable links whole (dc.mk's `DC_AICAFLOW_RESIDENT`). The second
+runs the layer on the PC over AICAflow's software sound chip, against a
+stand-in for the SDK (`test/`): AICAflow's console checks, then the
+effects' and a sequence flow's, the DSP effect's and the splash's. Only the
+splash's runs in real time.
 
 ## Sound effects
 
@@ -108,14 +103,11 @@ an AICAflow setup as they stand.
 
 Not yet: noise splits, which no AICAflow flow can play.
 
-The game needs no drum banks (SMDB): none of its MLT files holds one. Five
-splits, programs 0 to 4 of bank 13 in `CHAO_SOUND_STD.MLT`, set a split's
-drum mode and drum group (its bytes 0x2d and 0x2e). As such a note starts,
-`manatee.drv` keys off the voices of its port and channel in the same group.
-Neither `sfx.c` nor `afx_mlt` does this, and it changes nothing: no list
-plays bank 13 as effects, and in the Chao world's sequences that play it
-(4:0 to 4:5 and 4:10 to 4:14) no note of a group starts while another of
-the same group still has its key down.
+A split's drum group, by which `manatee.drv` keys off the group's other
+notes as one starts, plays as none, which changes nothing: only five splits
+of `CHAO_SOUND_STD.MLT`'s bank 13 have one, and in what the game plays of
+them no note of a group starts while another of it has its key down. The
+game holds no drum banks (SMDB).
 
 ## Sequences
 
@@ -129,19 +121,12 @@ event's channels play from where they select no bank of their own. Its
 other MLT files, a character's, a stage's, the menus', the Chao world's and
 the kart races', are in `SONIC2`, packed as PRS files.
 
-- `make dc-disc` with `AICAFLOW`, `AICAFORGE`, a checkout of
-  [AICAforge](https://github.com/dfchil/AICAforge)'s main, and `DISC_FILES`
-  converts them at build time (`config/images.mk`). It builds `afx_mlt`
-  against `AICAFLOW`'s format, and `tools/sequence_flows.py` converts each
-  event's MLT with `E_TEST.MLT` beside it, and each packed MLT, unpacked with
-  `prskit`, alone: the sequences the game plays of it play from its own banks.
-  Each of those sequences that plays a note becomes an AFX flow, which plays
-  its notes on AICAflow's channels from the program banks they select, and an
-  MLT's flows go to a flow file beside it on the disc, its name with `.SQF` in
-  place of `.MLT` or `.PRS` (`sequences.h`). A sequence the game never plays
-  as one, such as those of the voices' bank 3, gets no flow. Neither the
-  disc's files nor the flows go into the tree: make writes them under
-  `build/dc/flows`.
+- `make dc-disc` with `AICAFLOW`, `AICAFORGE` (a checkout of
+  [AICAforge](https://github.com/dfchil/AICAforge)'s main) and `DISC_FILES`
+  converts each of those sequences that plays a note into an AFX flow with
+  AICAforge's `afx_mlt`, into a flow file beside its MLT on the disc, `.SQF`
+  in place of `.MLT` or `.PRS` (`tools/sequence_flows.py` says how). Make
+  writes them under `build/dc/flows`, outside the tree.
 - A flow names its program banks by AICAforge's identity, FNV-1a of the
   bank's bytes, which `sfx.c` gives each program bank the game uploads, so
   the flow plays the samples already in sound memory. Its notes need up to
@@ -165,31 +150,19 @@ the kart races', are in `SONIC2`, packed as PRS files.
   the pause stopped don't sound again. manatee.drv does the same: its pause
   keys the port's voices off and holds its events, and its continue sends
   the events on. Its voices ring out, where AICAflow's pause cuts them.
-- A sequence that loops forever becomes an AFM song in place of an AFX flow,
-  and the flow file holds it as it holds a flow. The driver goes back from
-  a sequence's second loop mark to its first while notes still sound, and
-  the song plays the sequence until the loop's passes repeat, then those
-  passes again and again, its voices playing on across each join. It never
-  ends by itself: the port plays until the game stops it, as with the
-  driver. Of the 1010 sequences the game plays as sequences, 361 loop so,
-  each a sound and then a loop with nothing in it. That loop keeps the port
-  playing, so the sound's slot in `src/sound/sound.c` stays taken until the
-  game stops it, and isn't freed after one pass of the sound.
+- A sequence that loops forever, 361 of the 1010 the game plays, becomes an
+  AFM song in place of an AFX flow: the sequence until its loop's passes
+  repeat, then those passes again and again. As with the driver, it keeps
+  the port playing until the game stops it, and so its sound's slot taken.
 - The port's volume (`sdMidiSetVol`) and the master volume set the flow's
   gain. The driver adds twice the port's volume to each voice's linear
   level; the gain follows what that takes from a voice at the full level,
   and each step of the master volume below 15 takes it 3 dB lower.
 - The port's pan (`sdMidiSetPan`) and pitch (`sdMidiSetPitch`) move the
-  flow, as they move the port's voices in `manatee.drv` 2.02.08, the game's
-  sound driver. `afx_mlt` puts each flow's channels on one AICAflow lane,
-  and `sequences.c` moves it with `afx_instance_lanes_set`. The driver adds
-  the pan, -128 to 127, to a voice's MIDI pan, keeps 48 to 79 in the middle
-  and turns the rest into the chip's pan by a table. The lane moves the flow
-  by as many of the chip's steps as a voice in the middle would move. The
-  driver adds the pitch to a voice's in 1/256 of a semitone; the lane follows
-  it from an octave down to 7 semitones up, in steps of 1/256 of the
-  frequency, about 7 cents. A flow converted before the lanes keeps its own
-  pan and pitch.
+  flow's one lane, on which `afx_mlt` puts all its channels, as the driver
+  moves the port's voices: the pan by as many of the chip's steps as a voice
+  in the middle would move, and the pitch from an octave down to 7 semitones
+  up, in steps of about 7 cents.
 - A program bank that goes, or a sequence bank that another replaces, first
   stops and frees the flows that play from it.
 
@@ -215,10 +188,8 @@ on EFREG0 and EFREG1.
   ring of the program's RBL, and clearing it turns the DSP off. The banks
   stay in main memory, translated, and none of their bytes goes to sound
   memory.
-- The splash's sound takes the DSP for its own scene and turns it off as it
-  ends; then the game's effect goes back in. `fx_program.c` is in the main
-  executable (`DC_AICAFLOW_RESIDENT`), so the splash's overlay puts back the
-  effect the main executable holds.
+- The splash's sound takes the DSP for its own scene, and the game's effect
+  goes back in as it ends.
 
 ## The master volume
 
@@ -235,13 +206,9 @@ return, 3 dB a step as the chip's would, and 0 silences them:
 
 ## The splash
 
-AICAflow's splash (its `driver/splash`) ends the logos: its chip alone turns
-in out of the fog and comes close until it nearly fills the screen, then
-pulls back to the whole logo, "AICA" now beside it, while a fanfare spells
-the name. It lands at 2 s on the fanfare's chord, which the DSP rings on,
-as "flow" fades in beside "AICA", fully there by 2.25 s, and drifts closer
-as it fades out. It runs about 5.5 s with the sound's tail, by Shinobi's
-timer, and Start fades it out in half a second.
+AICAflow's splash (its `driver/splash`) ends the logos: about 5.5 s of its
+logo and fanfare, by Shinobi's timer, which Start fades out in half a
+second.
 
 - The picture follows AICAflow's timeline and draws its logo's strips with
   Ninja's `njDrawPolygon` on the logos' black screen (`splash.c`): the
@@ -252,32 +219,8 @@ timer, and Start fades it out in half a second.
   takes 149 KB of sound memory, most of it the DSP's delay ring and the 21 KB
   flow, and gives it all back at the end. The flow plays on up to 57 of the
   chip's 64 channels. Where it doesn't load, the picture plays alone.
-- `splash.c` is in OTHERPRINT's overlay, which takes it from the archive.
-  `splash_audio.c` is in the main executable (dc.mk's
-  `DC_AICAFLOW_RESIDENT`), with the DSP presets and the bank and flow it
-  takes from the archive, so the overlay calls the main executable's AICAflow
-  and holds none of its own.
-- The splash's sound has the DSP to itself, in place of the game's effect
-  ([above](#the-effect)), which goes back in as the splash ends.
-
-## Using it
-
-dc.mk does this for the game. Elsewhere, link the archive ahead of the SDK's
-objects and libgcc, embed AICAflow's `firmware/aicaflow.drv`, and then:
-
-1. Have Shinobi's hardware and heap up, and its sound library down.
-   AICAflow replaces that library's ARM7 driver and takes its DMA channel.
-2. `afx_shinobi_init()`, then `afx_init()`.
-3. Call `afx_shinobi_poll()` once a frame.
-
-Banks and flows load from memory only; read files with GDFS. Of AICAflow's
-DSP effect presets only the splash's sound calls any; they work their
-coefficients out with the SDK's math, and what more of it `include/math.h`
-gives them.
-
-Shinobi has no threads, so a wait inside AICAflow holds the game for its
-length: up to a second in `afx_init()`, and a few milliseconds when a DSP
-scene loads. Do both outside play.
+- `splash.c` is in OTHERPRINT's overlay, and `splash_audio.c` in the main
+  executable (dc.mk's `DC_AICAFLOW_RESIDENT` says why).
 
 ## What it takes from the SDK
 
@@ -289,18 +232,17 @@ also takes `syTmrDiffCount`, `syTmrCountToMicro`, Ninja's `njDrawPolygon`,
 `cos`, `_in_coss`, `_in_exps` and `_in_pows`. The sequences take `powf`
 too.
 
+Shinobi has no threads, so a wait inside AICAflow holds the game for its
+length: up to a second in `afx_init()`, and a few milliseconds when a DSP
+scene loads.
+
 ## Checked on a Dreamcast
 
-- The self-test: `afx_init()` in 24 ms, a PCM16 stereo and an ADPCM mono
-  stream with every frame played and no underrun, and the game running on.
 - The game: the title screen and the attract demo play ADX's music and
   voices at 60 FPS with no underrun, and 96 to 100% of ADX's server passes
   run in Kamui's waits. The readout's sound page shows these figures.
-- The splash, with dfchil/AICAflow#47's fanfare and close-up: after the
-  edition's logo, the chip turns in out of the fog and comes close, the
-  camera pulls back to the whole logo, which lands at 2 s and fades out at
-  4 s, and the fanfare peaks at -3.1 dBFS on the HDMI capture, then rings out
-  before the intro. Start wasn't pressed in that run.
+- The splash plays after the edition's logo, and its fanfare peaks at
+  -3.1 dBFS on the HDMI capture, then rings out before the intro.
 - The levels, in City Escape against Sega's driver on the same console:
   - effects at volumes of 127, 100 and 64, and program 35's two layers of
     total levels 20 and 30, play within 0.1 dB of it, and so do effects'
@@ -320,6 +262,10 @@ too.
   That takes AICAflow from dfchil/AICAflow#51 on, which keys a stream's
   channels on together. Before it, the right channel came 0.72 ms late, and
   the sum lost up to 3 dB above 500 Hz.
+- Pause and continue, the game's own sound pause every 10 s for 3 s through
+  event 105, against Sega's driver: every pause silences and every continue
+  brings the sound back, and each play of the event sounds as long and as
+  loud within 0.6 dB.
 
 The PC check's stand-in moves DMA data at once and knows nothing of the G2
 bus's FIFO, so only a console shows timing.

@@ -141,7 +141,7 @@ class Port(unittest.TestCase):
     def test_up_steps_the_readout_through_its_pages(self):
         notes = []
         timing = self.value(ctypes.c_int, 'readout_timing')
-        for _ in range(5):
+        for _ in range(4):
             self.scan(L | R)
             self.scan(L | R | UP)
             self.scan(0)
@@ -149,51 +149,7 @@ class Port(unittest.TestCase):
             notes.append((self.toggles[READOUT], timing.value, self.prints()[-1]))
         # the tasks' walks time them while the tasks page shows, and only then
         self.assertEqual(notes, [(1, 0, 'READOUT FPS'), (1, 0, 'READOUT TIMES'), (1, 1, 'READOUT TASKS'),
-                                 (1, 0, 'READOUT SOUND'), (0, 0, 'READOUT OFF')])
-
-    def test_the_sound_page_shows_adx_s_server_the_g2_reads_and_the_last_load(self):
-        server, transfer, wait = self.port.readout_sound_server, self.port.readout_sound_transfer, \
-            self.port.readout_sound_wait
-        server.argtypes, wait.argtypes = [ctypes.c_uint32], [ctypes.c_uint32]
-        transfer.argtypes = [ctypes.c_uint32, ctypes.c_int32]
-        # a load before the page shows stays out of it
-        transfer(125000, 1024)
-        for _ in range(4):
-            self.scan(L | R)
-            self.scan(L | R | UP)
-            self.scan(0)
-        # a load of two banks, 160 ms of counts and 1700 kilobytes each, that waited two seconds for its port
-        transfer(125000, 1700 * 1024)
-        transfer(125000, 1700 * 1024)
-        wait(2000000)
-        # what the frame that starts the half second timed stays out of it
-        server(100000)
-        self.port.fixture_frame(1)
-
-        def frame(passes, reads):
-            for counts in passes:
-                server(counts)
-            for _ in range(reads):
-                self.port.readout_g2_read()
-            self.port.fixture_frame(1)
-
-        for _ in range(29):
-            frame((125, 375), 7)
-        self.assertEqual(self.prints()[:-1], ['-- FPS'])
-        frame((125, 375), 7)
-        # a count is 1.28 microseconds: 500 a frame are 0.64 ms, the longest pass 0.48, and 250,000 are 320 ms
-        self.assertEqual(self.prints()[:-1], ['60 FPS', 'ADX  0.64 MS  MOST  0.48', 'G2 READS 7',
-                                              'LOAD 3400K 320 MS', 'PORT WAIT 2000 MS'])
-        # the next half second starts its server and its reads afresh, and the load holds until another comes
-        for _ in range(30):
-            frame((250,), 1)
-        self.assertEqual(self.prints()[:-1], ['60 FPS', 'ADX  0.32 MS  MOST  0.32', 'G2 READS 1',
-                                              'LOAD 3400K 320 MS', 'PORT WAIT 2000 MS'])
-        wait(0)
-        transfer(12500, 64 * 1024)
-        for _ in range(30):
-            frame((250,), 1)
-        self.assertEqual(self.prints()[-3:-1], ['LOAD 64K 16 MS', 'PORT WAIT 0 MS'])
+                                 (0, 0, 'READOUT OFF')])
 
     def test_the_tasks_page_ranks_the_draws_and_the_steps(self):
         for _ in range(3):
@@ -286,8 +242,8 @@ class Port(unittest.TestCase):
         self.assertEqual(self.prints()[:-1], ['60 FPS', f'DRAW {"Spike":<18}  0.12'])
         frames(1, 30)
         self.assertEqual(self.prints()[:-1], ['60 FPS'])
-        # on the times page, past the sound page and off, so does a late frame
-        pages(4)
+        # on the times page, so does a late frame
+        pages(3)
         frames(1, 31)
         frames(2)
         frames(1, 28)

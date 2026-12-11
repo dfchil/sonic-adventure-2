@@ -43,15 +43,9 @@ RESIDENT_SOURCES += $(LAYER)/fx_program.c
 DEFINES := -DAFX_HOST_THREADS=0 -DAFX_NO_FILE_IO -Drealloc=afx_shinobi_realloc
 FLAGS = $(GCCFLAGS) -Os $(GCC_LTO) $(DEFINES) -I$(LAYER)/include -Isdk/include -I. $(AF_INCLUDES) \
 	--embed-dir=$(AICAFLOW)/firmware
-# SELFTEST=1 adds the layer's hardware self-test, which embeds a bank of
-# AICAflow's too (dc.mk's AICAFLOW_SELFTEST)
-ifeq ($(SELFTEST),1)
-SOURCES += $(LAYER)/selftest.c
-FLAGS += -DAICAFLOW_SELFTEST --embed-dir=$(AICAFLOW)/driver/build
-endif
 # AICAflow's decoding of ADX's blocks in SH-4 assembly, which
 # sdk/sofdec/adx_dcd3.c's port calls. GNU as assembles it, outside the
-# link-time compile, as dc.mk has it assemble engine/dc's
+# link-time compile, as dc.mk assembles engine/dc/divide.s
 ASSEMBLY := $(AF)/sh4/src/adx_sh4.s
 OBJECTS := $(addprefix $(OUT)/,$(notdir $(SOURCES:.c=.o) $(ASSEMBLY:.s=.o)))
 RESIDENT := $(addprefix $(OUT)/,$(notdir $(RESIDENT_SOURCES:.c=.o)))
@@ -82,9 +76,6 @@ $(foreach source,$(SOURCES) $(RESIDENT_SOURCES),$(eval $(call compile,$(source))
 $(OUT)/adx_sh4.o: $(ASSEMBLY) $(REBUILD) | $(OUT)
 	$(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
 $(OUT)/aicaflow_sound.o: $(AICAFLOW)/firmware/aicaflow.drv
-ifeq ($(SELFTEST),1)
-$(OUT)/selftest.o: $(AICAFLOW)/firmware/aicaflow.drv $(AICAFLOW)/driver/build/long.afb
-endif
 
 $(OUT)/libaicaflow.a: $(OBJECTS)
 	rm -f $@
@@ -103,6 +94,13 @@ HOST := $(OUT)/host
 HOSTFLAGS := -std=gnu2x -O1 -g -Wall -Werror -D_GNU_SOURCE -fno-strict-aliasing -pthread
 CHIP_FLAGS := $(HOSTFLAGS) $(foreach call,$(PLATFORM_CALLS),-Dafx_host_$(call)=chip_$(call)) \
 	-Dclock_gettime=chip_clock_gettime -I$(AF)/host/emu -I$(AF)/host/include -I$(AF)/host/src $(AF_INCLUDES)
+CHIP_OBJ := $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o
+# the layer on the PC, over the fake Shinobi's headers
+LAYER_CC = $(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -I$(LAYER)/test/include $(AF_INCLUDES) -I.
+# a check of the layer's own, with AICAflow's firmware and the software chip's
+# header, whose assets AICAflow validates as it takes them
+CHECK_CC = $(LAYER_CC) -DAFX_VALIDATE_ASSETS=1 -Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(AF)/host/emu \
+	--embed-dir=$(AICAFLOW)/firmware
 
 $(HOST):
 	mkdir -p $@
@@ -114,44 +112,30 @@ check: | $(HOST)
 		$(HOSTCC) $(subst -I$(AF),-I$(abspath $(AF)),$(CHIP_FLAGS)) -c $$source || exit 1; done
 	# the fake Shinobi on its own: its syRealloc calls the C library's realloc,
 	# which the others' -Drealloc renames
-	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
-		-c $(LAYER)/test/fake_shinobi.c -o $(HOST)/fake_shinobi.o
+	$(LAYER_CC) -c $(LAYER)/test/fake_shinobi.c -o $(HOST)/fake_shinobi.o
 	# and with a clock of its own, which moves only as it is read, for the
 	# check that counts voices
-	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DFAKE_CLOCK_STEPS=1 -I$(LAYER)/test/include \
-		$(AF_INCLUDES) -I. -c $(LAYER)/test/fake_shinobi.c -o $(HOST)/fake_shinobi_steps.o
+	$(LAYER_CC) -DFAKE_CLOCK_STEPS=1 -c $(LAYER)/test/fake_shinobi.c -o $(HOST)/fake_shinobi_steps.o
 	for name in $(CHECKS); do \
-		$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -Wno-unused-function -DAFX_HOST_THREADS=0 \
-			-DAFX_VALIDATE_ASSETS=0 -Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I. \
+		$(LAYER_CC) -Wno-unused-function -DAFX_VALIDATE_ASSETS=0 -Drealloc=afx_shinobi_realloc -Dmain=check_main \
 			$(AF)/host/build/test/src/$$name.c $(AF_SOURCES) $(AF)/sh4/src/dsp_prefabs.c $(LAYER)/aicaflow_shinobi.c \
-			$(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o $(HOST)/platform.o \
-			-lm -o $(HOST)/$$name && echo "== $$name" && $(HOST)/$$name || exit 1; done
-	# the effects (sfx.c) and the sequences' flows (sequences.c), which
-	# AICAflow validates as it takes them, and whose check reads the
-	# software chip's voices
-	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DAFX_VALIDATE_ASSETS=1 \
-		-Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I$(AF)/host/emu \
-		-I. --embed-dir=$(AICAFLOW)/firmware $(LAYER)/test/check_sfx.c $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c \
-		$(LAYER)/sfx.c $(LAYER)/sequences.c $(HOST)/fake_shinobi_steps.o $(HOST)/aica.o $(HOST)/firmware.o \
-		$(HOST)/platform.o -lm -o $(HOST)/check_sfx
+			$(HOST)/fake_shinobi.o $(CHIP_OBJ) -lm -o $(HOST)/$$name && echo "== $$name" && $(HOST)/$$name || exit 1; done
+	# the effects (sfx.c) and the sequences' flows (sequences.c), whose check
+	# reads the software chip's voices
+	$(CHECK_CC) $(LAYER)/test/check_sfx.c $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/sfx.c \
+		$(LAYER)/sequences.c $(HOST)/fake_shinobi_steps.o $(CHIP_OBJ) -lm -o $(HOST)/check_sfx
 	echo "== check_sfx" && $(HOST)/check_sfx
 	# the effect programs (fx_program.c), whose scenes the check reads back
 	# from the software chip's DSP registers
-	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DAFX_VALIDATE_ASSETS=1 \
-		-Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I$(AF)/host/emu \
-		-I. --embed-dir=$(AICAFLOW)/firmware $(LAYER)/test/check_fx_program.c $(AF_SOURCES) \
-		$(LAYER)/aicaflow_shinobi.c $(LAYER)/fx_program.c $(HOST)/fake_shinobi.o $(HOST)/aica.o \
-		$(HOST)/firmware.o $(HOST)/platform.o -lm -o $(HOST)/check_fx_program
+	$(CHECK_CC) $(LAYER)/test/check_fx_program.c $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/fx_program.c \
+		$(HOST)/fake_shinobi.o $(CHIP_OBJ) -lm -o $(HOST)/check_fx_program
 	echo "== check_fx_program" && $(HOST)/check_fx_program
 	# AICAflow's splash (splash.c): its sound on the chip, as the main
 	# executable plays it, and its strips into a stand-in for Ninja's call,
 	# a frame at a time. It runs in real time, about 12 seconds
-	$(HOSTCC) $(HOSTFLAGS) -Wno-unused-parameter -DAFX_HOST_THREADS=0 -DAFX_VALIDATE_ASSETS=1 \
-		-Drealloc=afx_shinobi_realloc -Dmain=check_main -I$(LAYER)/test/include $(AF_INCLUDES) -I$(AF)/host/emu \
-		-I$(SH4ZAM_INCLUDE) -I. --embed-dir=$(AICAFLOW)/firmware $(LAYER)/test/check_splash.c $(AF_SOURCES) \
-		$(AF)/sh4/src/dsp_prefabs.c $(RESIDENT_SOURCES) $(AF)/splash/generated/splash_assets.c \
-		$(LAYER)/aicaflow_shinobi.c $(LAYER)/splash.c $(HOST)/fake_shinobi.o $(HOST)/aica.o $(HOST)/firmware.o \
-		$(HOST)/platform.o -lm -o $(HOST)/check_splash
+	$(CHECK_CC) -I$(SH4ZAM_INCLUDE) $(LAYER)/test/check_splash.c $(AF_SOURCES) $(AF)/sh4/src/dsp_prefabs.c \
+		$(RESIDENT_SOURCES) $(AF)/splash/generated/splash_assets.c $(LAYER)/aicaflow_shinobi.c $(LAYER)/splash.c \
+		$(HOST)/fake_shinobi.o $(CHIP_OBJ) -lm -o $(HOST)/check_splash
 	echo "== check_splash" && $(HOST)/check_splash
 
 clean:

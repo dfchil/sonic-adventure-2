@@ -1,20 +1,8 @@
-/* the stand-ins for the SDK's sound library that aicaflow_sound.h names,
- * where dc.mk's AICAFLOW builds the game with AICAFLOW_SOUND.
- *
- * sdLibInit's stand-in starts AICAflow with its firmware in place of the
- * SDK's driver, which the game still reads but nothing starts. a download of
- * the game's sound banks, one at a time or by a multi unit, uploads each
- * bank's bytes to sound memory through AICAflow's synchronous DMA, as SDK's
- * did, though with interrupts open: the readout's sound page shows how long
- * each took. a program bank's effects then play by sfx.c, from the MIDI
- * messages the ports are sent. a sequence bank stays in main memory, where
- * a sequence's start sets its port's channels, and its notes play as the
- * flow that dc.mk converted from it (sequences.h), which the game's load of
- * the bank's file uploads too (aicaflow_sound_flows). a port plays while
- * its flow does, at the port's volume. the effect's program and output banks
- * stay in main memory too, translated into AICAflow's DSP programs, and
- * setting the effect installs one as AICAflow's DSP scene (fx_program.h).
- * the remaining calls do nothing */
+/* the stand-ins for the SDK's sound library that aicaflow_sound.h names. a
+ * bank download uploads the bank to sound memory through AICAflow's
+ * synchronous DMA, as the SDK did, though with interrupts open. the ports'
+ * MIDI plays by sfx.c, their sequences by sequences.h, and the effect by
+ * fx_program.h. the remaining calls do nothing */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
 #include <engine/dc/aicaflow/aicaflow_sound.h>
 #include <engine/dc/aicaflow/fx_program.h>
@@ -33,8 +21,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "engine/dc/port.h"
-
 /* clang-format, which doesn't know #embed, would split its file name */
 /* clang-format off */
 static const uint8_t firmware[] = {
@@ -44,8 +30,6 @@ static const uint8_t firmware[] = {
 
 /* how often aicaflow_sound_wait does the frame's work, in microseconds */
 #define WAIT_MICRO 1000
-/* the memory blocks the game sets up at once */
-#define MEMORY_BLOCKS 8
 /* the banks sound memory holds at once */
 #define BANKS 64
 /* the multi unit's version, as sd_multi_unit_download.c takes it */
@@ -53,9 +37,8 @@ static const uint8_t firmware[] = {
 /* the master volume's most, which the sound library's command carries in
  * four bits */
 #define MASTER_MOST 15
-/* the data bytes of a MIDI message of one kind */
+/* the kind of a MIDI message's status */
 #define MES_KIND 0xf0
-#define MES_SYSTEM 0xf0
 
 /* the head of a multi unit, as sd_multi_unit_download.c reads it, and the
  * record of each bank it carries */
@@ -76,8 +59,8 @@ struct multi_unit_bank {
     Sint32 unk_18[2];
 };
 
+/* the one memory block the game sets up at a time */
 struct memory_block {
-    Bool used;
     const void *data;
     Sint32 size;
 };
@@ -89,21 +72,12 @@ struct bank {
     afx_asset_t asset;
 };
 
-/* what a MIDI port was last given */
-struct port {
-    Bool open;
-    Bool paused; /* sdMidiPause's, until sdMidiContinue or a play */
-    Sint8 vol;
-    Sint8 pan;
-    Sint8 fx_lev;
-    Sint16 pitch;
-};
-
 static Bool started;
-static struct memory_block memory_blocks[MEMORY_BLOCKS];
+static struct memory_block memory_block;
 static struct bank banks[BANKS];
+/* the ports' handles, and how many the game has opened */
 static SDHANDLE handles[SDD_MIDI_PORT_NUM];
-static struct port ports[SDD_MIDI_PORT_NUM];
+static Sint32 ports_open;
 
 SDE_ERR afx_sdLibInit(void *wrk_ptr, Sint32 mem_blk_handle_max, Sint32 reserved)
 {
@@ -124,12 +98,12 @@ SDE_ERR afx_sdLibInit(void *wrk_ptr, Sint32 mem_blk_handle_max, Sint32 reserved)
             afx_shinobi_exit();
         }
     }
-    afx_mw_counts.init = result;
     afx_mw_counts.init_ms = (Uint32)afx_host_timer_ms_gettime64() - began;
     if (result != 0) {
         return SDE_ERR_DRV_PROBLEM;
     }
     started = TRUE;
+    ports_open = 0;
     return SDE_ERR_NOTHING;
 }
 
@@ -157,13 +131,6 @@ SDE_ERR afx_sdSysFinish(void)
         afx_shinobi_exit();
         started = FALSE;
     }
-    return SDE_ERR_NOTHING;
-}
-
-/* the SDK's server runs in the vertical blank's interrupt, where AICAflow's
- * locked calls can't: aicaflow_sound_frame does the work */
-SDE_ERR afx_sdSysServer(void)
-{
     return SDE_ERR_NOTHING;
 }
 
@@ -206,37 +173,23 @@ void aicaflow_sound_wait(void)
     aicaflow_sound_frame();
 }
 
-Sint32 aicaflow_sound_flows(const void *data, Sint32 size)
+void aicaflow_sound_flows(const void *data, Sint32 size)
 {
-    if (!started || data == NULL || size <= 0) {
-        return -1;
+    if (started && data != NULL && size > 0) {
+        (void)afx_sequences_attach(data, (uint32_t)size);
     }
-    return afx_sequences_attach(data, (uint32_t)size);
 }
 
 SDE_ERR afx_sdMemBlkCreate(SDMEMBLK *handle)
 {
-    Sint32 i;
-
-    for (i = 0; i < MEMORY_BLOCKS; i++) {
-        if (!memory_blocks[i].used) {
-            memset(&memory_blocks[i], 0, sizeof(memory_blocks[i]));
-            memory_blocks[i].used = TRUE;
-            *handle = (SDMEMBLK)&memory_blocks[i];
-            return SDE_ERR_NOTHING;
-        }
-    }
-    *handle = NULL;
-    return SDE_ERR_HANDLE_NO_ENOUGH;
+    memset(&memory_block, 0, sizeof(memory_block));
+    *handle = (SDMEMBLK)&memory_block;
+    return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMemBlkDestroy(SDMEMBLK handle)
 {
-    if (handle == NULL) {
-        return SDE_ERR_HANDLE_NULL;
-    }
-    ((struct memory_block *)handle)->used = FALSE;
-    return SDE_ERR_NOTHING;
+    return handle != NULL ? SDE_ERR_NOTHING : SDE_ERR_HANDLE_NULL;
 }
 
 SDE_ERR afx_sdMemBlkSetPrm(SDMEMBLK handle, const void *src_blk_ptr,
@@ -253,13 +206,6 @@ SDE_ERR afx_sdMemBlkSetPrm(SDMEMBLK handle, const void *src_blk_ptr,
     }
     block->data = src_blk_ptr;
     block->size = src_blk_sz;
-    return SDE_ERR_NOTHING;
-}
-
-/* AICAflow's uploads take its own DMA path */
-SDE_ERR afx_sdMemBlkSetTransferMode(SDE_MEMBLK_TRANSFER_MODE transfer_mode)
-{
-    (void)transfer_mode;
     return SDE_ERR_NOTHING;
 }
 
@@ -290,7 +236,6 @@ static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
                            Sint32 size)
 {
     struct bank *bank;
-    Uint32 began;
     int result;
 
     if (!started) {
@@ -330,18 +275,15 @@ static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
         }
         bank->asset = AFX_ASSET_INVALID;
     }
-    began = syTmrGetCount();
     result = afx_sample_bank_upload(data, (uint32_t)size, &bank->asset);
     if (result != 0) {
         bank->asset = AFX_ASSET_INVALID;
         afx_mw_counts.upload_failures++;
         return SDE_ERR_SND_MEM_ADR_ERR;
     }
-    readout_sound_transfer(syTmrGetCount() - began, size);
     bank->type = type;
     bank->number = number;
     afx_mw_counts.uploads++;
-    afx_mw_counts.upload_bytes += (Uint32)size;
     if (type == SDE_DATA_TYPE_MIDI_PRG_BANK &&
         afx_sfx_programs_attach(number, data, (uint32_t)size, bank->asset) !=
             0) {
@@ -399,103 +341,81 @@ SDE_ERR afx_sdBankDownload(SDMEMBLK handle, const SDE_DATA_TYPE bank_type,
     return bank_upload(bank_type, bank_num, block->data, block->size);
 }
 
-/* the port behind a handle, or null */
-static struct port *port_of(SDMIDI handle)
+/* the number of the open port behind a handle, or -1 */
+static int port_of(SDMIDI handle)
 {
     ptrdiff_t index = handle - handles;
 
-    if (handle == NULL || index < 0 || index >= SDD_MIDI_PORT_NUM ||
-        !ports[index].open) {
-        return NULL;
-    }
-    return &ports[index];
+    return handle != NULL && index >= 0 && index < ports_open ? (int)index : -1;
 }
 
 SDE_ERR afx_sdMidiOpenPort(SDMIDI *handle)
 {
-    Sint32 i;
-
-    for (i = 0; i < SDD_MIDI_PORT_NUM; i++) {
-        if (!ports[i].open) {
-            memset(&ports[i], 0, sizeof(ports[i]));
-            ports[i].open = TRUE;
-            *handle = &handles[i];
-            return SDE_ERR_NOTHING;
-        }
+    if (ports_open == SDD_MIDI_PORT_NUM) {
+        *handle = NULL;
+        return SDE_ERR_HANDLE_NO_ENOUGH;
     }
-    *handle = NULL;
-    return SDE_ERR_HANDLE_NO_ENOUGH;
-}
-
-static SDE_ERR port_check(SDMIDI handle)
-{
-    return port_of(handle) != NULL ? SDE_ERR_NOTHING
-                                   : SDE_ERR_HANDLE_ILLEGAL_VALUE;
+    *handle = &handles[ports_open++];
+    return SDE_ERR_NOTHING;
 }
 
 /* the sequence's controls set the port's channels, and its flow plays its
- * notes, where dc.mk converted one. GetStat reports that the port plays
- * while the flow does */
+ * notes, where dc.mk converted one */
 SDE_ERR afx_sdMidiPlay(SDMIDI handle, const Sint8 bank_num,
                        const Sint8 data_num, const Sint8 priority)
 {
-    struct port *port = port_of(handle);
+    int port = port_of(handle);
 
     (void)priority;
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    port->paused = FALSE;
-    afx_sfx_sequence_start(handle - handles, bank_num, data_num);
-    (void)afx_sequences_play(handle - handles, bank_num, data_num);
+    afx_sfx_sequence_start(port, bank_num, data_num);
+    (void)afx_sequences_play(port, bank_num, data_num);
     return SDE_ERR_NOTHING;
 }
 
 /* the port's notes are released, and its flow stops */
 SDE_ERR afx_sdMidiStop(SDMIDI handle)
 {
-    if (port_of(handle) == NULL) {
+    int port = port_of(handle);
+
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    afx_sfx_port_stop(handle - handles);
-    afx_sequences_stop(handle - handles);
+    afx_sfx_port_stop(port);
+    afx_sequences_stop(port);
     return SDE_ERR_NOTHING;
 }
 
 /* the port's flow pauses, and its notes go (sequences.h) */
 SDE_ERR afx_sdMidiPause(SDMIDI handle)
 {
-    struct port *port = port_of(handle);
+    int port = port_of(handle);
 
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    port->paused = TRUE;
-    afx_sequences_pause(handle - handles, 1);
+    afx_sequences_pause(port, 1);
     return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMidiContinue(SDMIDI handle)
 {
-    struct port *port = port_of(handle);
+    int port = port_of(handle);
 
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    port->paused = FALSE;
-    afx_sequences_pause(handle - handles, 0);
+    afx_sequences_pause(port, 0);
     return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMidiResetAllPrm(void)
 {
-    Sint32 i;
+    int i;
 
     for (i = 0; i < SDD_MIDI_PORT_NUM; i++) {
-        ports[i].vol = 0;
-        ports[i].pan = 0;
-        ports[i].fx_lev = 0;
-        ports[i].pitch = 0;
         afx_sfx_port_effect(i, 0);
         afx_sequences_effect(i, 0);
         afx_sequences_volume(i, 0);
@@ -505,22 +425,19 @@ SDE_ERR afx_sdMidiResetAllPrm(void)
     return SDE_ERR_NOTHING;
 }
 
-/* the port's levels, and whether its flow plays, or is paused */
+/* whether the port's flow plays, or is paused: the flags are all the game
+ * reads */
 SDE_ERR afx_sdMidiGetStat(SDMIDI handle, SDS_MIDI_STAT *midi_stat)
 {
-    const struct port *port = port_of(handle);
+    int port = port_of(handle);
 
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
     memset(midi_stat, 0, sizeof(*midi_stat));
-    midi_stat->m_Vol = port->vol;
-    midi_stat->m_Pan = port->pan;
-    midi_stat->m_FxLev = port->fx_lev;
-    midi_stat->m_Pitch = port->pitch;
-    if (afx_sequences_playing(handle - handles)) {
+    if (afx_sequences_playing(port)) {
         midi_stat->m_Flg = SDD_PORT_FLG_PLAY;
-        if (port->paused) {
+        if (afx_sequences_paused(port)) {
             midi_stat->m_Flg |= SDD_PORT_FLG_PAUSE;
         }
     }
@@ -528,23 +445,19 @@ SDE_ERR afx_sdMidiGetStat(SDMIDI handle, SDS_MIDI_STAT *midi_stat)
 }
 
 /* pack the message as sg_sd.h says: the second data byte, the first, the
- * port and channel, and the kind */
+ * port and channel, and the kind. a program change carries one data byte */
 SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr,
                          const Uint8 status, ...)
 {
     ptrdiff_t index = handle - handles;
-    Uint8 kind = status & MES_KIND;
-    int first = 0;
+    int first;
     int second = 0;
     va_list data;
 
     memset(midi_mes_ptr, 0, sizeof(*midi_mes_ptr));
-    if (status >= MES_SYSTEM) {
-        return SDE_ERR_NOTHING;
-    }
     va_start(data, status);
     first = va_arg(data, int);
-    if (kind != SDD_MIDI_MES_PRG_CHG && kind != SDD_MIDI_MES_MONO_PRES) {
+    if ((status & MES_KIND) != SDD_MIDI_MES_PRG_CHG) {
         second = va_arg(data, int);
     }
     va_end(data);
@@ -558,15 +471,14 @@ SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr,
     return SDE_ERR_NOTHING;
 }
 
-/* the message as afx_sdMidiSetMes packed it, to the port it names. a note-off
- * packs a kind of 0. so does a system message, which packs nothing else, and
- * reads as a note-off of key 0 on port 0's first channel */
+/* the message as afx_sdMidiSetMes packed it, to the port it names: a
+ * note-off packs a kind of 0 */
 SDE_ERR afx_sdMidiSendMes(SDMIDI handle, const SDS_MIDI_MES *midi_mes_ptr,
                           const Sint8 priority)
 {
     const Uint8 *member = midi_mes_ptr->m_Member;
 
-    if (port_of(handle) == NULL) {
+    if (port_of(handle) < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
     afx_sfx_midi(
@@ -578,54 +490,50 @@ SDE_ERR afx_sdMidiSendMes(SDMIDI handle, const SDS_MIDI_MES *midi_mes_ptr,
 
 SDE_ERR afx_sdMidiSetVol(SDMIDI handle, const Sint8 vol, const Sint32 fade_time)
 {
-    struct port *port = port_of(handle);
+    int port = port_of(handle);
 
     (void)fade_time;
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    port->vol = vol;
-    afx_sequences_volume(handle - handles, vol);
+    afx_sequences_volume(port, vol);
     return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMidiSetPan(SDMIDI handle, const Sint8 pan, const Sint32 fade_time)
 {
-    struct port *port = port_of(handle);
+    int port = port_of(handle);
 
     (void)fade_time;
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    port->pan = pan;
-    afx_sequences_pan(handle - handles, pan);
+    afx_sequences_pan(port, pan);
     return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMidiSetPitch(SDMIDI handle, const Sint16 pitch,
                            const Sint32 fade_time)
 {
-    struct port *port = port_of(handle);
+    int port = port_of(handle);
 
     (void)fade_time;
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    port->pitch = pitch;
-    afx_sequences_pitch(handle - handles, pitch);
+    afx_sequences_pitch(port, pitch);
     return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdMidiSetFxLev(SDMIDI handle, const Sint8 fx_lev)
 {
-    struct port *port = port_of(handle);
+    int port = port_of(handle);
 
-    if (port == NULL) {
+    if (port < 0) {
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
-    port->fx_lev = fx_lev;
-    afx_sfx_port_effect(handle - handles, fx_lev);
-    afx_sequences_effect(handle - handles, fx_lev);
+    afx_sfx_port_effect(port, fx_lev);
+    afx_sequences_effect(port, fx_lev);
     return SDE_ERR_NOTHING;
 }
 

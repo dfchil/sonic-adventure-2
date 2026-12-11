@@ -252,11 +252,7 @@ static void source_set(int on)
 static void sound_isr(void *arg)
 {
     (void)arg;
-    if (irq_ack != NULL) {
-        irq_ack(ASIC_EVT_SPU_IRQ);
-    } else {
-        source_set(0);
-    }
+    irq_ack(ASIC_EVT_SPU_IRQ);
     irq_pending = 1;
 }
 
@@ -266,7 +262,8 @@ int afx_host_asic_request_threaded_handler(uint16_t code,
                                            void (*ack_and_mask)(uint16_t),
                                            void (*unmask)(uint16_t))
 {
-    if (code != ASIC_EVT_SPU_IRQ || handler == NULL || irq_chain != 0) {
+    if (code != ASIC_EVT_SPU_IRQ || handler == NULL || ack_and_mask == NULL ||
+        unmask == NULL || irq_chain != 0) {
         return -1;
     }
     irq_handler = handler;
@@ -316,11 +313,7 @@ void afx_host_poll(void)
     irq_handler(ASIC_EVT_SPU_IRQ, irq_data);
     /* the handler may have removed itself, by a callback's afx_shutdown() */
     if (irq_handler != NULL) {
-        if (irq_unmask != NULL) {
-            irq_unmask(ASIC_EVT_SPU_IRQ);
-        } else {
-            source_set(1);
-        }
+        irq_unmask(ASIC_EVT_SPU_IRQ);
     }
     polling = 0;
 }

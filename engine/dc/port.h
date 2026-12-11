@@ -157,7 +157,10 @@ enum readout_page {
     READOUT_FPS,
     READOUT_TIMES,
     READOUT_TASKS,
+#ifdef AICAFLOW_SOUND
+    /* the sound page of dc.mk's AICAFLOW builds */
     READOUT_SOUND,
+#endif
     READOUTS
 };
 /* step the readout to its next page. it returns TRUE where a page then
@@ -197,20 +200,6 @@ extern int readout_timing;
 struct task;
 void readout_task_time(void (*call)(struct task *task), const char *name,
                        Uint32 began, int draw);
-/* the sound page's measures, which the sound libraries hand over on make dc's
- * side. the server's are the counts of syTmrGetCount that one pass of ADX's
- * server took, in the V-blank's interrupt. a transfer's are the counts and
- * the bytes of one synchronous transfer to sound memory, every count of
- * which runs with interrupts masked. the wait's are the microseconds
- * ports_set_up waited for its port to stop. a G2 read is one call of
- * syG2Read, which suspends G2's DMA and waits for its FIFOs. each adds to a
- * total the page takes its growth from, so a call from an interrupt races
- * nothing the page clears, but the server's longest pass, which the page
- * starts again each half second */
-void readout_sound_server(Uint32 counts);
-void readout_sound_transfer(Uint32 counts, Sint32 bytes);
-void readout_sound_wait(Uint32 micro);
-void readout_g2_read(void);
 /* njPrintC's print of s at loc, in cells size pixels a side and the color c.
  * the print's own size and color stay as the game set them.
  * sdk/ninja/njDebug.c defines it */

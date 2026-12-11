@@ -19,16 +19,12 @@ struct mw_sblib_vtbl;
 
 /* what the replacement has counted, for the readout's sound page */
 struct afx_mw_counts {
-    Sint32 init; /* afx_init's result, or the layer's */
     Uint32 init_ms; /* how long AICAflow took to start */
-    Uint32 opens; /* streams opened */
-    Uint32 starts; /* streams started */
     Uint32 refused; /* stream calls that failed */
     Uint32 skips; /* writes not where the renderer's last one ended */
     Uint32 underruns; /* times a stream played past its data */
     Uint32 uploads; /* banks uploaded to sound memory */
     Uint32 upload_failures; /* banks that found no room or failed */
-    Uint32 upload_bytes; /* the bytes uploaded */
 };
 extern struct afx_mw_counts afx_mw_counts;
 
@@ -48,9 +44,8 @@ void aicaflow_sound_frame(void);
 void aicaflow_sound_wait(void);
 /* upload the flows of a sound file's sequences, from the flow file of size
  * bytes at data that dc.mk converts beside it (sequences.h), once the file's
- * banks are downloaded. it returns the flows uploaded, or -1 where data isn't
- * a flow file or AICAflow hasn't started */
-Sint32 aicaflow_sound_flows(const void *data, Sint32 size);
+ * banks are downloaded */
+void aicaflow_sound_flows(const void *data, Sint32 size);
 
 SDE_ERR afx_sdLibInit(void *wrk_ptr, Sint32 mem_blk_handle_max,
                       Sint32 reserved);
@@ -58,7 +53,6 @@ SDE_ERR afx_sdDrvInit(SDMEMBLK handle);
 SDE_ERR afx_sdSysSetSlotMax(Sint32 midi_slot_max, Sint32 shot_slot_max,
                             Sint32 pstm_slot_max);
 SDE_ERR afx_sdSysFinish(void);
-SDE_ERR afx_sdSysServer(void);
 SDE_ERR afx_sdSysFlushHostCmd(void);
 SDE_ERR afx_sdSysHostCmdBufFlush(const SDE_HOST_CMD_FLUSH_MODE mode);
 SDE_ERR afx_sdMemBlkCreate(SDMEMBLK *handle);
@@ -67,7 +61,6 @@ SDE_ERR afx_sdMemBlkSetPrm(SDMEMBLK handle, const void *src_blk_ptr,
                            const Sint32 src_blk_sz,
                            const SD_MEMBLK_CALLBACK_FUNC callback_func,
                            const void *callback_first_arg);
-SDE_ERR afx_sdMemBlkSetTransferMode(SDE_MEMBLK_TRANSFER_MODE transfer_mode);
 SDE_ERR afx_sdMultiUnitDownload(SDMEMBLK handle);
 SDE_ERR afx_sdBankDownload(SDMEMBLK handle, const SDE_DATA_TYPE bank_type,
                            const Sint8 bank_num);
@@ -100,13 +93,11 @@ SDE_ERR afx_sdSndSetMasterVol(const Sint8 vol);
 #define sdDrvInit afx_sdDrvInit
 #define sdSysSetSlotMax afx_sdSysSetSlotMax
 #define sdSysFinish afx_sdSysFinish
-#define sdSysServer afx_sdSysServer
 #define sdSysFlushHostCmd afx_sdSysFlushHostCmd
 #define sdSysHostCmdBufFlush afx_sdSysHostCmdBufFlush
 #define sdMemBlkCreate afx_sdMemBlkCreate
 #define sdMemBlkDestroy afx_sdMemBlkDestroy
 #define sdMemBlkSetPrm afx_sdMemBlkSetPrm
-#define sdMemBlkSetTransferMode afx_sdMemBlkSetTransferMode
 #define sdMultiUnitDownload afx_sdMultiUnitDownload
 #define sdBankDownload afx_sdBankDownload
 #define sdMidiOpenPort afx_sdMidiOpenPort

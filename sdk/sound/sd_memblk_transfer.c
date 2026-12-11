@@ -3,12 +3,6 @@
 #include <sg_sd.h>
 #include <sg_syg2.h>
 #include <sg_xpt.h>
-#ifdef NONMATCHING
-/* readout_sound_transfer, the port's sound page, and syTmrGetCount */
-#include <shinobi.h>
-
-#include "engine/dc/port.h"
-#endif
 
 /* what mask holds once sdMemBlkTransfer has restored the interrupt mask
  * itself. the function's exit restores only a mask of 0 or more */
@@ -25,10 +19,6 @@ SDE_ERR sdMemBlkTransfer(SDMEMBLK handle, Sint32 dst_adr)
     SDMEMBLK queued;
     void *queued_dst;
     SDE_MEMBLK_STAT end_stat;
-#ifdef NONMATCHING
-    /* when the transfer began, for the port's sound page */
-    Uint32 began = syTmrGetCount();
-#endif
 
     mask = get_imask();
     set_imask(IMASK_ALL);
@@ -99,12 +89,6 @@ exit:
     if (mask >= 0) {
         set_imask(mask);
     }
-#ifdef NONMATCHING
-    /* a synchronous transfer held interrupts masked from the start to here */
-    if (result == SDE_ERR_NOTHING && blk->callback == SDD_MEMBLK_SYNC_FUNC) {
-        readout_sound_transfer(syTmrGetCount() - began, blk->size);
-    }
-#endif
     if (result != SDE_ERR_NOTHING) {
         sdSysErrTrap((void *)sdMemBlkTransfer, result);
     }

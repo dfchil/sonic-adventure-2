@@ -19,7 +19,6 @@
 # file                                           start       end         count  disposition, then the reason
 # low memory, which the boot ROM and the system keep below 1ST_READ.BIN's
 # image. The port links the resident at 0x8c010000 too
-engine/dc/aicaflow/selftest.c                    0x8c004000                  1  anchor  RESIDENT              the header kos-tool's GD resident keeps, read only by the AICAflow self-test
 sdk/include/app_root.h                           0x8c0080f0                  1  anchor  APP_ROOT_INFO         the app root record
 sdk/include/sg_ov.h                              0x8c00fc00                  1  anchor  OVD_DEF_LIBTBL_ADR    the library table's default place
 sdk/include/sg_ov.h                              0x8c00fff0  0x8c00fff8      2  anchor  OVD_LIBTBL_ADR_PTR    the two words that give every module the library table's address and capacity

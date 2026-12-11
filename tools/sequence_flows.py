@@ -21,15 +21,13 @@ MLT go into one flow file beside it, its name with .SQF in place of .MLT or
 .PRS, in the layout engine/dc/aicaflow/sequences.h gives. An MLT without
 such a flow writes none.
 
-The arguments are afx_mlt, prskit, the disc's SONIC2 directory, the
-directory that takes its flow files, and its path on the disc. The tool
-prints each flow file's path on the disc, a line each.
+The arguments are afx_mlt, prskit, the disc's SONIC2 directory and the
+directory that takes its flow files.
 """
 
 import argparse
 from pathlib import Path
 import re
-import shutil
 import struct
 import subprocess
 import tempfile
@@ -77,7 +75,7 @@ def pack(flows):
     body = bytearray()
     start = aligned(HEAD + RECORD * len(flows))
     for bank, number, data in flows:
-        if not 0 <= bank <= MOST or not 0 <= number <= MOST or not data:
+        if bank > MOST or number > MOST or not data:
             raise ValueError(f'sequence {number} of bank {bank}: not a flow the game can play')
         head += struct.pack('<BBHII', bank, number, 0, start + len(body), len(data))
         body += data + bytes(-len(data) % ALIGN)
@@ -131,42 +129,34 @@ def checked(argv, what):
 
 def played(afx_mlt, scratch, inputs, flagged):
     """The flows of the sequences the game plays as sequences of the first of inputs, converted beside the others."""
-    into = Path(tempfile.mkdtemp(dir=scratch))
-    try:
+    with tempfile.TemporaryDirectory(dir=scratch) as into:
         checked([afx_mlt, into, *inputs], inputs[0])
-        return [(bank, number, data) for bank, number, data in flows_of(into, inputs[0].stem)
+        return [(bank, number, data) for bank, number, data in flows_of(Path(into), inputs[0].stem)
                 if plays_as_sequence(bank, number, flagged)]
-    finally:
-        shutil.rmtree(into)
 
 
-def convert(afx_mlt, prskit, source, output, place):
+def convert(afx_mlt, prskit, source, output):
     """Write output/STEM.SQF for each MLT of source, the disc's SONIC2, with a flow, and output/EVENT/STEM.SQF for each
-    event's, and return their paths on the disc under place."""
+    event's."""
     events = subdirectory(source, EVENTS)
     event_mlts = named(events, '.MLT')
     if SHARED not in event_mlts:
         raise ValueError(f'{events}: holds no {SHARED}, which each event plays from')
-    written = []
 
     def write(flows, where):
         if flows:
             save(output / where, pack(flows))
-            written.append(f'{place}/{where}')
 
     with tempfile.TemporaryDirectory() as scratch:
-        unpacked = Path(scratch) / 'unpacked.MLT'
         for name, path in sorted(named(source, '.PRS').items()):
             if packs_mlt(path):
                 stem = Path(name).stem
-                checked([prskit, 'decompress', path, unpacked], path)
-                mlt = unpacked.rename(unpacked.with_name(f'{stem}.MLT'))
+                mlt = Path(scratch) / f'{stem}.MLT'
+                checked([prskit, 'decompress', path, mlt], path)
                 write(played(afx_mlt, scratch, [mlt], FLAGGED.get(stem, frozenset())), f'{stem}.SQF')
-                mlt.unlink()
         for name, path in sorted(event_mlts.items()):
             inputs = [path] if name == SHARED else [path, event_mlts[SHARED]]
             write(played(afx_mlt, scratch, inputs, EVENT_FLAGGED), f'{EVENTS}/{Path(name).stem}.SQF')
-    return written
 
 
 def main(argv=None):
@@ -176,11 +166,9 @@ def main(argv=None):
     parser.add_argument('prskit', type=Path)
     parser.add_argument('source', type=Path, help="the disc's SONIC2 directory")
     parser.add_argument('output', type=Path, help='the directory that takes its flow files')
-    parser.add_argument('place', help='its path on the disc, such as SONIC2')
     args = parser.parse_args(argv)
     try:
-        for path in convert(args.afx_mlt, args.prskit, args.source, args.output, args.place):
-            print(path)
+        convert(args.afx_mlt, args.prskit, args.source, args.output)
     except (OSError, ValueError) as error:
         fail(error)
 

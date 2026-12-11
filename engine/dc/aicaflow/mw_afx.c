@@ -82,8 +82,6 @@ struct afx_mw_sb {
      * has, and that have gone to the stream */
     Sint32 written[MW_SB_CHAN_MAX];
     Sint32 sent;
-    /* the frames played when the renderer stopped */
-    Sint32 stopped_at;
     afx_stream_t *stream;
     /* the open stream's channels and rate */
     Sint32 stream_chan;
@@ -124,16 +122,6 @@ static Sint32 held(void)
 
     set_imask(15);
     return mask;
-}
-
-/* how many of the stream's frames have played, with interrupts masked */
-static uint32_t played(struct afx_mw_sb *sb)
-{
-    Sint32 mask = held();
-    uint32_t frames = afx_stream_played(sb->stream);
-
-    set_imask(mask);
-    return frames;
 }
 
 /* send what every channel has, past what has gone, to the stream */
@@ -244,9 +232,6 @@ static void sb_stop(void *mwsnd)
 {
     struct afx_mw_sb *sb = mwsnd;
 
-    if (sb->playing) {
-        sb->stopped_at = (Sint32)played(sb);
-    }
     sb->want_play = FALSE;
     sb->playing = FALSE;
     sb->live = FALSE;
@@ -278,12 +263,17 @@ static void sb_set_num_chan(void *mwsnd, Sint32 nch)
 static Sint32 sb_get_play_pos(void *mwsnd, Sint32 ch)
 {
     struct afx_mw_sb *sb = mwsnd;
+    Sint32 mask;
+    Sint32 frames;
 
     (void)ch;
     if (!sb->playing) {
         return 0;
     }
-    return ring_index((Sint32)played(sb));
+    mask = held();
+    frames = (Sint32)afx_stream_played(sb->stream);
+    set_imask(mask);
+    return ring_index(frames);
 }
 
 static void sb_set_sfreq(void *mwsnd, Sint32 sfreq)
@@ -448,21 +438,26 @@ static Sint32 sb_get_trns_stat(void *mwsnd, Sint32 ch)
     return SDE_MEMBLK_STAT_TRANSFER_FINISHED;
 }
 
-/* rotate each ring so that it starts at sample from */
+/* reverse the samples from low up to high */
+static void reverse(Sint16 *ring, Sint32 low, Sint32 high)
+{
+    while (low < --high) {
+        Sint16 sample = ring[low];
+
+        ring[low++] = ring[high];
+        ring[high] = sample;
+    }
+}
+
+/* rotate each ring in place so that it starts at sample from */
 static void rotate(struct afx_mw_sb *sb, Sint32 from)
 {
-    static Sint16 copy[RING_SAMPLES];
     Sint32 i;
 
-    if (from == 0) {
-        return;
-    }
-    for (i = 0; i < sb->num_chan; i++) {
-        memcpy(copy, sb->ring[i], sizeof(copy));
-        memcpy(sb->ring[i], &copy[from],
-               (size_t)(RING_SAMPLES - from) * sizeof(Sint16));
-        memcpy(&sb->ring[i][RING_SAMPLES - from], copy,
-               (size_t)from * sizeof(Sint16));
+    for (i = 0; from != 0 && i < sb->num_chan; i++) {
+        reverse(sb->ring[i], 0, from);
+        reverse(sb->ring[i], from, RING_SAMPLES);
+        reverse(sb->ring[i], 0, RING_SAMPLES);
     }
 }
 
@@ -564,7 +559,6 @@ static Bool open_stream(struct afx_mw_sb *sb)
         afx_mw_counts.refused++;
         return FALSE;
     }
-    afx_mw_counts.opens++;
     sb->stream_chan = sb->num_chan;
     sb->stream_rate = sb->sfreq;
     sb->underruns_seen = 0;
@@ -606,8 +600,7 @@ static void start(struct afx_mw_sb *sb)
         return;
     }
     set_levels(sb);
-    mask = get_imask();
-    set_imask(15);
+    mask = held();
     for (i = 0; i < sb->num_chan; i++) {
         sb->written[i] = sb->end[i];
     }
@@ -619,9 +612,7 @@ static void start(struct afx_mw_sb *sb)
         return;
     }
     sb->started = TRUE;
-    afx_mw_counts.starts++;
-    mask = get_imask();
-    set_imask(15);
+    mask = held();
     if (sb->want_play) {
         sb->playing = TRUE;
         sb->live = TRUE;
@@ -672,13 +663,11 @@ void afx_mw_server(void)
         if (!sb->started) {
             continue;
         }
-        mask = get_imask();
-        set_imask(15);
+        mask = held();
         sb->live = FALSE;
         set_imask(mask);
         set_levels(sb);
-        mask = get_imask();
-        set_imask(15);
+        mask = held();
         if (sb->want_play) {
             sb->live = TRUE;
             send(sb);

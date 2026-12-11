@@ -40,14 +40,9 @@ DC_ADDED += $(addprefix mcwarn:,$(dc_crash_sources))
 
 # With AICAFLOW (dc.mk), every object sees AICAFLOW_SOUND, and AICAflow
 # takes the sound processor in place of the SDK's sound library
-# (engine/dc/aicaflow/aicaflow_sound.h). AICAFLOW_SELFTEST=1 adds
-# AICAFLOW_SELFTEST, and src/main.c runs the AICAflow layer's hardware
-# self-test first
+# (engine/dc/aicaflow/aicaflow_sound.h)
 ifneq ($(AICAFLOW),)
 GCC_TARGET += -DAICAFLOW_SOUND
-ifeq ($(AICAFLOW_SELFTEST),1)
-GCC_TARGET += -DAICAFLOW_SELFTEST
-endif
 endif
 
 # Downloaded kart models are checked against the SimpleDraw chunk format.

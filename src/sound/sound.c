@@ -9,8 +9,6 @@
 #ifdef NONMATCHING
 /* port_stop, by which this side stops the game where the driver won't start */
 #include "engine/dc/crash.h"
-/* readout_sound_wait, by which the port's sound page shows the port's wait */
-#include "engine/dc/port.h"
 #ifdef AICAFLOW_SOUND
 /* the SDK's sound calls, which AICAflow's stand-ins take in dc.mk's AICAFLOW
  * builds */
@@ -756,7 +754,7 @@ static void sequence_flows_load(const char *name)
     size =
         loader_read_file_checked(flows, WORK_AREA, WORK_AREA_END - WORK_AREA);
     if (size > 0) {
-        (void)aicaflow_sound_flows(WORK_AREA, size);
+        aicaflow_sound_flows(WORK_AREA, size);
     }
 }
 #endif
@@ -1311,10 +1309,6 @@ static void ports_set_up(void)
         sdMidiGetStat(sound_work->ports[CHARACTER_PORT], &stat);
 #endif
     }
-#ifdef NONMATCHING
-    /* the port's sound page shows how long the wait for the port took */
-    readout_sound_wait(elapsed);
-#endif
     if (stage_current_id() >= STAGE_CART_1 ||
         stage_current_id() == STAGE_GREEN_HILL) {
         return;

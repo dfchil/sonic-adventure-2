@@ -12,10 +12,6 @@
 #ifdef NONMATCHING
 /* SH4_CACHE_LINE_BYTES, to which this side's matrix_stack aligns */
 #include "engine/dc/kernel_layout.h"
-#ifdef AICAFLOW_SELFTEST
-/* aicaflow_selftest, for the self-test dc.mk's AICAFLOW builds */
-#include "engine/dc/aicaflow/aicaflow_shinobi.h"
-#endif
 #ifdef AICAFLOW_SOUND
 /* sdSysFinish, which AICAflow's stand-in takes in dc.mk's AICAFLOW builds */
 #include "engine/dc/aicaflow/aicaflow_sound.h"
@@ -958,13 +954,6 @@ void system_boot_init(void)
     shape_buffer = syMalloc(SHAPE_BUFFER_SIZE);
     frame_pacing_init(FRAME_BLANKS, FRAME_STEPS);
     snapshots_start();
-#ifdef NONMATCHING
-    /* dc.mk's AICAFLOW: the AICAflow layer's hardware self-test, while the
-     * SDK's sound library is still down (engine/dc/aicaflow/selftest.c) */
-#ifdef AICAFLOW_SELFTEST
-    aicaflow_selftest();
-#endif
-#endif
     sound_system_init();
     sound_init();
     text_alloc();

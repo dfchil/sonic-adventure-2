@@ -10,10 +10,6 @@
 #include <adx_sjd.h>
 #include <adx_stmc.h>
 #include <adx_tlk.h>
-#ifdef NONMATCHING
-/* readout_sound_server, the port's sound page */
-#include "engine/dc/port.h"
-#endif
 #include <cri_adxf.h>
 #include <cri_adxt.h>
 #include <cri_lsc.h>
@@ -700,10 +696,6 @@ void ADXT_ExecServer(void)
     t5 = syTmrGetCount();
     adxt_svrcnt_hndl = syTmrDiffCount(t4, t5);
     adxt_svrcnt = syTmrDiffCount(t0, t5);
-#ifdef NONMATCHING
-    /* the port's sound page shows how long the server pass took */
-    readout_sound_server((Uint32)adxt_svrcnt);
-#endif
 }
 
 Sint32 ADXT_GetErrCode(ADXT adxt)

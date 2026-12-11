@@ -16,8 +16,7 @@
 /* the port's calls at a frame's end, a serve of the pads and a blank */
 #include "engine/dc/port.h"
 #ifdef AICAFLOW_SOUND
-/* sdSysServer, which AICAflow's stand-in takes in dc.mk's AICAFLOW builds,
- * and aicaflow_sound_frame */
+/* aicaflow_sound_frame, in dc.mk's AICAFLOW builds */
 #include "engine/dc/aicaflow/aicaflow_sound.h"
 #endif
 #endif
