@@ -1,7 +1,7 @@
 # make dc's compiler: GCC's and GNU as's flags for the tree's C, its
 # assembly and SH4ZAM's library. make reads it through dc.mk, make dc's
 # rules, for DC_GOALS alone, and no SHC object depends on it. Of SHC's flags
-# for a source, config/compilers.mk's, GCC reads -optimize=0 alone
+# for a source, config/compilers.mk's, GCC reads -define= alone
 
 # GAS_CHECKS, which GNU as takes wherever it assembles: the .src files,
 # SH4ZAM's assembly, and through GCC's -Wa, GCC's code and the inline
@@ -117,27 +117,40 @@ GCC_WARNINGS := -Wall -Wno-unused -Wno-missing-braces -Wno-address -Wno-int-in-b
 # code of the motion, turn and collision routines measured the same at -O2.
 # jiggle_step, util.c's, calls njSin for each vertex of a jiggle's wave
 GCC_HOT := src/system/util.c src/system/math.c src/system/matrix.c src/system/vector.c
+GCC_HOT += src/system/task.c src/object/set.c src/camera/camera.c
+GCC_HOT += src/draw/motion.c src/draw/helpers.c src/draw/light.c src/draw/texture_anim.c src/draw/lines.c
 # particle_draw_all divides once for each particle, twice where its depth
 # moves, and calls njCalcPoint, and runs FSCA up to twice, for the sine and
 # cosine of each of its two turns
 GCC_HOT += src/effect/particle.c
 GCC_HOT += src/player/player.c
-GCC_HOT += $(wildcard src/collision/*.c)
-GCC_HOT += engine/dc/turn.c engine/dc/xmtrx.c engine/dc/line.c engine/dc/unfused.c
-GCC_HOT += $(wildcard sdk/ninja/njCnk*.c) $(wildcard sdk/ninja/njCalc*.c) $(wildcard sdk/ninja/njDraw*.c)
-# $(call gcc_optimize,SOURCE) is SOURCE's level: -O2 for GCC_HOT's, -Os for
-# the rest, whose smaller code leaves the images the most room in retail's
-# memory map. Where SHC takes -optimize=0, dc.mk gives GCC -O0 after either
-# level, so that GCC compiles that source unoptimized too, except for
-# GCC_DRAWN's
-gcc_optimize = $(if $(filter $(GCC_HOT),$1),-O2,-Os)
-# GCC_DRAWN, sources SHC compiles at -optimize=0 that only draw: the event
-# bursts' pieces and the debug shapes. GCC compiles them at their level all
-# the same. At -O0 it links SH4ZAM's inline routines into them as
-# unoptimized copies, which store and reload each operand through a frame:
-# the bursts' shz_mat4x4_transform_vec4 and the debug shapes' turns and
-# loads of XMTRX. mode_leave.c and the middleware's routes keep -O0
-GCC_DRAWN := src/draw/debug_draw.c modules/event/model_burst.c
+GCC_HOT += $(filter-out src/collision/dat_8c0d1c48.c,$(wildcard src/collision/*.c))
+GCC_HOT += engine/dc/turn.c engine/dc/xmtrx.c engine/dc/line.c engine/dc/unfused.c engine/dc/direct_points.c
+GCC_HOT += engine/dc/pace.c
+GCC_HOT += $(filter-out sdk/ninja/njCnkCompile.c sdk/ninja/njCnkCompileSize.c sdk/ninja/njCnkTableS.c \
+	sdk/ninja/njCnkEasyBumpLight.c sdk/ninja/njCnkSimpleBumpLight.c,$(wildcard sdk/ninja/njCnk*.c))
+GCC_HOT += $(wildcard sdk/ninja/njCalc*.c) $(wildcard sdk/ninja/njDraw*.c)
+GCC_HOT += sdk/ninja/njDirectClipLit.c sdk/ninja/njDirectClipD8.c
+GCC_HOT += sdk/ninja/kmvertex_kamui_lib.c sdk/ninja/njkm.c sdk/ninja/njTexture.c sdk/ninja/njMotSrc.c
+GCC_HOT += sdk/ninja/njLtSrcs3.c sdk/ninja/njProjectScreen.c sdk/ninja/njCheckBBox.c sdk/ninja/njClipZ.c
+GCC_HOT += sdk/ninja/njControl.c sdk/ninja/njMultiMatrix.c sdk/ninja/njInvertMatrix.c
+GCC_HOT += sdk/ninja/njPushMatrix.c sdk/ninja/njPushMatrixEx.c sdk/ninja/njPopMatrix.c sdk/ninja/njPopMatrixEx.c
+GCC_HOT += sdk/ninja/njRotateX.c sdk/ninja/njRotateY.c sdk/ninja/njRotateZ.c
+GCC_HOT += sdk/ninja/njRotateXYZ.c sdk/ninja/njRotateZXY.c
+GCC_HOT += sdk/ninja/njTranslate.c sdk/ninja/njTranslateV.c sdk/ninja/njTranslateEx.c
+GCC_HOT += sdk/ninja/njScale.c sdk/ninja/njScaleV.c sdk/ninja/njScaleEx.c
+GCC_HOT += sdk/runtime/memcpy.c sdk/runtime/memset.c
+GCC_HOT += sdk/sofdec/adx_dcd3.c
+# GCC_NOOPT, the sources GCC compiles at -O0: sdk/backup/rfiber.c holds
+# non-volatile locals across setjmp/longjmp, which an optimizing compile may
+# keep in registers. Other sources SHC builds at -optimize=0 (the rest of
+# sdk/backup/, sdk/middleware/rnv2*, src/camera/mode_leave.c, debug_draw.c,
+# model_burst.c) are safe at -Os
+GCC_NOOPT := sdk/backup/rfiber.c
+# $(call gcc_optimize,SOURCE) is SOURCE's level: -O0 for GCC_NOOPT's, -O2 for
+# GCC_HOT's, and -Os for the rest, whose smaller code leaves the images the
+# most room in retail's memory map
+gcc_optimize = $(if $(filter $(GCC_NOOPT),$1),-O0,$(if $(filter $(GCC_HOT),$1),-O2,-Os))
 # GCCFLAGS, GCC's flags for the tree's C, which dc.mk's gcc_flags follows
 # with a source's level. Two kinds of object take them: game C, whose
 # objects join each image's link-time compile, and the sources of GCC_DATA
@@ -148,18 +161,20 @@ GCCFLAGS = $(GCC_TARGET) $(GCC_ZEROS_IN_DATA) $(GCC_AS_SHC) $(GCC_LAYOUT) $(GCC_
 # tree's sets: SHC never compiled the library, and its types keep the layout
 # their headers declare. A warning on its sources' lines fails as on a
 # game source's. Its C, complex and matrix math, compiles at -O2, as the hot
-# set's does, and under -ffast-math: GCC takes its floats as finite, and may
-# regroup them, multiply by a reciprocal, and run FSCA and FSRRA. It takes
-# none of GCC_AS_SHC's flags: no -mno-ieee is given, and its compares are
-# -mno-ieee's by GCC's default under -ffinite-math-only alone. The link-time
-# compile takes the archive's members as they are, and compiles none of
-# them. The inline functions of SH4ZAM's headers compile in game C, under
-# game C's flags. Its C takes assert, memmove, INFINITY and isinf from the
-# SDK's headers, which define each for GCC alone
-# (PORTS.md#sh4zam-and-the-runtime)
-GCC_SH4ZAM_FLAGS = $(GCC_TARGET) -O2 -ffast-math $(GCC_ZEROS_IN_DATA) $(GCC_WARNINGS) -Isdk/include
+# set's does, under -ffast-math -ffp-contract=fast -mno-ieee: GCC takes its
+# floats as finite, fuses products into sums by FMAC, keeps negated compares
+# to a single FCMP/GT, and places each function and datum in its own section
+# so linkers can place its sections independently. The link-time compile takes the archive's
+# members as they are, and compiles none of them. The inline functions of
+# SH4ZAM's headers compile in game C, under game C's flags. Its C takes assert,
+# memmove, INFINITY and isinf from the SDK's headers, which define each for GCC
+# alone (PORTS.md#sh4zam-and-the-runtime)
+GCC_SH4ZAM_FLAGS = $(GCC_TARGET) -O2 -ffunction-sections -fdata-sections -ffast-math -ffp-contract=fast -mno-ieee \
+	$(GCC_ZEROS_IN_DATA) $(GCC_WARNINGS) -Isdk/include
 # GCC_LTO, which each C object make dc compiles takes, unless GCC_DATA or
-# GCC_UNFUSED lists its source: the object holds GCC's intermediate code
+# GCC_UNFUSED lists its source, or dc.mk passes -fno-lto for a C translation
+# unit whose split assembly file is nonempty (which also stays outside LTO
+# type-mismatch diagnostics): the object holds GCC's intermediate code
 # beside its own code. Each image's census compiles that code whole
 # (PORTS.md#link-time-optimization), and make dc-check sums the object
 # without it. A split source's file-scope asm includes its bodies' text by
@@ -199,7 +214,7 @@ GCC_DATA_FLAGS := -fno-toplevel-reorder
 # whose z is exactly 0 on a face that holds the z axis's direction, as the
 # console's is, only where its two products round alike
 GCC_UNFUSED := engine/dc/unfused.c
-GCC_UNFUSED_FLAGS := -fno-fast-math -ffp-contract=off
+GCC_UNFUSED_FLAGS := -ffunction-sections -fdata-sections -fno-fast-math -ffp-contract=off
 # $(call gcc_link_time,SOURCE) is SOURCE's flags for the link-time compile:
 # GCC_LTO, which takes its object in, or for a source of GCC_DATA,
 # GCC_DATA_FLAGS, and for one of GCC_UNFUSED, GCC_UNFUSED_FLAGS, which keep
@@ -213,10 +228,11 @@ gcc_link_time = $(if $(filter $(GCC_DATA),$1),$(GCC_DATA_FLAGS),$(if $(filter \
 # is promised no object's own flags, its float contraction among them: an
 # expression that must keep its own flags lies in an object this compile
 # doesn't take, as GCC_UNFUSED's do. GCC takes these from the command line
-# alone: one object for each object's code, each function and each datum in
-# a section of its own, which a link places by name, and the zeros in data,
-# as GCC_ZEROS_IN_DATA keeps them. The level gives the whole program's
-# passes, as inlining across objects, and the code holds no DWARF.
+# alone: balanced LTO partitions for cross-TU register allocation (-fipa-ra)
+# and constant-pool sharing, each function and each datum in a section of its
+# own, which a link places by name, and the zeros in data, as GCC_ZEROS_IN_DATA
+# keeps them. The level gives the whole program's passes, as inlining across
+# objects, and the code holds no DWARF.
 #
 # GCC also runs passes over the whole program, and one of them folds
 # arithmetic: where a function passes on an argument times a constant and
@@ -239,7 +255,7 @@ gcc_link_time = $(if $(filter $(GCC_DATA),$1),$(GCC_DATA_FLAGS),$(if $(filter \
 # and DC_LTO_JOBS=1 links with one worker under any -j
 DC_LTO_JOBS ?= jobserver
 GCC_LTO_WORKERS = $(if $(filter jobserver,$(DC_LTO_JOBS)),1,$(DC_LTO_JOBS))
-GCC_LTO_LINK = $(filter -m%,$(GCC_TARGET)) -O2 -flto=$(GCC_LTO_WORKERS) -flto-partition=1to1 -fuse-linker-plugin \
+GCC_LTO_LINK = $(filter -m%,$(GCC_TARGET)) -O2 -flto=$(GCC_LTO_WORKERS) -flto-partition=balanced -fuse-linker-plugin \
 	-ffunction-sections -fdata-sections $(GCC_ZEROS_IN_DATA) $(GCC_AS_SHC) $(GAS_CHECKS:%=-Wa,%) -Werror -g0
 # GCC_WRAPPED, the routines of libgcc.a whose calls that compile's link
 # binds to a wrapper, by ld's --wrap: GCC's code divides a 32-bit integer

@@ -88,12 +88,13 @@
  * slot for MOVCA.L, and each 64-byte slot preserves that alignment. */
 #pragma section 32
 #ifdef NONMATCHING
-/* aligndata32 is SHC's pragma, so this side aligns the stack by attribute.
- * the typedef below fails the compile, as an array of -1 chars, unless
+/* aligndata32 is SHC's pragma, so this side aligns the stack by attribute and
+ * pins its section name so balanced LTO cannot rename it away from the linker
+ * script. the typedef below fails the compile, as an array of -1 chars, unless
  * NJS_MATRIX is 64 bytes aligned to 8 and the stack is 8192 bytes aligned to
  * a cache line */
-static NJS_MATRIX matrix_stack[MATRIX_DEPTH]
-    __attribute__((aligned(SH4_CACHE_LINE_BYTES)));
+static NJS_MATRIX matrix_stack[MATRIX_DEPTH] __attribute__((
+    aligned(SH4_CACHE_LINE_BYTES), section(".bss.matrix_stack")));
 typedef char
     matrix_stack_storage[(__alignof__(NJS_MATRIX) >= 8 &&
                           sizeof(NJS_MATRIX) == 64 &&

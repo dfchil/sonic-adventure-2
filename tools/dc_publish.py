@@ -31,7 +31,8 @@ def resident_startup(elf, data):
             or struct.unpack_from('<I', data, 0x2c)[0] != elf.defined.get('__INIT')):
         raise ValueError(f'{elf.path}: invalid boot entry or startup record')
     first, middle, second, end = (word(n) for n in ('__B_BGN', '__B_END', '__BSG_BGN', '__BSG_END'))
-    if not (first == bss.address and first < middle == second < end == bss.address + bss.size):
+    if not (first == bss.address and first < middle == second <= end == bss.address + bss.size
+            and first % 4 == 0 and middle % 4 == 0 and end % 4 == 0):
         raise ValueError(f'{elf.path}: startup does not clear the complete BSS')
     if word('__D_BGN') != word('__D_END') or word('__DSG_BGN') != word('__DSG_END'):
         raise ValueError(f'{elf.path}: initialized resident data must run in place')

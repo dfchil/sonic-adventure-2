@@ -34,7 +34,7 @@ With the default `SH_ELF=tools/sh-elf`, make downloads stock GCC 16.2.0, binutil
 
 ## Flags and warnings
 
-[`config/gcc.mk`](config/gcc.mk) builds most C at `-Os` to fit the retail memory map. `GCC_HOT` selects `-O2` for hot per-frame loops (vertices, polygons, particles, objects, collisions and their math); `-O3` previously grew `1ST_READ.BIN` past the sectors the retail disc allocates it. Sources built with SHC's `-optimize=0` take `-O0` under GCC unless `GCC_DRAWN` overrides them (draw-only sources that would otherwise link unoptimized copies of SH4ZAM's inline helpers).
+[`config/gcc.mk`](config/gcc.mk) builds most C at `-Os` to fit the retail memory map. `GCC_HOT` selects `-O2` for hot per-frame loops (vertices, polygons, particles, objects, collisions and their math); `-O3` previously grew `1ST_READ.BIN` past the sectors the retail disc allocates it. Only sources in `GCC_NOOPT` (`sdk/backup/rfiber.c`, which keeps non-volatile locals across `setjmp`/`longjmp`) compile at `-O0`.
 
 GCC compiles the port's C as GNU C17 with `NDEBUG` defined and ignores SHC's `#pragma inline` and `#pragma section` (so modem constructor and destructor tables stay in `.data`). Warnings from GNU as or GCC fail the build, including LTO-time diagnostics. Where inlining makes GCC warn about a local that every reachable game path sets, the non-matching branch initializes the local first.
 
