@@ -186,8 +186,14 @@ static struct polygon *polygon_cursor;
 static int polygon_cursor_index;
 /* a word no code reads or writes */
 static Uint32 dat_8c1c1dc8;
+#ifdef NONMATCHING
+/* faster: align the mesh and polygon pools to 32-byte cache lines */
+static struct collision_mesh mesh_pool[MESHES] __attribute__((aligned(32)));
+static struct polygon polygon_pool[MESH_POLYGONS] __attribute__((aligned(32)));
+#else
 static struct collision_mesh mesh_pool[MESHES];
 static struct polygon polygon_pool[MESH_POLYGONS];
+#endif
 /* the triangles polygon_collect_near listed, mesh by mesh */
 static int near_polygon_count;
 static struct polygon *near_polygons[NEAR_POLYGONS];
@@ -236,11 +242,88 @@ static Bool find_model_heights_near(struct height_probe *probe,
                                     NJS_OBJECT *object, Uint32 flags);
 
 #ifdef NONMATCHING
-/* the tests here call polygon_normal, which engine/dc/unfused.c compiles
- * with each product rounded on its own: inlined here, GCC would fuse one of
- * each component's two products, and a flat face's normal would lose the
- * exact 0 the shipped code gives it */
-#define triangle_normal polygon_normal
+/* faster: inline cross product with both products fenced via shz_opaquef so
+ * GCC emits two FMULs and an FSUB (never FMAC), keeping exact 0 on faces
+ * parallel to z without an out-of-line call to polygon_normal */
+static __inline__ void triangle_normal_inline(const Float *v0, const Float *v1,
+                                              const Float *v2, Float *normal)
+{
+    Float ux = v1[0] - v0[0];
+    Float uy = v1[1] - v0[1];
+    Float uz = v1[2] - v0[2];
+    Float vx = v0[0] - v2[0];
+    Float vy = v0[1] - v2[1];
+    Float vz = v0[2] - v2[2];
+
+    normal[0] = shz_opaquef(uz * vy) - shz_opaquef(uy * vz);
+    normal[1] = shz_opaquef(ux * vz) - shz_opaquef(uz * vx);
+    normal[2] = shz_opaquef(uy * vx) - shz_opaquef(ux * vy);
+}
+
+static __inline__ shz_vec3_t tri_cross_origin(shz_vec3_t u, shz_vec3_t w)
+{
+    return shz_vec3_init(shz_opaquef(u.y * w.z) - shz_opaquef(u.z * w.y),
+                         shz_opaquef(u.z * w.x) - shz_opaquef(u.x * w.z),
+                         shz_opaquef(u.x * w.y) - shz_opaquef(u.y * w.x));
+}
+
+/* trig-free orthonormal tangent rows matching Rx(-acos(ny)) * Ry(-atan2(nx,
+ * nz)); the local Y row is the unit normal itself */
+static __inline__ void normal_tangent_basis(shz_vec3_t n, shz_vec3_t *bx,
+                                            shz_vec3_t *bz)
+{
+    Float h2 = (n.x * n.x) + (n.z * n.z);
+
+    if (h2 == 0.0F) {
+        *bx = shz_vec3_init(n.y >= 0.0F ? 1.0F : -1.0F, 0.0F, 0.0F);
+        *bz = shz_vec3_init(0.0F, 0.0F, 1.0F);
+    } else {
+        Float inv_h = shz_inv_sqrtf_fsrra(h2);
+        Float h = h2 * inv_h;
+        Float sx = n.x * inv_h;
+        Float cx = n.z * inv_h;
+
+        *bx = shz_vec3_init(cx, 0.0F, -sx);
+        *bz = shz_vec3_init(n.y * sx, -h, n.y * cx);
+    }
+}
+
+/* snapped orthonormal basis for polygon_sweep, treating faces with
+ * |n.y| > UPRIGHT_NORMAL as horizontal (+-Y) for height tests and local
+ * projection, matching the legacy sweep's ang_x/ang_y snap while leaving the
+ * caller's surface normal n intact */
+static __inline__ void normal_sweep_basis(shz_vec3_t n, shz_vec3_t *bx,
+                                          shz_vec3_t *by, shz_vec3_t *bz)
+{
+    Float h2 = (n.x * n.x) + (n.z * n.z);
+
+    if (n.y > UPRIGHT_NORMAL) {
+        *bx = shz_vec3_init(1.0F, 0.0F, 0.0F);
+        *by = shz_vec3_init(0.0F, 1.0F, 0.0F);
+        *bz = shz_vec3_init(0.0F, 0.0F, 1.0F);
+    } else if (n.y < -UPRIGHT_NORMAL) {
+        *bx = shz_vec3_init(-1.0F, 0.0F, 0.0F);
+        *by = shz_vec3_init(0.0F, -1.0F, 0.0F);
+        *bz = shz_vec3_init(0.0F, 0.0F, 1.0F);
+    } else if (h2 == 0.0F) {
+        Float s = n.y >= 0.0F ? 1.0F : -1.0F;
+
+        *bx = shz_vec3_init(s, 0.0F, 0.0F);
+        *by = shz_vec3_init(0.0F, s, 0.0F);
+        *bz = shz_vec3_init(0.0F, 0.0F, 1.0F);
+    } else {
+        Float inv_h = shz_inv_sqrtf_fsrra(h2);
+        Float h = h2 * inv_h;
+        Float sx = n.x * inv_h;
+        Float cx = n.z * inv_h;
+
+        *bx = shz_vec3_init(cx, 0.0F, -sx);
+        *by = n;
+        *bz = shz_vec3_init(n.y * sx, -h, n.y * cx);
+    }
+}
+
+#define triangle_normal triangle_normal_inline
 #else
 /* polygon_normal's twin, which the tests here call */
 static void triangle_normal(const Float *v0, const Float *v1, const Float *v2,
@@ -498,6 +581,191 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
     Float e3;
 
     strip.model = object->model;
+#ifdef NONMATCHING
+    /* faster: hoist ball sweep constants, add 2-FIPR plane-distance early
+     * reject, replace acosf/atan2f + XMTRX push/rotate/pop with a trig-free
+     * orthonormal basis and closed-form plane projection, and inline the cross
+     * product */
+    {
+        shz_vec3_t ball_pos = shz_vec3_deref(&ball->pos);
+        shz_vec3_t ball_speed = shz_vec3_deref(&ball->speed);
+        Float ball_radius = ball->radius;
+        Float ball_reach2 =
+            shz_vec3_magnitude_sqr(ball_speed) + (ball_radius * ball_radius);
+        Float stride_scale =
+            sweep->length == 0.0F
+                ? 0.0F
+                : sweep->spacing * shz_invf_fsrra(sweep->length);
+
+        meshsets = strip.model->nbMeshset;
+        for (meshset = strip.model->meshsets;
+             meshsets > 0 && sweep->count < POLYGON_CONTACTS;
+             meshsets--, meshset++) {
+            strip.kind = meshset->type_matId & NJD_MESHSET_MASK;
+            switch (strip.kind) {
+            case NJD_MESHSET_3:
+                strip.count = 3;
+                break;
+            case NJD_MESHSET_4:
+                strip.count = 4;
+                break;
+            case NJD_MESHSET_N:
+            case NJD_MESHSET_TRIMESH:
+                break;
+            default:
+                continue;
+            }
+            two_sided =
+                strip.model->mats[meshset->type_matId & ~NJD_MESHSET_MASK]
+                    .attrflags &
+                NJD_FLAG_DOUBLE_SIDE;
+            strips = meshset->nbMesh;
+            strip.indices = meshset->meshes;
+            for (; strips && sweep->count < POLYGON_CONTACTS; strips--) {
+                reversed = strip_next(&strip);
+                tri[0].x = tri[0].y = tri[0].z = 0.0F;
+                for (i = 0, corner = strip.points; i < strip.count - 2;
+                     i++, corner++) {
+                    shz_vec3_t c0 = shz_vec3_deref(&corner[0]);
+                    shz_vec3_t c1 = shz_vec3_deref(&corner[1]);
+                    shz_vec3_t c2 = shz_vec3_deref(&corner[2]);
+                    shz_vec3_t edge_a;
+                    shz_vec3_t edge_b;
+                    shz_vec3_t pos_w;
+                    shz_vec3_t n;
+                    shz_vec3_t bx;
+                    shz_vec3_t bz;
+                    shz_vec3_t pos_l;
+                    shz_vec3_t spd_l;
+                    shz_vec3_t stride_l;
+                    shz_vec3_t hit_pt;
+                    shz_vec3_t n_spd;
+                    Float d0;
+                    Float speed_n;
+                    Float d1;
+
+                    reach2 = shz_vec3_distance_sqr(c1, c0);
+                    edge = shz_vec3_distance_sqr(c2, c1);
+                    if (edge > reach2) {
+                        reach2 = edge;
+                    }
+                    edge = shz_vec3_distance_sqr(c0, c2);
+                    if (edge > reach2) {
+                        reach2 = edge;
+                    }
+                    reach2 += ball_reach2;
+                    if (shz_vec3_distance_sqr(ball_pos, c0) > reach2 ||
+                        shz_vec3_distance_sqr(ball_pos, c1) > reach2 ||
+                        shz_vec3_distance_sqr(ball_pos, c2) > reach2) {
+                        continue;
+                    }
+                    sweep->tested++;
+                    if (!((i + reversed) & 1)) {
+                        edge_a = shz_vec3_sub(c1, c0);
+                        edge_b = shz_vec3_sub(c2, c0);
+                    } else {
+                        edge_a = shz_vec3_sub(c2, c0);
+                        edge_b = shz_vec3_sub(c1, c0);
+                    }
+                    if ((edge_a.x == 0.0F && edge_a.y == 0.0F &&
+                         edge_a.z == 0.0F) ||
+                        (edge_b.x == 0.0F && edge_b.y == 0.0F &&
+                         edge_b.z == 0.0F) ||
+                        (edge_a.x == edge_b.x && edge_a.y == edge_b.y &&
+                         edge_a.z == edge_b.z)) {
+                        continue;
+                    }
+                    pos_w = shz_vec3_sub(ball_pos, c0);
+                    n = shz_vec3_normalize_or(tri_cross_origin(edge_a, edge_b),
+                                              shz_vec3_init(0.0F, 1.0F, 0.0F));
+                    d0 = shz_vec3_dot(pos_w, n);
+                    speed_n = shz_vec3_dot(ball_speed, n);
+                    d1 = d0 + speed_n;
+                    if ((d0 > ball_radius && d1 > ball_radius) ||
+                        (d0 < -ball_radius && d1 < -ball_radius)) {
+                        continue;
+                    }
+                    normal_tangent_basis(n, &bx, &bz);
+                    tri[1].x = (bx.x * edge_a.x) + (bx.z * edge_a.z);
+                    tri[1].y = 0.0F;
+                    tri[1].z = shz_vec3_dot(bz, edge_a);
+                    tri[2].x = (bx.x * edge_b.x) + (bx.z * edge_b.z);
+                    tri[2].y = 0.0F;
+                    tri[2].z = shz_vec3_dot(bz, edge_b);
+                    pos_l = shz_vec3_init((bx.x * pos_w.x) + (bx.z * pos_w.z),
+                                          d0, shz_vec3_dot(bz, pos_w));
+                    spd_l = shz_vec3_init(
+                        (bx.x * ball_speed.x) + (bx.z * ball_speed.z), speed_n,
+                        shz_vec3_dot(bz, ball_speed));
+                    stride_l = shz_vec3_scale(spd_l, stride_scale);
+                    radius =
+                        (two_sided && d0 < 0.0F) ? -ball_radius : ball_radius;
+                    hit = FALSE;
+                    at.x = pos_l.x;
+                    at.y = pos_l.y;
+                    at.z = pos_l.z;
+                    travelled = 0.0F;
+                    for (;;) {
+                        more = TRUE;
+                        if (travelled >= sweep->length) {
+                            at.x = pos_l.x + spd_l.x;
+                            at.y = pos_l.y + spd_l.y;
+                            at.z = pos_l.z + spd_l.z;
+                            more = FALSE;
+                        }
+                        if (shz_fabsf(at.y) <= ball_radius) {
+                            e1 = EDGE_SIDE(&tri[0], &tri[1], &at, z, x);
+                            e2 = EDGE_SIDE(&tri[1], &tri[2], &at, z, x);
+                            e3 = EDGE_SIDE(&tri[2], &tri[0], &at, z, x);
+                            if (e1 * e2 >= 0.0F && e2 * e3 >= 0.0F &&
+                                e1 * e3 >= 0.0F) {
+                                hit = TRUE;
+                                break;
+                            }
+                        }
+                        if (!more) {
+                            break;
+                        }
+                        at.x += stride_l.x;
+                        at.y += stride_l.y;
+                        at.z += stride_l.z;
+                        travelled += sweep->spacing;
+                    }
+                    if (!hit) {
+                        continue;
+                    }
+                    sweep->hit = TRUE;
+                    contact = &sweep->contacts[sweep->count];
+                    contact->height = d0;
+                    contact->height_after = d1;
+                    shz_vec3_deref(&contact->hit.front) = n;
+                    if (two_sided && d0 < 0.0F) {
+                        contact->hit.normal.x = -n.x;
+                        contact->hit.normal.y = -n.y;
+                        contact->hit.normal.z = -n.z;
+                    } else {
+                        shz_vec3_deref(&contact->hit.normal) = n;
+                    }
+                    contact->hit.ang_z = NORMAL_ANG_Z(contact->hit.normal);
+                    contact->hit.ang_x = NORMAL_ANG_X(contact->hit.normal);
+                    hit_pt = shz_vec3_sub(ball_pos, shz_vec3_scale(n, d0));
+                    shz_vec3_deref(&contact->hit.point) = hit_pt;
+                    shz_vec3_deref(&contact->hit.pos) =
+                        shz_vec3_add(hit_pt, shz_vec3_scale(n, radius));
+                    n_spd = shz_vec3_scale(n, speed_n);
+                    shz_vec3_deref(&contact->hit.speed) =
+                        shz_vec3_sub(ball_speed, n_spd);
+                    shz_vec3_deref(&contact->hit.normal_speed) = n_spd;
+                    sweep->count++;
+                    if (sweep->count == POLYGON_CONTACTS) {
+                        return;
+                    }
+                }
+            }
+        }
+        return;
+    }
+#endif
     meshsets = strip.model->nbMeshset;
     for (meshset = strip.model->meshsets;
          meshsets > 0 && sweep->count < POLYGON_CONTACTS;
@@ -1449,6 +1717,65 @@ Bool collision_mesh_init(void)
     return TRUE;
 }
 
+#ifdef NONMATCHING
+/* faster: open-addressed lookup table for collision_mesh_update so checking
+ * resident meshes against world_objects takes O(N) instead of O(N^2). each
+ * update advances mesh_finds_era; slots of an older era are empty. a slot of
+ * the current era holds a resident mesh's object and its first occurrence in
+ * world_objects (or NULL if absent). MESH_FINDS (256) exceeds MESHES (192) */
+#define MESH_FINDS 256
+struct mesh_find {
+    NJS_OBJECT *object;
+    struct world_object *first;
+    Uint32 era;
+};
+static struct mesh_find mesh_finds[MESH_FINDS];
+static Uint32 mesh_finds_era;
+
+static struct mesh_find *mesh_find(NJS_OBJECT *object)
+{
+    struct mesh_find *find;
+    unsigned long i;
+
+    for (i = (unsigned long)object / sizeof(NJS_OBJECT);; i++) {
+        find = &mesh_finds[i & (MESH_FINDS - 1)];
+        if (find->era != mesh_finds_era || find->object == object) {
+            return find;
+        }
+    }
+}
+
+static void mesh_finds_fill(void)
+{
+    struct collision_mesh *mesh;
+    struct world_object *entry;
+    struct mesh_find *find;
+    int i;
+
+    if (++mesh_finds_era == 0) {
+        for (i = 0; i < MESH_FINDS; i++) {
+            mesh_finds[i].era = 0;
+        }
+        mesh_finds_era = 1;
+    }
+    if (collision_mesh_list == NULL) {
+        return;
+    }
+    for (mesh = collision_mesh_list; mesh != NULL; mesh = mesh->next) {
+        find = mesh_find(mesh->object);
+        find->object = mesh->object;
+        find->first = NULL;
+        find->era = mesh_finds_era;
+    }
+    for (i = world_count, entry = world_objects; i > 0; i--, entry++) {
+        find = mesh_find(entry->object);
+        if (find->era == mesh_finds_era && find->first == NULL) {
+            find->first = entry;
+        }
+    }
+}
+#endif
+
 Bool collision_mesh_update(void)
 {
     NJS_OBJECT *objects[MESHES];
@@ -1472,6 +1799,11 @@ Bool collision_mesh_update(void)
     int used;
 
     world_collect_near_players();
+#ifdef NONMATCHING
+    /* faster: index resident meshes and their first world_objects matches once
+     * per update */
+    mesh_finds_fill();
+#endif
     /* @hack spelling: the block as a loop of one pass, which a break leaves
      * once the list is full, where an if around the loop that frees meshes
      * would do */
@@ -1499,6 +1831,10 @@ Bool collision_mesh_update(void)
                 *flag = entry->flags;
                 flag++;
             } else {
+#ifdef NONMATCHING
+                /* faster: O(1) resident lookup via mesh_finds */
+                found = mesh_find(entry->object)->era == mesh_finds_era;
+#else
                 found = FALSE;
                 for (mesh = collision_mesh_list; mesh != NULL;
                      mesh = mesh->next) {
@@ -1507,6 +1843,7 @@ Bool collision_mesh_update(void)
                         break;
                     }
                 }
+#endif
                 if (found) {
                     continue;
                 }
@@ -1524,6 +1861,14 @@ Bool collision_mesh_update(void)
         }
         for (mesh = collision_mesh_list; mesh != NULL; mesh = next) {
             found = FALSE;
+#ifdef NONMATCHING
+            /* faster: O(1) first-entry lookup via mesh_finds */
+            entry = mesh_find(mesh->object)->first;
+            if (entry != NULL) {
+                found = !((entry->flags & WORLD_MOVING) ||
+                          mesh_stale_object == entry->object);
+            }
+#else
             for (i = world_count, entry = world_objects; i > 0; i--, entry++) {
                 if (mesh->object == entry->object) {
                     if ((entry->flags & WORLD_MOVING) ||
@@ -1535,6 +1880,7 @@ Bool collision_mesh_update(void)
                     break;
                 }
             }
+#endif
             next = mesh->next;
             if (!found) {
                 collision_mesh_free(mesh);
@@ -1963,6 +2309,236 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
     if (!found) {
         return FALSE;
     }
+#ifdef NONMATCHING
+    /* faster: hoist stride_scale outside the triangle loop, add 2-FIPR
+     * plane-distance early reject, replace acosf/atan2f + XMTRX push/rotate/pop
+     * with a trig-free orthonormal basis and closed-form plane projection,
+     * inline the cross product, and write contacts directly into
+     * polygon_contacts without the dead touch->polygon copy */
+    {
+        shz_vec3_t ball_pos = shz_vec3_deref(&ball->pos);
+        shz_vec3_t ball_speed = shz_vec3_deref(&ball->speed);
+        Float ball_radius = ball->radius;
+        Float stride_scale =
+            length == 0.0F ? 0.0F : spacing * shz_invf_fsrra(length);
+        struct polygon_contact *out_contact = polygon_contacts;
+
+        tri[0].x = tri[0].y = tri[0].z = 0.0F;
+        for (count = mesh->near_count, near = mesh->near,
+            corners = &polygon_contact_corners[0][0];
+             count > 0; count--, near++) {
+            shz_vec3_t v0_vec;
+            shz_vec3_t edge_a;
+            shz_vec3_t edge_b;
+            shz_vec3_t pos_w;
+            shz_vec3_t n;
+            shz_vec3_t bx;
+            shz_vec3_t by;
+            shz_vec3_t bz;
+            shz_vec3_t pos_l;
+            shz_vec3_t spd_l;
+            shz_vec3_t stride_l;
+            Float d0;
+            Float speed_n;
+            Float d1;
+
+            polygon_sweep_tests++;
+            poly = *near;
+            v0_vec = shz_vec3_deref(&poly->vertex[0]);
+            edge_a = shz_vec3_sub(shz_vec3_deref(&poly->vertex[1]), v0_vec);
+            edge_b = shz_vec3_sub(shz_vec3_deref(&poly->vertex[2]), v0_vec);
+            pos_w = shz_vec3_sub(ball_pos, v0_vec);
+            n = shz_vec3_normalize_or(tri_cross_origin(edge_a, edge_b),
+                                      shz_vec3_init(0.0F, 1.0F, 0.0F));
+            if (n.y > UPRIGHT_NORMAL) {
+                d0 = pos_w.y;
+                speed_n = ball_speed.y;
+            } else if (n.y < -UPRIGHT_NORMAL) {
+                d0 = -pos_w.y;
+                speed_n = -ball_speed.y;
+            } else {
+                d0 = shz_vec3_dot(pos_w, n);
+                speed_n = shz_vec3_dot(ball_speed, n);
+            }
+            d1 = d0 + speed_n;
+            if ((d0 > ball_radius && d1 > ball_radius) ||
+                (d0 < -ball_radius && d1 < -ball_radius)) {
+                continue;
+            }
+            normal_sweep_basis(n, &bx, &by, &bz);
+            tri[1].x = (bx.x * edge_a.x) + (bx.z * edge_a.z);
+            tri[1].y = shz_vec3_dot(by, edge_a);
+            tri[1].z = shz_vec3_dot(bz, edge_a);
+            tri[2].x = (bx.x * edge_b.x) + (bx.z * edge_b.z);
+            tri[2].y = shz_vec3_dot(by, edge_b);
+            tri[2].z = shz_vec3_dot(bz, edge_b);
+            pos_l = shz_vec3_init((bx.x * pos_w.x) + (bx.z * pos_w.z), d0,
+                                  shz_vec3_dot(bz, pos_w));
+            spd_l = shz_vec3_init((bx.x * ball_speed.x) + (bx.z * ball_speed.z),
+                                  speed_n, shz_vec3_dot(bz, ball_speed));
+            two_sided = poly->attr & NJD_FLAG_DOUBLE_SIDE;
+            radius = (two_sided && d0 < 0.0F) ? -ball_radius : ball_radius;
+            stride_l = shz_vec3_scale(spd_l, stride_scale);
+            hit = FALSE;
+            at.x = pos_l.x;
+            at.y = pos_l.y;
+            at.z = pos_l.z;
+            travelled = 0.0F;
+            for (;;) {
+                more = TRUE;
+                if (!(travelled < length)) {
+                    at.x = pos_l.x + spd_l.x;
+                    at.y = pos_l.y + spd_l.y;
+                    at.z = pos_l.z + spd_l.z;
+                    more = FALSE;
+                    polygon_sweep_ends++;
+                }
+                if (!(shz_fabsf(at.y) > ball_radius)) {
+                    inside = FALSE;
+                    if (loose) {
+                        shz_vec3_t t0 = shz_vec3_init(0.0F, 0.0F, 0.0F);
+                        shz_vec3_t t1 = shz_vec3_deref(&tri[1]);
+                        shz_vec3_t t2 = shz_vec3_deref(&tri[2]);
+                        shz_vec3_t mid =
+                            shz_vec3_scale(shz_vec3_add(t1, t2), MIDDLE_THIRD);
+                        shz_vec3_t at_v = shz_vec3_deref(&at);
+
+                        reach2 = shz_vec3_magnitude_sqr(mid);
+                        far = shz_vec3_distance_sqr(t1, mid);
+                        if (far > reach2) {
+                            reach2 = far;
+                        }
+                        far = shz_vec3_distance_sqr(t2, mid);
+                        if (far > reach2) {
+                            reach2 = far;
+                        }
+                        if (reach2 > shz_vec3_distance_sqr(t0, at_v) ||
+                            reach2 > shz_vec3_distance_sqr(t1, at_v) ||
+                            reach2 > shz_vec3_distance_sqr(t2, at_v)) {
+                            inside = TRUE;
+                        }
+                    } else {
+                        e1 = EDGE_SIDE(&tri[0], &tri[1], &at, z, x);
+                        e2 = EDGE_SIDE(&tri[1], &tri[2], &at, z, x);
+                        e3 = EDGE_SIDE(&tri[2], &tri[0], &at, z, x);
+                        if (!(e1 * e2 < 0.0F) && !(e2 * e3 < 0.0F) &&
+                            !(e1 * e3 < 0.0F)) {
+                            inside = TRUE;
+                        }
+                    }
+                    if (inside) {
+                        hit = TRUE;
+                        polygon_sweep_touches++;
+                        break;
+                    }
+                }
+                if (!more) {
+                    break;
+                }
+                at.x += stride_l.x;
+                at.y += stride_l.y;
+                at.z += stride_l.z;
+                travelled += spacing;
+            }
+            if (hit) {
+                shz_vec3_t hit_pt;
+                shz_vec3_t n_spd;
+
+                if (DEBUG_SHOWN) {
+                    touch_points[0] = poly->vertex[0];
+                    touch_points[1] = poly->vertex[1];
+                    touch_points[2] = poly->vertex[2];
+                    touch_points[0].x += n.x;
+                    touch_points[1].x += n.x;
+                    touch_points[2].x += n.x;
+                    touch_points[0].y += n.y;
+                    touch_points[1].y += n.y;
+                    touch_points[2].y += n.y;
+                    touch_points[0].z += n.z;
+                    touch_points[1].z += n.z;
+                    touch_points[2].z += n.z;
+                    njDrawTriangle3D(&touch_triangle, 3, NJD_FILL);
+                }
+                corners[0] = poly->vertex[0];
+                corners[1] = poly->vertex[1];
+                corners[2] = poly->vertex[2];
+                corners += 3;
+                out_contact->height = d0;
+                out_contact->height_after = d1;
+                shz_vec3_deref(&out_contact->hit.front) = n;
+                if (two_sided && d0 < 0.0F) {
+                    out_contact->hit.normal.x = -n.x;
+                    out_contact->hit.normal.y = -n.y;
+                    out_contact->hit.normal.z = -n.z;
+                } else {
+                    shz_vec3_deref(&out_contact->hit.normal) = n;
+                }
+                out_contact->hit.ang_z = NORMAL_ANG_Z(out_contact->hit.normal);
+                out_contact->hit.ang_x = NORMAL_ANG_X(out_contact->hit.normal);
+                hit_pt = shz_vec3_sub(ball_pos, shz_vec3_scale(by, d0));
+                shz_vec3_deref(&out_contact->hit.point) = hit_pt;
+                shz_vec3_deref(&out_contact->hit.pos) =
+                    shz_vec3_add(hit_pt, shz_vec3_scale(by, radius));
+                n_spd = shz_vec3_scale(by, speed_n);
+                shz_vec3_deref(&out_contact->hit.speed) =
+                    shz_vec3_sub(ball_speed, n_spd);
+                shz_vec3_deref(&out_contact->hit.normal_speed) = n_spd;
+                out_contact++;
+                if (++touch_polygon_count == POLYGON_CONTACTS) {
+                    if (DEBUG_SHOWN) {
+                        njPrintC(NJM_LOCATION(WARNING_COLUMN, TOUCHES_FULL_ROW),
+                                 "WARNING: TOUCH-poly buf is FULL");
+                    }
+                    break;
+                }
+            }
+        }
+        count = touch_polygon_count;
+        if (count < 1) {
+            return FALSE;
+        }
+        nearest = 0;
+        height = polygon_contacts[0].height_after;
+        for (i = 1; i < count; i++) {
+            if (height > polygon_contacts[i].height_after) {
+                height = polygon_contacts[i].height_after;
+                nearest = i;
+            }
+        }
+        ball->count = count;
+        ball->hit_index = nearest;
+        hit_contact = &polygon_contacts[nearest];
+        ball->hit.ang_x = hit_contact->hit.ang_x;
+        ball->hit.ang_z = hit_contact->hit.ang_z;
+        ball->hit.front = hit_contact->hit.front;
+        ball->hit.normal = hit_contact->hit.normal;
+        ball->hit.speed = hit_contact->hit.speed;
+        ball->hit.normal_speed = hit_contact->hit.normal_speed;
+        if (count == 1) {
+            ball->hit.point = hit_contact->hit.point;
+            ball->hit.pos = hit_contact->hit.pos;
+        } else {
+            ball->hit.point = polygon_contacts[0].hit.point;
+            ball->hit.pos = polygon_contacts[0].hit.pos;
+            for (i = 1; i < count; i++) {
+                ball->hit.point.x += polygon_contacts[i].hit.point.x;
+                ball->hit.point.y += polygon_contacts[i].hit.point.y;
+                ball->hit.point.z += polygon_contacts[i].hit.point.z;
+                ball->hit.pos.x += polygon_contacts[i].hit.pos.x;
+                ball->hit.pos.y += polygon_contacts[i].hit.pos.y;
+                ball->hit.pos.z += polygon_contacts[i].hit.pos.z;
+            }
+            scale = shz_invf_fsrra((Float)count);
+            ball->hit.point.x *= scale;
+            ball->hit.point.y *= scale;
+            ball->hit.point.z *= scale;
+            ball->hit.pos.x *= scale;
+            ball->hit.pos.y *= scale;
+            ball->hit.pos.z *= scale;
+        }
+        return TRUE;
+    }
+#endif
     /* @hack redundant: an unreachable test of the mesh */
     if (0) {
         if (mesh) {
@@ -2391,6 +2967,118 @@ Bool polygon_cast_ray(struct ray_query *query)
     reach2 *= reach2;
     world_list_near(query->origin.x, query->origin.y, query->origin.z,
                     query->length);
+#ifdef NONMATCHING
+    /* faster: early plane-distance and ray-plane intersection before basis
+     * construction, trig-free orthonormal basis with no XMTRX push/pop, single
+     * shz_divf for t, and hoisted ray direction length instead of per-hit
+     * njDistanceP2P */
+    {
+        shz_vec3_t q_origin = shz_vec3_deref(&query->origin);
+        shz_vec3_t q_dir = shz_vec3_deref(&query->dir);
+        Float dir_len = shz_vec3_magnitude(q_dir);
+
+        for (count = world_count, object = world_objects; count > 0;
+             count--, object++) {
+            found = FALSE;
+            for (mesh = collision_mesh_list; mesh != NULL; mesh = mesh->next) {
+                if (mesh->object == object->object) {
+                    found = TRUE;
+                    break;
+                }
+            }
+            if (!found) {
+                continue;
+            }
+            for (polygon = mesh->polygons; polygon != NULL;
+                 polygon = polygon->next) {
+                shz_vec3_t p0 = shz_vec3_deref(&polygon->vertex[0]);
+                shz_vec3_t p1 = shz_vec3_deref(&polygon->vertex[1]);
+                shz_vec3_t p2 = shz_vec3_deref(&polygon->vertex[2]);
+                shz_vec3_t to0 = shz_vec3_sub(p0, q_origin);
+                shz_vec3_t to1 = shz_vec3_sub(p1, q_origin);
+                shz_vec3_t to2 = shz_vec3_sub(p2, q_origin);
+                shz_vec3_t edge_a;
+                shz_vec3_t edge_b;
+                shz_vec3_t origin_rel;
+                shz_vec3_t n;
+                shz_vec3_t bx;
+                shz_vec3_t bz;
+                shz_vec3_t hit_rel;
+                NJS_POINT3 tri[3];
+                NJS_POINT3 at;
+                Float d0;
+                Float dn;
+                Float t;
+
+                if (shz_vec3_dot(to0, q_dir) < 0.0F &&
+                    shz_vec3_dot(to1, q_dir) < 0.0F &&
+                    shz_vec3_dot(to2, q_dir) < 0.0F) {
+                    continue;
+                }
+                edge_a = shz_vec3_sub(p1, p0);
+                edge_b = shz_vec3_sub(p2, p0);
+                n = tri_cross_origin(edge_a, edge_b);
+                if (!(polygon->attr & NJD_FLAG_DOUBLE_SIDE) &&
+                    shz_vec3_dot(n, q_dir) > -GRAZING) {
+                    continue;
+                }
+                n = shz_vec3_normalize_or(n, shz_vec3_init(0.0F, 1.0F, 0.0F));
+                origin_rel = shz_vec3_init(-to0.x, -to0.y, -to0.z);
+                d0 = shz_vec3_dot(origin_rel, n);
+                if ((d0 * d0) > reach2) {
+                    continue;
+                }
+                dn = shz_vec3_dot(q_dir, n);
+                if (d0 >= 0.0F) {
+                    if (dn > -GRAZING) {
+                        continue;
+                    }
+                } else {
+                    if (dn < GRAZING) {
+                        continue;
+                    }
+                }
+                t = shz_divf(-d0, dn);
+                distance = t * dir_len;
+                if (distance > query->length) {
+                    continue;
+                }
+                if (met && distance >= query->distance) {
+                    continue;
+                }
+                hit_rel = shz_vec3_add(origin_rel, shz_vec3_scale(q_dir, t));
+                normal_tangent_basis(n, &bx, &bz);
+                tri[0].x = tri[0].y = tri[0].z = 0.0F;
+                tri[1].x = (bx.x * edge_a.x) + (bx.z * edge_a.z);
+                tri[1].y = 0.0F;
+                tri[1].z = shz_vec3_dot(bz, edge_a);
+                tri[2].x = (bx.x * edge_b.x) + (bx.z * edge_b.z);
+                tri[2].y = 0.0F;
+                tri[2].z = shz_vec3_dot(bz, edge_b);
+                at.x = (bx.x * hit_rel.x) + (bx.z * hit_rel.z);
+                at.y = 0.0F;
+                at.z = shz_vec3_dot(bz, hit_rel);
+                e1 = EDGE_SIDE(&tri[0], &tri[1], &at, z, x);
+                e2 = EDGE_SIDE(&tri[1], &tri[2], &at, z, x);
+                e3 = EDGE_SIDE(&tri[2], &tri[0], &at, z, x);
+                if (e1 * e2 < 0.0F || e2 * e3 < 0.0F || e1 * e3 < 0.0F) {
+                    continue;
+                }
+                met = TRUE;
+                query->distance = distance;
+                shz_vec3_deref(&query->hit) = shz_vec3_add(hit_rel, p0);
+                query->surface.found = TRUE;
+                query->surface.flags = object->flags;
+                shz_vec3_deref(&query->surface.normal) = n;
+                query->surface.ang_x = NORMAL_ANG_X(query->surface.normal);
+                query->surface.ang_z = NORMAL_ANG_Z(query->surface.normal);
+                reach2 = query->length + REACH;
+                reach2 *= reach2;
+            }
+        }
+        return met;
+    }
+#endif
     for (count = world_count, object = world_objects; count > 0;
          count--, object++) {
         found = FALSE;

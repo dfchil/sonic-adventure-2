@@ -15,6 +15,91 @@
 #include "system/task.h"
 #include "system/util.h"
 
+#ifdef NONMATCHING
+/* faster: XMTRX-free vector rotations via SH4ZAM (or shz_sincosu16 on host)
+ * for single-point surface probe transforms */
+static __inline__ shz_vec3_t surface_rot_yxz(shz_vec3_t v, Angle y, Angle x,
+                                             Angle z)
+{
+#ifdef DREAMCAST
+    return shz_vec3_rotate_yxz_u16(v, (Uint16)y, (Uint16)x, (Uint16)z);
+#else
+    shz_sincos_t sz = shz_sincosu16((Uint16)z);
+    shz_sincos_t sx = shz_sincosu16((Uint16)x);
+    shz_sincos_t sy = shz_sincosu16((Uint16)y);
+    Float tx;
+    Float ty;
+    Float tz;
+
+    tx = (v.x * sz.cos) - (v.y * sz.sin);
+    ty = (v.x * sz.sin) + (v.y * sz.cos);
+    v.x = tx;
+    v.y = ty;
+    ty = (v.y * sx.cos) - (v.z * sx.sin);
+    tz = (v.y * sx.sin) + (v.z * sx.cos);
+    v.y = ty;
+    v.z = tz;
+    tx = (v.x * sy.cos) + (v.z * sy.sin);
+    tz = (v.z * sy.cos) - (v.x * sy.sin);
+    return shz_vec3_init(tx, v.y, tz);
+#endif
+}
+
+static __inline__ shz_vec3_t surface_rot_zyx(shz_vec3_t v, Angle z, Angle y,
+                                             Angle x)
+{
+#ifdef DREAMCAST
+    return shz_vec3_rotate_zyx_u16(v, (Uint16)z, (Uint16)y, (Uint16)x);
+#else
+    shz_sincos_t sx = shz_sincosu16((Uint16)x);
+    shz_sincos_t sy = shz_sincosu16((Uint16)y);
+    shz_sincos_t sz = shz_sincosu16((Uint16)z);
+    Float tx;
+    Float ty;
+    Float tz;
+
+    ty = (v.y * sx.cos) - (v.z * sx.sin);
+    tz = (v.y * sx.sin) + (v.z * sx.cos);
+    v.y = ty;
+    v.z = tz;
+    tx = (v.x * sy.cos) + (v.z * sy.sin);
+    tz = (v.z * sy.cos) - (v.x * sy.sin);
+    v.x = tx;
+    v.z = tz;
+    tx = (v.x * sz.cos) - (v.y * sz.sin);
+    ty = (v.x * sz.sin) + (v.y * sz.cos);
+    return shz_vec3_init(tx, ty, v.z);
+#endif
+}
+
+static __inline__ shz_vec3_t surface_rot_zxy(shz_vec3_t v, Angle z, Angle x,
+                                             Angle y)
+{
+#ifdef DREAMCAST
+    return shz_vec3_rotate_zxy_u16(v, (Uint16)z, (Uint16)x, (Uint16)y);
+#else
+    shz_sincos_t sy = shz_sincosu16((Uint16)y);
+    shz_sincos_t sx = shz_sincosu16((Uint16)x);
+    shz_sincos_t sz = shz_sincosu16((Uint16)z);
+    Float tx;
+    Float ty;
+    Float tz;
+
+    tx = (v.x * sy.cos) + (v.z * sy.sin);
+    tz = (v.z * sy.cos) - (v.x * sy.sin);
+    v.x = tx;
+    v.z = tz;
+    ty = (v.y * sx.cos) - (v.z * sx.sin);
+    tz = (v.y * sx.sin) + (v.z * sx.cos);
+    v.y = ty;
+    v.z = tz;
+    tx = (v.x * sz.cos) - (v.y * sz.sin);
+    ty = (v.x * sz.sin) + (v.y * sz.cos);
+    return shz_vec3_init(tx, ty, v.z);
+#endif
+}
+#endif
+
 /* how near a point each probe lists the world's objects */
 #define FLOOR_REACH 10.0F
 #define NEAREST_REACH 5.0F
@@ -78,6 +163,21 @@ Float surface_probe_floor(Float x, Float y, Float z, struct angles *ang)
             away.x = object->pos[0] - x;
             away.y = 0.0F;
             away.z = object->pos[2] - z;
+#ifdef NONMATCHING
+            /* faster: compare squared distance to avoid FSQRT */
+            distance = njScalor2(&away);
+            scale = object->scl[0];
+            if (scale < object->scl[1]) {
+                scale = object->scl[1];
+            }
+            if (scale < object->scl[2]) {
+                scale = object->scl[2];
+            }
+            scale *= object->model->r;
+            if (distance > scale * scale) {
+                continue;
+            }
+#else
             distance = njScalor(&away);
             scale = object->scl[0];
             if (scale < object->scl[1]) {
@@ -89,6 +189,7 @@ Float surface_probe_floor(Float x, Float y, Float z, struct angles *ang)
             if (distance > scale * object->model->r) {
                 continue;
             }
+#endif
         }
         if (!(objects[i].flags & WORLD_FLAT)) {
             if (polygon_find_heights(&probe, objects[i].object,
@@ -155,6 +256,21 @@ Float surface_probe_nearest(Float x, Float y, Float z, struct angles *ang)
             away.x = object->pos[0] - x;
             away.y = 0.0F;
             away.z = object->pos[2] - z;
+#ifdef NONMATCHING
+            /* faster: compare squared distance to avoid FSQRT */
+            distance = njScalor2(&away);
+            scale = object->scl[0];
+            if (scale < object->scl[1]) {
+                scale = object->scl[1];
+            }
+            if (scale < object->scl[2]) {
+                scale = object->scl[2];
+            }
+            reach = scale * object->model->r;
+            if (distance > reach * reach) {
+                continue;
+            }
+#else
             distance = njScalor(&away);
             scale = object->scl[0];
             if (scale < object->scl[1]) {
@@ -167,6 +283,7 @@ Float surface_probe_nearest(Float x, Float y, Float z, struct angles *ang)
             if (distance > reach) {
                 continue;
             }
+#endif
         }
         if (polygon_find_floor(&probe, objects[i].object, objects[i].flags)) {
             was = njAbs(y - best);
@@ -276,6 +393,22 @@ Float surface_probe_first_floor(struct task_work *work, struct angles *ang)
             away.x = object->pos[0] - work->pos.x;
             away.y = 0.0F;
             away.z = object->pos[2] - work->pos.z;
+#ifdef NONMATCHING
+            /* faster: compare squared distance to avoid FSQRT */
+            distance = njScalor2(&away);
+            scale = object->scl[0];
+            if (scale < object->scl[1]) {
+                scale = object->scl[1];
+            }
+            if (scale < object->scl[2]) {
+                scale = object->scl[2];
+            }
+            reach = scale * object->model->r;
+            if (distance > reach * reach) {
+                probe.floor.pos = FIRST_FLOOR_NONE;
+                continue;
+            }
+#else
             distance = njScalor(&away);
             scale = object->scl[0];
             if (scale < object->scl[1]) {
@@ -289,6 +422,7 @@ Float surface_probe_first_floor(struct task_work *work, struct angles *ang)
                 probe.floor.pos = FIRST_FLOOR_NONE;
                 continue;
             }
+#endif
         }
         if (polygon_find_floor(&probe, objects[i].object, objects[i].flags)) {
             if (unset[1] <= probe.floor.pos + FIRST_FLOOR_MARGIN) {
@@ -406,6 +540,23 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
             }
         } else if (objects[i].owner != NULL) {
             if (objects[i].flags & WORLD_TURNED) {
+#ifdef NONMATCHING
+                /* faster: rotate object->model->center directly via
+                 * shz_vec3_rotate_{yxz,zyx}_u16 without XMTRX push/pop */
+                {
+                    shz_vec3_t c = shz_vec3_deref(&object->model->center);
+
+                    if (object->evalflags & NJD_EVAL_ZXY_ANG) {
+                        c = surface_rot_yxz(c, object->ang[1], object->ang[0],
+                                            object->ang[2]);
+                    } else {
+                        c = surface_rot_zyx(c, object->ang[2], object->ang[1],
+                                            object->ang[0]);
+                    }
+                    shz_vec3_deref(&center) = c;
+                }
+                goto ground_turned_done;
+#endif
                 njPushMatrixEx();
                 njUnitMatrix(NULL);
 #ifdef NONMATCHING
@@ -432,6 +583,11 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
 #endif
                 njCalcPoint(NULL, &object->model->center, &center);
                 njPopMatrixEx();
+#ifdef NONMATCHING
+                /* target of XMTRX-free rotation fast path above */
+            ground_turned_done:
+                (void)0;
+#endif
                 away.x = object->pos[0] + center.x - at->x;
                 away.y = 0.0F;
                 away.z = object->pos[2] + center.z - at->z;
@@ -440,6 +596,21 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
                 away.y = 0.0F;
                 away.z = object->pos[2] - at->z;
             }
+#ifdef NONMATCHING
+            /* faster: compare squared distance to avoid FSQRT */
+            distance = njScalor2(&away);
+            scale = object->scl[0];
+            if (object->scl[1] > scale) {
+                scale = object->scl[1];
+            }
+            if (object->scl[2] > scale) {
+                scale = object->scl[2];
+            }
+            scale = (scale * object->model->r) + GROUND_REACH_PAST;
+            if (distance > scale * scale) {
+                continue;
+            }
+#else
             distance = njScalor(&away);
             scale = object->scl[0];
             if (object->scl[1] > scale) {
@@ -452,6 +623,7 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
             if (distance > scale) {
                 continue;
             }
+#endif
         }
         if (polygon_find_heights(&probe, objects[i].object, objects[i].flags)) {
             if (objects[i].owner != NULL) {
@@ -514,6 +686,20 @@ void surface_probe_player(struct task_work *work, struct player *player)
     ahead.x = player->consts.radius + AHEAD_PAST;
     ahead.y = player->consts.height + AHEAD_PAST;
     ahead.z = 0.0F;
+#ifdef NONMATCHING
+    /* faster: rotate ahead directly via shz_vec3_rotate_zxy_u16 without
+     * pushing/popping XMTRX */
+    {
+        struct angles ang = work->ang;
+
+        player_read_stick(work, player, &ang.y, NULL);
+        shz_vec3_deref(&ahead) =
+            surface_rot_zxy(shz_vec3_deref(&ahead), ang.z, ang.x, -ang.y);
+    }
+    njAddVector(&pos, &ahead);
+    surface_probe_ground(&pos, ground);
+    return;
+#endif
     {
         struct angles ang;
 
@@ -566,6 +752,21 @@ int surface_probe_sides(struct surface_probe *probe)
             away.x = object->pos[0] - pos->x;
             away.y = object->pos[1] - pos->y;
             away.z = object->pos[2] - pos->z;
+#ifdef NONMATCHING
+            /* faster: compare squared distance to avoid FSQRT */
+            distance = njScalor2(&away);
+            scale = object->scl[0];
+            if (object->scl[1] > scale) {
+                scale = object->scl[1];
+            }
+            if (object->scl[2] > scale) {
+                scale = object->scl[2];
+            }
+            scale *= object->model->r;
+            if (distance > scale * scale) {
+                continue;
+            }
+#else
             distance = njScalor(&away);
             scale = object->scl[0];
             if (object->scl[1] > scale) {
@@ -577,6 +778,7 @@ int surface_probe_sides(struct surface_probe *probe)
             if (distance > scale * object->model->r) {
                 continue;
             }
+#endif
         }
         if (objects[i].flags & WORLD_FLAT) {
             continue;
@@ -664,6 +866,21 @@ int surface_probe_sides_flat(struct surface_probe *probe)
             away.x = object->pos[0] - pos->x;
             away.y = object->pos[1] - pos->y;
             away.z = object->pos[2] - pos->z;
+#ifdef NONMATCHING
+            /* faster: compare squared distance to avoid FSQRT */
+            distance = njScalor2(&away);
+            scale = object->scl[0];
+            if (object->scl[1] > scale) {
+                scale = object->scl[1];
+            }
+            if (object->scl[2] > scale) {
+                scale = object->scl[2];
+            }
+            scale *= object->model->r;
+            if (distance > scale * scale) {
+                continue;
+            }
+#else
             distance = njScalor(&away);
             scale = object->scl[0];
             if (object->scl[1] > scale) {
@@ -675,6 +892,7 @@ int surface_probe_sides_flat(struct surface_probe *probe)
             if (distance > scale * object->model->r) {
                 continue;
             }
+#endif
         }
         if (polygon_find_sides(&found, objects[i].object, objects[i].flags)) {
             if (found.sides[SURFACE_NEG_X].found) {
