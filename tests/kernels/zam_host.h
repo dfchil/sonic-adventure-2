@@ -47,6 +47,14 @@ typedef struct {
     float z;
 } shz_quat_t;
 
+typedef struct {
+    float elem[16];
+} shz_mat4x4_t;
+
+typedef struct {
+    float elem[9];
+} shz_mat3x3_t;
+
 /* a vector of the floats at ptr, which can be stored to. as SH4ZAM's own
  * does, it reaches them through a type that may alias any other, since
  * they may be an NJS_POINT3's or a float[3] */
@@ -61,12 +69,43 @@ typedef struct __attribute__((__may_alias__)) {
 #define shz_vec3_deref(ptr) ((*(zam_host_vec3_alias_t *)(ptr)).value)
 #define shz_vec4_deref(ptr) ((*(zam_host_vec4_alias_t *)(ptr)).value)
 
-/* a prefetch changes nothing a test reads */
+/* a prefetch or cache-line allocation changes nothing a test reads */
 #define SHZ_PREFETCH(ptr) ((void)(ptr))
+
+static __inline__ void shz_dcache_alloc_line(void *src)
+{
+    (void)src;
+}
+
+static __inline__ float shz_opaquef(float value)
+{
+    return value;
+}
 
 static __inline__ float shz_fmaf(float a, float b, float c)
 {
     return a * b + c;
+}
+
+static __inline__ float shz_lerpf(float a, float b, float t)
+{
+    return a + (b - a) * t;
+}
+
+static __inline__ float shz_mag_sqr3f(float x, float y, float z)
+{
+    return x * x + y * y + z * z;
+}
+
+static __inline__ float shz_mag_sqr4f(float x, float y, float z, float w)
+{
+    return x * x + y * y + z * z + w * w;
+}
+
+static __inline__ float shz_dot6f(float x1, float y1, float z1, float x2,
+                                  float y2, float z2)
+{
+    return x1 * x2 + y1 * y2 + z1 * z2;
 }
 
 static __inline__ float shz_sqrtf(float x)
@@ -77,6 +116,16 @@ static __inline__ float shz_sqrtf(float x)
 static __inline__ float shz_inv_sqrtf_fsrra(float x)
 {
     return 1.0F / __builtin_sqrtf(x);
+}
+
+static __inline__ float shz_sqrtf_fsrra(float x)
+{
+    return x * shz_inv_sqrtf_fsrra(x);
+}
+
+static __inline__ float shz_sqrtf_fsrra_safe(float x)
+{
+    return x == 0.0F ? 0.0F : shz_sqrtf_fsrra(x);
 }
 
 /* 0 for 0, as SH4ZAM's guarded root gives */
@@ -259,6 +308,182 @@ static __inline__ shz_quat_t shz_quat_init(float w, float x, float y, float z)
     return q;
 }
 
+static __inline__ float shz_quat_dot(shz_quat_t a, shz_quat_t b)
+{
+    return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+static __inline__ shz_quat_t shz_quat_neg(shz_quat_t q)
+{
+    return shz_quat_init(-q.w, -q.x, -q.y, -q.z);
+}
+
+static __inline__ shz_quat_t shz_quat_scale(shz_quat_t q, float s)
+{
+    return shz_quat_init(q.w * s, q.x * s, q.y * s, q.z * s);
+}
+
+static __inline__ float shz_quat_magnitude_sqr(shz_quat_t q)
+{
+    return shz_mag_sqr4f(q.w, q.x, q.y, q.z);
+}
+
+static __inline__ shz_quat_t shz_quat_normalize(shz_quat_t q)
+{
+    return shz_quat_scale(q, shz_inv_sqrtf_fsrra(shz_quat_magnitude_sqr(q)));
+}
+
+static __inline__ shz_quat_t shz_quat_lerp(shz_quat_t a, shz_quat_t b, float t)
+{
+    if (shz_quat_dot(a, b) < 0.0F) {
+        b = shz_quat_neg(b);
+    }
+    return shz_quat_init(shz_lerpf(a.w, b.w, t), shz_lerpf(a.x, b.x, t),
+                         shz_lerpf(a.y, b.y, t), shz_lerpf(a.z, b.z, t));
+}
+
+static __inline__ shz_quat_t shz_quat_nlerp(shz_quat_t a, shz_quat_t b, float t)
+{
+    return shz_quat_normalize(shz_quat_lerp(a, b, t));
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_x_u16(shz_vec3_t vec,
+                                                   unsigned short radians16)
+{
+    shz_sincos_t sc = shz_sincosu16(radians16);
+
+    return shz_vec3_init(vec.x, vec.y * sc.cos - vec.z * sc.sin,
+                         vec.y * sc.sin + vec.z * sc.cos);
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_y_u16(shz_vec3_t vec,
+                                                   unsigned short radians16)
+{
+    shz_sincos_t sc = shz_sincosu16(radians16);
+
+    return shz_vec3_init(vec.x * sc.cos + vec.z * sc.sin, vec.y,
+                         vec.z * sc.cos - vec.x * sc.sin);
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_z_u16(shz_vec3_t vec,
+                                                   unsigned short radians16)
+{
+    shz_sincos_t sc = shz_sincosu16(radians16);
+
+    return shz_vec3_init(vec.x * sc.cos - vec.y * sc.sin,
+                         vec.x * sc.sin + vec.y * sc.cos, vec.z);
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_xyz_u16(shz_vec3_t vec,
+                                                     unsigned short xAngle,
+                                                     unsigned short yAngle,
+                                                     unsigned short zAngle)
+{
+    return shz_vec3_rotate_x_u16(
+        shz_vec3_rotate_y_u16(shz_vec3_rotate_z_u16(vec, zAngle), yAngle),
+        xAngle);
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_zyx_u16(shz_vec3_t vec,
+                                                     unsigned short zAngle,
+                                                     unsigned short yAngle,
+                                                     unsigned short xAngle)
+{
+    return shz_vec3_rotate_z_u16(
+        shz_vec3_rotate_y_u16(shz_vec3_rotate_x_u16(vec, xAngle), yAngle),
+        zAngle);
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_zxy_u16(shz_vec3_t vec,
+                                                     unsigned short zAngle,
+                                                     unsigned short xAngle,
+                                                     unsigned short yAngle)
+{
+    return shz_vec3_rotate_z_u16(
+        shz_vec3_rotate_x_u16(shz_vec3_rotate_y_u16(vec, yAngle), xAngle),
+        zAngle);
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_yxz_u16(shz_vec3_t vec,
+                                                     unsigned short yAngle,
+                                                     unsigned short xAngle,
+                                                     unsigned short zAngle)
+{
+    return shz_vec3_rotate_y_u16(
+        shz_vec3_rotate_x_u16(shz_vec3_rotate_z_u16(vec, zAngle), xAngle),
+        yAngle);
+}
+
+static __inline__ shz_vec3_t shz_vec3_rotate_yzx_u16(shz_vec3_t vec,
+                                                     unsigned short yAngle,
+                                                     unsigned short zAngle,
+                                                     unsigned short xAngle)
+{
+    return shz_vec3_rotate_y_u16(
+        shz_vec3_rotate_z_u16(shz_vec3_rotate_x_u16(vec, xAngle), zAngle),
+        yAngle);
+}
+
+static __inline__ void shz_mat4x4_inverse_rigid(const shz_mat4x4_t *mtx,
+                                                shz_mat4x4_t *out)
+{
+    const float *s = mtx->elem;
+    float *d = out->elem;
+    float m00 = s[0];
+    float m01 = s[1];
+    float m02 = s[2];
+    float m10 = s[4];
+    float m11 = s[5];
+    float m12 = s[6];
+    float m20 = s[8];
+    float m21 = s[9];
+    float m22 = s[10];
+    float tx = s[12];
+    float ty = s[13];
+    float tz = s[14];
+
+    d[0] = m00;
+    d[1] = m10;
+    d[2] = m20;
+    d[3] = 0.0F;
+    d[4] = m01;
+    d[5] = m11;
+    d[6] = m21;
+    d[7] = 0.0F;
+    d[8] = m02;
+    d[9] = m12;
+    d[10] = m22;
+    d[11] = 0.0F;
+    d[12] = -(m00 * tx + m01 * ty + m02 * tz);
+    d[13] = -(m10 * tx + m11 * ty + m12 * tz);
+    d[14] = -(m20 * tx + m21 * ty + m22 * tz);
+    d[15] = 1.0F;
+}
+
+static __inline__ void *shz_memcpy(void *dst, const void *src,
+                                   __SIZE_TYPE__ bytes)
+{
+    return __builtin_memcpy(dst, src, bytes);
+}
+
+static __inline__ void *shz_memcpy1(void *dst, const void *src,
+                                    __SIZE_TYPE__ bytes)
+{
+    return __builtin_memcpy(dst, src, bytes);
+}
+
+static __inline__ void *shz_memcpy2(void *dst, const void *src,
+                                    __SIZE_TYPE__ bytes)
+{
+    return __builtin_memcpy(dst, src, bytes);
+}
+
+static __inline__ void *shz_memcpy4(void *dst, const void *src,
+                                    __SIZE_TYPE__ bytes)
+{
+    return __builtin_memcpy(dst, src, bytes);
+}
+
 static __inline__ void *shz_memmove(void *dst, const void *src,
                                     __SIZE_TYPE__ bytes)
 {
@@ -267,14 +492,126 @@ static __inline__ void *shz_memmove(void *dst, const void *src,
 
 /* a host has no XMTRX. a harness that reaches one of SH4ZAM's routines of it
  * defines the routine, as it defines Ninja's matrix calls */
+void shz_xmtrx_load_4x4(const shz_mat4x4_t *matrix);
+void shz_xmtrx_apply_4x4(const shz_mat4x4_t *matrix);
+void shz_xmtrx_apply_reverse_4x4(const shz_mat4x4_t *matrix);
+void shz_xmtrx_set_translation(float x, float y, float z);
+void shz_xmtrx_load_rows_3x4(const shz_vec4_t *r1, const shz_vec4_t *r2,
+                             const shz_vec4_t *r3);
+void shz_xmtrx_load_3x3(const shz_mat3x3_t *matrix);
+shz_vec3_t shz_xmtrx_transform_point3(shz_vec3_t point);
+shz_vec3_t shz_xmtrx_transform_vec3_transpose(shz_vec3_t vec);
+void shz_xmtrx_rotate_x_u16(unsigned short ang);
+void shz_xmtrx_rotate_y_u16(unsigned short ang);
+void shz_xmtrx_rotate_z_u16(unsigned short ang);
+void shz_xmtrx_rotate_yxz_u16(unsigned short y, unsigned short x,
+                              unsigned short z);
+void shz_xmtrx_rotate_zyx_u16(unsigned short z, unsigned short y,
+                              unsigned short x);
 void shz_xmtrx_rotate_zxy_u16(unsigned short z, unsigned short x,
                               unsigned short y);
+void shz_xmtrx_rotate_yzx_u16(unsigned short y, unsigned short z,
+                              unsigned short x);
+void shz_xmtrx_init_rotation_yzx_u16(unsigned short y, unsigned short z,
+                                     unsigned short x);
 void shz_xmtrx_invert_rigid(void);
 void shz_xmtrx_transpose(void);
 
 static __inline__ float shz_fabsf(float x)
 {
     return __builtin_fabsf(x);
+}
+
+static __inline__ float shz_sinf(float x)
+{
+    return (float)__builtin_sin((double)x);
+}
+
+static __inline__ float shz_cosf(float x)
+{
+    return (float)__builtin_cos((double)x);
+}
+
+static __inline__ float shz_acosf(float x)
+{
+    if (x >= 1.0F) {
+        return 0.0F;
+    }
+    if (x <= -1.0F) {
+        return 3.14159265358979323846F;
+    }
+    return (float)__builtin_acos((double)x);
+}
+
+static __inline__ float shz_asinf(float x)
+{
+    if (x >= 1.0F) {
+        return 1.57079632679489661923F;
+    }
+    if (x <= -1.0F) {
+        return -1.57079632679489661923F;
+    }
+    return (float)__builtin_asin((double)x);
+}
+
+static __inline__ float shz_atanf(float x)
+{
+    return (float)__builtin_atan((double)x);
+}
+
+static __inline__ float shz_atan2f(float y, float x)
+{
+    return (x == 0.0F && y == 0.0F)
+               ? 0.0F
+               : (float)__builtin_atan2((double)y, (double)x);
+}
+
+static __inline__ float shz_floorf(float x)
+{
+    return __builtin_floorf(x);
+}
+
+static __inline__ float shz_ceilf(float x)
+{
+    return __builtin_ceilf(x);
+}
+
+static __inline__ float shz_truncf(float x)
+{
+    return __builtin_truncf(x);
+}
+
+static __inline__ float shz_fmodf(float num, float denom)
+{
+    return __builtin_fmodf(num, denom);
+}
+
+static __inline__ float shz_wrapf(float value, float min, float max)
+{
+    float diff = max - min;
+    float offset = value - min;
+    float abs_diff = shz_fabsf(diff);
+    float result = shz_fmodf(shz_fabsf(offset), abs_diff);
+
+    if ((offset < 0.0F) != (diff < 0.0F) && result != 0.0F) {
+        result = abs_diff - result;
+    }
+    return diff < 0.0F ? min - result : min + result;
+}
+
+static __inline__ float shz_logf(float x)
+{
+    return (float)__builtin_log((double)x);
+}
+
+static __inline__ float shz_log10f(float x)
+{
+    return (float)__builtin_log10((double)x);
+}
+
+static __inline__ float shz_powf(float x, float p)
+{
+    return (float)__builtin_pow((double)x, (double)p);
 }
 #endif
 
