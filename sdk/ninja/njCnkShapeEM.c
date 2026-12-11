@@ -5,6 +5,22 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+/* faster: inline normal blend with SH4ZAM */
+static inline void shape_eval_normal(const Float *n0, const Float *n1,
+                                     Float rate, Float *dst)
+{
+    shz_vec3_t blend =
+        shz_vec3_lerp(shz_vec3_deref(n0), shz_vec3_deref(n1), rate);
+    Float length2 = shz_vec3_magnitude_sqr(blend);
+
+    shz_vec3_deref(dst) =
+        (length2 > MIN_LENGTH2)
+            ? shz_vec3_scale(blend, shz_inv_sqrtf_fsrra(length2))
+            : shz_vec3_init(0.0F, 0.0F, 1.0F);
+}
+#endif
+
 /* the member exports this function, though no header of the SDK declares
  * it */
 /* NOLINTBEGIN(misc-use-internal-linkage) */
@@ -145,6 +161,28 @@ void njCnkEasyMultiShapeLinearPoint(NJS_CNK_OBJECT *object)
             }
             switch (found) {
             case SHAPE_POINTS:
+#ifdef NONMATCHING
+                /* faster: inline point lerp with hoisted layout strides and
+                 * prefetching */
+                {
+                    Sint32 step = _nj_cnk_shape_nextstep_;
+                    const Float *src_n =
+                        (const Float *)(src + _nj_cnk_shape_n_ini_);
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_lerp(
+                            shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        points += step;
+                        shz_vec3_deref(normals) = shz_vec3_deref(src_n);
+                        normals += step;
+                        src_n += step;
+                    }
+                }
+#else
                 for (i = 0; i < count; i++) {
                     j = i * SHAPE_VECTOR;
                     njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
@@ -163,8 +201,30 @@ void njCnkEasyMultiShapeLinearPoint(NJS_CNK_OBJECT *object)
                     normals += _nj_cnk_shape_nextstep_;
                     src += _nj_cnk_shape_nextstep_;
                 }
+#endif
                 break;
             case SHAPE_NORMALS:
+#ifdef NONMATCHING
+                /* faster: inline normal blend with hoisted strides and
+                 * prefetching */
+                {
+                    Sint32 step = _nj_cnk_shape_nextstep_;
+                    const Float *src_v =
+                        (const Float *)(src + _nj_cnk_shape_v_ini_);
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_deref(src_v);
+                        points += step;
+                        src_v += step;
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                    }
+                }
+#else
                 for (i = 0; i < count; i++) {
                     /* @hack spelling: a vertex's second and third floats
                      * read past a pointer to its first, where src indexed
@@ -182,8 +242,32 @@ void njCnkEasyMultiShapeLinearPoint(NJS_CNK_OBJECT *object)
                     normals += _nj_cnk_shape_nextstep_;
                     src += _nj_cnk_shape_nextstep_;
                 }
+#endif
                 break;
             case SHAPE_POINTS + SHAPE_NORMALS:
+#ifdef NONMATCHING
+                /* faster: inline point and normal blends with hoisted strides
+                 * and prefetching */
+                {
+                    Sint32 step = _nj_cnk_shape_nextstep_;
+
+                    for (i = 0; i < count; i++) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        shz_vec3_deref(points) = shz_vec3_lerp(
+                            shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                        p0 += SHAPE_VECTOR;
+                        p1 += SHAPE_VECTOR;
+                        points += step;
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        shape_eval_normal(n0, n1, normal_t, (Float *)normals);
+                        n0 += SHAPE_VECTOR;
+                        n1 += SHAPE_VECTOR;
+                        normals += step;
+                    }
+                }
+#else
                 for (i = 0; i < count; i++) {
                     j = i * SHAPE_VECTOR;
                     njCnkInterpolatesF3((NJS_POINT3 *)&p0[j],
@@ -198,6 +282,7 @@ void njCnkEasyMultiShapeLinearPoint(NJS_CNK_OBJECT *object)
                                             (Float *)normals, normal_t);
                     normals += _nj_cnk_shape_nextstep_;
                 }
+#endif
                 break;
             default:
                 /* @hack spelling: a goto to the draw, where the draw in

@@ -30,21 +30,116 @@
 /* this side's walk returns whether it drew the whole tree. where the stack is
  * full, it abandons the rest of the draw and unwinds the pushes that succeeded.
  * motion keys follow depth-first object order, so going on at a sibling would
- * give it the rejected node's keys */
+ * give it the rejected node's keys. on Dreamcast, sibling lists push once and
+ * reload the parent matrix from the stack top instead of popping and pushing
+ * per sibling, and when no motion callback is registered, single-child chains
+ * mutate XMTRX in place with no push/pop */
+static void apply_object_transform(NJS_CNK_OBJECT *object)
+{
+    if (object->pos[0] != 0.0F || object->pos[1] != 0.0F ||
+        object->pos[2] != 0.0F) {
+        njTranslateEx((NJS_VECTOR *)object->pos);
+    }
+    njRotateEx(object->ang, object->evalflags & NJD_EVAL_ZXY_ANG);
+    if (object->scl[0] != 1.0F || object->scl[1] != 1.0F ||
+        object->scl[2] != 1.0F) {
+        njScaleEx((NJS_VECTOR *)object->scl);
+    }
+}
+
+#ifdef DREAMCAST
+static Bool draw_motion_tree(NJS_CNK_OBJECT *object);
+
+static Bool draw_motion_children(NJS_CNK_OBJECT *object)
+{
+    while (object->sibling == NULL) {
+        if (!(object->evalflags & NJD_EVAL_SKIP)) {
+            _nj_cnk_motion_data_func_(object);
+        } else {
+            apply_object_transform(object);
+        }
+        if (object->model && !(object->evalflags & NJD_EVAL_HIDE)) {
+            _njCnkSimpleDrawModel(object->model);
+        }
+        object = object->child;
+        if (!object) {
+            return TRUE;
+        }
+    }
+    return draw_motion_tree(object);
+}
+
 static Bool draw_motion_tree(NJS_CNK_OBJECT *object)
+{
+    if (!njPushMatrixEx()) {
+        return FALSE;
+    }
+    for (;;) {
+        if (!(object->evalflags & NJD_EVAL_SKIP)) {
+            _nj_cnk_motion_data_func_(object);
+        } else {
+            apply_object_transform(object);
+        }
+        if (_nj_cnk_motion_callback_) {
+            _nj_cnk_motion_callback_(object);
+        }
+        if (object->model && !(object->evalflags & NJD_EVAL_HIDE)) {
+            _njCnkSimpleDrawModel(object->model);
+        }
+        if (object->child) {
+            Bool ok = _nj_cnk_motion_callback_
+                          ? draw_motion_tree(object->child)
+                          : draw_motion_children(object->child);
+
+            if (!ok) {
+                njPopMatrixEx();
+                return FALSE;
+            }
+        }
+        object = object->sibling;
+        if (!object) {
+            break;
+        }
+        shz_xmtrx_load_4x4((const shz_mat4x4_t *)(_nj_current_matrix_ptr_ - 1));
+    }
+    njPopMatrixEx();
+    return TRUE;
+}
 #else
-static void draw_motion_tree(NJS_CNK_OBJECT *object)
-#endif
+static Bool draw_motion_tree(NJS_CNK_OBJECT *object)
 {
     do {
-#ifdef NONMATCHING
-        /* this side abandons the draw where the stack is full */
         if (!njPushMatrixEx()) {
             return FALSE;
         }
-#else
-        njPushMatrixEx();
+        if (!(object->evalflags & NJD_EVAL_SKIP)) {
+            _nj_cnk_motion_data_func_(object);
+        } else {
+            apply_object_transform(object);
+        }
+        if (_nj_cnk_motion_callback_) {
+            _nj_cnk_motion_callback_(object);
+        }
+        if (object->model && !(object->evalflags & NJD_EVAL_HIDE)) {
+            _njCnkSimpleDrawModel(object->model);
+        }
+        if (object->child) {
+            if (!draw_motion_tree(object->child)) {
+                njPopMatrixEx();
+                return FALSE;
+            }
+        }
+        njPopMatrixEx();
+        object = object->sibling;
+    } while (object);
+    return TRUE;
+}
 #endif
+#else
+static void draw_motion_tree(NJS_CNK_OBJECT *object)
+{
+    do {
+        njPushMatrixEx();
         if (!(object->evalflags & NJD_EVAL_SKIP)) {
             _nj_cnk_motion_data_func_(object);
         } else {
@@ -59,45 +154,121 @@ static void draw_motion_tree(NJS_CNK_OBJECT *object)
             _njCnkSimpleDrawModel(object->model);
         }
         if (object->child) {
-#ifdef NONMATCHING
-            /* this side pops its own push, and abandons the draw where the
-             * child's walk did */
-            if (!draw_motion_tree(object->child)) {
-                njPopMatrixEx();
-                return FALSE;
-            }
-#else
             draw_motion_tree(object->child);
-#endif
         }
         njPopMatrixEx();
         object = object->sibling;
     } while (object);
-#ifdef NONMATCHING
-    /* this side's walk drew every node */
-    return TRUE;
-#endif
 }
+#endif
 
 /* pose and draw as draw_motion_tree does. a node without NJD_EVAL_SHAPE_SKIP
  * draws through _nj_cnk_shape_data_func_ instead */
 #ifdef NONMATCHING
 /* this side's walk returns whether it drew the whole tree, and abandons the
- * draw where the stack is full, as the motion walk above does */
+ * draw where the stack is full, as the motion walk above does. on Dreamcast,
+ * sibling lists push once and reload from stack top between siblings, and when
+ * no motion callback is registered, single-child chains mutate XMTRX in place
+ * with no push/pop */
+#ifdef DREAMCAST
+static Bool draw_shape_tree(NJS_CNK_OBJECT *object);
+
+static Bool draw_shape_children(NJS_CNK_OBJECT *object)
+{
+    while (object->sibling == NULL) {
+        if (!(object->evalflags & NJD_EVAL_SKIP)) {
+            _nj_cnk_motion_data_func_(object);
+        } else {
+            apply_object_transform(object);
+        }
+        if (!(object->evalflags & NJD_EVAL_SHAPE_SKIP)) {
+            _nj_cnk_shape_data_func_(object);
+        } else if (object->model && !(object->evalflags & NJD_EVAL_HIDE)) {
+            _njCnkSimpleDrawModel(object->model);
+        }
+        object = object->child;
+        if (!object) {
+            return TRUE;
+        }
+    }
+    return draw_shape_tree(object);
+}
+
 static Bool draw_shape_tree(NJS_CNK_OBJECT *object)
+{
+    if (!njPushMatrixEx()) {
+        return FALSE;
+    }
+    for (;;) {
+        if (!(object->evalflags & NJD_EVAL_SKIP)) {
+            _nj_cnk_motion_data_func_(object);
+        } else {
+            apply_object_transform(object);
+        }
+        if (_nj_cnk_motion_callback_) {
+            _nj_cnk_motion_callback_(object);
+        }
+        if (!(object->evalflags & NJD_EVAL_SHAPE_SKIP)) {
+            _nj_cnk_shape_data_func_(object);
+        } else if (object->model && !(object->evalflags & NJD_EVAL_HIDE)) {
+            _njCnkSimpleDrawModel(object->model);
+        }
+        if (object->child) {
+            Bool ok = _nj_cnk_motion_callback_
+                          ? draw_shape_tree(object->child)
+                          : draw_shape_children(object->child);
+
+            if (!ok) {
+                njPopMatrixEx();
+                return FALSE;
+            }
+        }
+        object = object->sibling;
+        if (!object) {
+            break;
+        }
+        shz_xmtrx_load_4x4((const shz_mat4x4_t *)(_nj_current_matrix_ptr_ - 1));
+    }
+    njPopMatrixEx();
+    return TRUE;
+}
 #else
-static void draw_shape_tree(NJS_CNK_OBJECT *object)
-#endif
+static Bool draw_shape_tree(NJS_CNK_OBJECT *object)
 {
     do {
-#ifdef NONMATCHING
-        /* this side abandons the draw where the stack is full */
         if (!njPushMatrixEx()) {
             return FALSE;
         }
-#else
-        njPushMatrixEx();
+        if (!(object->evalflags & NJD_EVAL_SKIP)) {
+            _nj_cnk_motion_data_func_(object);
+        } else {
+            apply_object_transform(object);
+        }
+        if (_nj_cnk_motion_callback_) {
+            _nj_cnk_motion_callback_(object);
+        }
+        if (!(object->evalflags & NJD_EVAL_SHAPE_SKIP)) {
+            _nj_cnk_shape_data_func_(object);
+        } else if (object->model && !(object->evalflags & NJD_EVAL_HIDE)) {
+            _njCnkSimpleDrawModel(object->model);
+        }
+        if (object->child) {
+            if (!draw_shape_tree(object->child)) {
+                njPopMatrixEx();
+                return FALSE;
+            }
+        }
+        njPopMatrixEx();
+        object = object->sibling;
+    } while (object);
+    return TRUE;
+}
 #endif
+#else
+static void draw_shape_tree(NJS_CNK_OBJECT *object)
+{
+    do {
+        njPushMatrixEx();
         if (!(object->evalflags & NJD_EVAL_SKIP)) {
             _nj_cnk_motion_data_func_(object);
         } else {
@@ -114,25 +285,13 @@ static void draw_shape_tree(NJS_CNK_OBJECT *object)
             _njCnkSimpleDrawModel(object->model);
         }
         if (object->child) {
-#ifdef NONMATCHING
-            /* this side pops its own push, and abandons the draw where the
-             * child's walk did */
-            if (!draw_shape_tree(object->child)) {
-                njPopMatrixEx();
-                return FALSE;
-            }
-#else
             draw_shape_tree(object->child);
-#endif
         }
         njPopMatrixEx();
         object = object->sibling;
     } while (object);
-#ifdef NONMATCHING
-    /* this side's walk drew every node */
-    return TRUE;
-#endif
 }
+#endif
 
 void njCnkSimpleDrawMotion(NJS_CNK_OBJECT *object, NJS_MOTION *motion,
                            Float frame)

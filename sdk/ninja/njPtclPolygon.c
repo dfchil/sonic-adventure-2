@@ -21,12 +21,14 @@ void njPtclPolygonEnd(void)
 #ifdef NONMATCHING
 #include <kamui.h>
 #include <machine.h>
+#include <sh4zam/shz_mem.h>
 
-/* make dc builds the two square draws from this C, which sends the sprite
- * the bodies under the #else send. only the square's half width differs: it
- * takes the x aspect its center takes, which is 1 but under the port's
- * 16:9 (engine/dc/port.h). this side serves the screen alone, and its
- * products run in another order than the bodies' */
+/* faster: make dc builds the two square draws from this C, using SH4ZAM's
+ * shz_invf_fsrra in place of FDIV (view.z >= _nj_near_clip_ > 0 is guaranteed
+ * by the clip test), hoisting screen/clip globals out of the loop across SQ
+ * flushes, and prefetching the next point. only the square's half width
+ * differs from the shipped bodies: it takes the x aspect its center takes,
+ * which is 1 except under the port's 16:9 (engine/dc/port.h) */
 
 /* the words a square takes of the store queue: a block of eight, and half
  * of the next */
@@ -35,23 +37,28 @@ void njPtclPolygonEnd(void)
 /* send a square for each of the n points stride bytes apart from p */
 static void ptcl_squares(const NJS_POINT3 *p, Sint32 n, Float h, Sint32 stride)
 {
+    Float near_clip = _nj_near_clip_;
+    Float far_clip = _nj_far_clip_;
     Float scale_x = _nj_screen_.dist * _nj_scr_aspect_x_;
     Float scale_y = _nj_screen_.dist * _nj_scr_aspect_y_;
+    Float cx = _nj_screen_.cx;
+    Float cy = _nj_screen_.cy;
     Float half_x = h * _nj_scr_aspect_x_;
     Float *sq = (Float *)_nj_ptcl_sq_ptr_;
-    NJS_POINT3 view;
+    shz_vec3_t view;
     Float depth;
     Float x;
     Float y;
 
     for (; n > 0; n--, p = (const NJS_POINT3 *)((const Uint8 *)p + stride)) {
-        njCalcPoint(NULL, (NJS_POINT3 *)p, &view);
-        if (_nj_near_clip_ > view.z || view.z > _nj_far_clip_) {
+        SHZ_PREFETCH((const Uint8 *)p + stride);
+        view = shz_xmtrx_transform_point3(zam_load_vec3(p));
+        if (near_clip > view.z || view.z > far_clip) {
             continue;
         }
-        depth = 1.0F / view.z;
-        x = (view.x * scale_x * depth) + _nj_screen_.cx;
-        y = (view.y * scale_y * depth) + _nj_screen_.cy;
+        depth = shz_invf_fsrra(view.z);
+        x = (view.x * scale_x * depth) + cx;
+        y = (view.y * scale_y * depth) + cy;
         *(Uint32 *)&sq[0] = KM_VERTEXPARAM_ENDOFSTRIP;
         sq[1] = x - half_x;
         sq[2] = y + h;
