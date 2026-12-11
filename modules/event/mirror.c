@@ -11,7 +11,10 @@
 /* the margin below the interval's low end that the one-key test reads */
 #define LOW_MARGIN 0.01F
 
+#ifdef NONMATCHING
+#else
 static NJS_POINT3 centers[MIRRORS];
+#endif
 static NJS_VECTOR normals[MIRRORS];
 /* event_mirrors_init clears it, and nothing reads it */
 static Sint32 dat_8c53c978;
@@ -91,13 +94,25 @@ Bool event_find_keys(struct event_key_span *span)
                 if (bounds[1] - bounds[0] == 1) {
                     index--;
                 } else {
+#ifdef NONMATCHING
+                    /* faster: bounds[1] >= bounds[0], so an unsigned shift
+                     * avoids signed division fixup */
+                    index -= (Sint32)((Uint32)(bounds[1] - bounds[0]) >> 1);
+#else
                     index -= (bounds[1] - bounds[0]) / 2;
+#endif
                 }
             } else {
                 if (bounds[1] - bounds[0] == 1) {
                     index++;
                 } else {
+#ifdef NONMATCHING
+                    /* faster: bounds[1] >= bounds[0], so an unsigned shift
+                     * avoids signed division fixup */
+                    index += (Sint32)((Uint32)(bounds[1] - bounds[0]) >> 1);
+#else
                     index += (bounds[1] - bounds[0]) / 2;
+#endif
                 }
             }
             key = span->keys + (span->stride * index);
@@ -190,9 +205,14 @@ void event_mirrors_init(void)
     int i;
 
     for (i = 0; i < event_scene_file->mirrors->count; i++) {
+#ifdef NONMATCHING
+        /* faster: centers is unused once dead culling math is dropped from
+         * event_mirrors_draw */
+#else
         centers[i].x = MIDPOINT(i, x);
         centers[i].y = MIDPOINT(i, y);
         centers[i].z = MIDPOINT(i, z);
+#endif
         vector_subtract(&QUAD(i)[1], &QUAD(i)[0], &edges[0]);
         vector_subtract(&QUAD(i)[2], &QUAD(i)[0], &edges[1]);
         njOuterProduct(&edges[0], &edges[1], &normals[i]);
@@ -207,6 +227,11 @@ void event_mirrors_init(void)
 
 void event_mirrors_draw(enum event_draw_kind kind, int scene, int index)
 {
+#ifdef NONMATCHING
+    /* faster: omit dead position/reflection locals */
+    NJS_PLANE plane;
+    int i;
+#else
     NJS_POINT3 position;
     NJS_VECTOR to_entity;
     NJS_VECTOR to_center;
@@ -215,10 +240,22 @@ void event_mirrors_draw(enum event_draw_kind kind, int scene, int index)
     NJS_VECTOR reflection;
     NJS_VECTOR offset;
     int i;
+#endif
 
     if (!(ENTITY(scene, index).flags & EVENT_REFLECTED)) {
         return;
     }
+#ifdef NONMATCHING
+    /* faster: drop dead position/to_entity/to_center/njDistanceP2PL/reflection
+     * math whose results are never read */
+    for (i = 0; i < event_scene_file->mirrors->count; i++) {
+        plane.px = QUAD(i)[0].x;
+        plane.py = QUAD(i)[0].y;
+        plane.pz = QUAD(i)[0].z;
+        plane.vx = -normals[i].x;
+        plane.vy = -normals[i].y;
+        plane.vz = -normals[i].z;
+#else
     if (ENTITY(scene, index).motion) {
         if (event_motion_position(ENTITY(scene, index).motion,
                                   event_scene_frame, &position) == FALSE) {
@@ -228,22 +265,12 @@ void event_mirrors_draw(enum event_draw_kind kind, int scene, int index)
         position = ENTITY(scene, index).position;
     }
     for (i = 0; i < event_scene_file->mirrors->count; i++) {
-#ifdef NONMATCHING
-        /* the plain form the hack tag names */
-        NJS_VECTOR camera;
-        camera.x = _nj_motion_camera_.px;
-        camera.y = _nj_motion_camera_.py;
-        camera.z = _nj_motion_camera_.pz;
-        vector_subtract(&position, &camera, &to_entity);
-        vector_subtract(&centers[i], &camera, &to_center);
-#else
         /* @hack type: the camera's px read as an NJS_VECTOR, where a copy of
          * its px, py and pz would do */
         vector_subtract(&position, (NJS_VECTOR *)&_nj_motion_camera_.px,
                         &to_entity);
         vector_subtract(&centers[i], (NJS_VECTOR *)&_nj_motion_camera_.px,
                         &to_center);
-#endif
         plane.px = QUAD(i)[0].x;
         plane.py = QUAD(i)[0].y;
         plane.pz = QUAD(i)[0].z;
@@ -253,6 +280,7 @@ void event_mirrors_draw(enum event_draw_kind kind, int scene, int index)
         njDistanceP2PL(&position, &plane, &projection);
         vector_subtract(&projection, &position, &offset);
         vector_add(&offset, &projection, &reflection);
+#endif
         njPushMatrix(NULL);
         njMirror(NULL, &plane);
         event_blend_start(event_scene_file->mirrors->opacity[i]);

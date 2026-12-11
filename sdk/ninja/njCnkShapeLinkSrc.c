@@ -4,6 +4,20 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+/* faster: wrap key indices in [0, nbkeys) without software integer division
+ * (__udivsi3_i4i) */
+static inline Uint32 key_next(Uint32 index, Uint32 nb)
+{
+    return (index + 1U < nb) ? (index + 1U) : 0U;
+}
+
+static inline Uint32 key_prev(Uint32 index, Uint32 nb)
+{
+    return (index > 0U) ? (index - 1U) : (nb - 1U);
+}
+#endif
+
 /* the member exports these functions, though no header of the SDK declares
  * them */
 /* NOLINTBEGIN(misc-use-internal-linkage) */
@@ -36,6 +50,25 @@ void (*_nj_cnk_shapelink_data_[2])(NJS_CNK_OBJECT *object);
 Float njCnkGetLinkSplineKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
                                void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nbkeys software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    Uint32 next_i = key_next(index, nbkeys);
+    NJS_MKEY_P *before = &key[key_prev(index, nbkeys)];
+    NJS_MKEY_P *at = &key[index];
+    NJS_MKEY_P *next = &key[next_i];
+    NJS_MKEY_P *after = &key[key_next(next_i, nbkeys)];
+    Sint32 span = (Sint32)(next->keyframe - at->keyframe);
+    Float dt = _nj_shapelink_data_info_[_nj_mot_current_data_].frame -
+               (Float)at->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = before->key;
+    out[1] = at->key;
+    out[2] = next->key;
+    out[3] = after->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -46,28 +79,34 @@ Float njCnkGetLinkSplineKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - at->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shapelink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)at->keyframe,
-                       divisor[(Sint32)(next->keyframe - at->keyframe) > 0]);
-#else
     t = (_nj_shapelink_data_info_[_nj_mot_current_data_].frame -
          (Float)at->keyframe) /
         divisor[(Sint32)(next->keyframe - at->keyframe) > 0];
-#endif
     out[0] = before->key;
     out[1] = at->key;
     out[2] = next->key;
     out[3] = after->key;
     return t;
+#endif
 }
 
 Float njCnkGetLinkLinearKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
                                void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nbkeys software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    NJS_MKEY_P *at = &key[index];
+    NJS_MKEY_P *next = &key[key_next(index, nbkeys)];
+    Sint32 span = (Sint32)(next->keyframe - at->keyframe);
+    Float dt = _nj_shapelink_data_info_[_nj_mot_current_data_].frame -
+               (Float)at->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = at->key;
+    out[1] = next->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -76,26 +115,32 @@ Float njCnkGetLinkLinearKFdata(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - at->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shapelink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)at->keyframe,
-                       divisor[(Sint32)(next->keyframe - at->keyframe) > 0]);
-#else
     t = (_nj_shapelink_data_info_[_nj_mot_current_data_].frame -
          (Float)at->keyframe) /
         divisor[(Sint32)(next->keyframe - at->keyframe) > 0];
-#endif
     out[0] = at->key;
     out[1] = next->key;
     return t;
+#endif
 }
 
 Float njCnkGetLinkLinearKFdataU(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
                                 void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nbkeys software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    NJS_MKEY_P *at = &key[index];
+    NJS_MKEY_P *next = &key[key_next(index, nbkeys)];
+    Sint32 span = (Sint32)(next->keyframe - at->keyframe);
+    Float dt = _nj_shapelink_data_info_[_nj_mot_current_data_].frame -
+               (Float)at->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = at->key;
+    out[1] = next->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -104,21 +149,13 @@ Float njCnkGetLinkLinearKFdataU(NJS_MKEY_P *key, Uint32 index, Uint32 nbkeys,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - at->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shapelink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)at->keyframe,
-                       divisor[(Sint32)(next->keyframe - at->keyframe) > 0]);
-#else
     t = (_nj_shapelink_data_info_[_nj_mot_current_data_].frame -
          (Float)at->keyframe) /
         divisor[(Sint32)(next->keyframe - at->keyframe) > 0];
-#endif
     out[0] = at->key;
     out[1] = next->key;
     return t;
+#endif
 }
 
 void njCnkInterpolatesBF3(NJS_POINT3 *p0, NJS_POINT3 *p1, NJS_POINT3 *p2,
