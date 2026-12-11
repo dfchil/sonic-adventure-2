@@ -83,9 +83,9 @@ an AICAflow setup as they stand.
   curve, the channel's volume times its expression, and what the split's
   total level leaves of 256 into a linear level of 0 to 255, and turns that
   into the chip's total level by its table at 0x4f70, about 17.6 dB for each
-  halving. A volume of 100, at which the game plays its effects, is 6.4 dB
-  down, and a split's total level of 20 2.6 dB, where taking them as the
-  chip's steps made them 20 and 7.5 dB.
+  halving. At a volume of 100, at which the game plays its effects, a note
+  plays 6.4 dB down, and a split's total level of 20 takes 2.6 dB off it.
+  Read as the chip's own steps, they took 20 and 7.5 dB.
 - A note-off mutes the flow's lane, which keys its channel off, so that the
   split's release sounds as the chip plays it. The voice stops once that
   release would have ended, and a split that doesn't loop stops once its
@@ -149,6 +149,12 @@ the kart races', are in `SONIC2`, packed as PRS files.
   bank's bytes, which `sfx.c` gives each program bank the game uploads, so
   the flow plays the samples already in sound memory. Its notes need up to
   four banks, and `afx_mlt` reports a note it leaves out.
+- A flow's notes play at the driver's levels, as an effect's do: `afx_mlt`
+  works each voice's total level out from the velocity, the channel's volume
+  and expression and the split's total level through the driver's table at
+  0x4f70, and its send and direct level through the one at 0x5070, as at a
+  port whose volume and effect level are 0. `sequences.c` adds those two
+  through the flow's gain and its DSP-send lane.
 - The game's load of an MLT reads its flow file too (`src/sound/sound.c`),
   and `sequences.c` uploads its flows, bound to those banks. A flow whose
   banks sound memory doesn't hold is left out, and its sequence plays its
@@ -293,6 +299,14 @@ too.
   camera pulls back to the whole logo, which lands at 2 s and fades out at
   4 s, and the fanfare peaks at -3.1 dBFS on the HDMI capture, then rings out
   before the intro. Start wasn't pressed in that run.
+- The levels, in City Escape against Sega's driver on the same console:
+  - effects at volumes of 127, 100 and 64, and program 35's two layers of
+    total levels 20 and 30, play within 0.1 dB of it, and so do effects'
+    sends and direct levels;
+  - the same program as sequence 4:53, and sequences at a port volume of
+    -30 and at a volume of 85, play within 0.3 dB of it;
+  - the cart race's effect level of -127 silences the reverb, as the
+    driver's does.
 
 The PC check's stand-in moves DMA data at once and knows nothing of the G2
 bus's FIFO, so only a console shows timing.
