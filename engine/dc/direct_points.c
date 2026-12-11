@@ -75,8 +75,11 @@ transform_corner(const void *record, enum direct_format format)
     return corner;
 }
 
-static void clip_direct_strip(void *records, Int count, NJS_POINT3 *third_point,
-                              enum direct_format format)
+/* without always_inline, GCC compiles clip_direct_strip out of line at -Os
+ * and branches on format on every vertex of every clipped strip */
+static inline __attribute__((always_inline)) void
+clip_direct_strip(void *records, Int count, NJS_POINT3 *third_point,
+                  enum direct_format format)
 {
     Uint32 stride = format == DIRECT_D8 ? sizeof(NJS_DIRECT_VERTEX_D8)
                                         : sizeof(NJS_DIRECT_VERTEX);

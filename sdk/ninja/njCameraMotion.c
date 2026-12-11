@@ -3,6 +3,20 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+/* faster: wrap key indices in [0, nb) without software integer division
+ * (__udivsi3_i4i) */
+static inline Uint32 key_next(Uint32 index, Uint32 nb)
+{
+    return (index + 1U < nb) ? (index + 1U) : 0U;
+}
+
+static inline Uint32 key_prev(Uint32 index, Uint32 nb)
+{
+    return (index > 0U) ? (index - 1U) : (nb - 1U);
+}
+#endif
+
 /* the camera motions' interpolations. each reads its keys as nj_motion.h's
  * interpolations do, but at _nj_cmotion_data_info_.frame. linear_angle and
  * linear_vector take the straight line from key index to the next.
@@ -10,33 +24,28 @@
  * the key before index, key index, the next key and the one after */
 static void linear_angle(NJS_MKEY_A1 *keys, Uint32 index, Uint32 nb, Angle *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, span[2] stack init, and redundant
+     * FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_A1 *key = &keys[index];
+    NJS_MKEY_A1 *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_cmotion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    *out = (Angle)shz_lerpf((Float)key->key, (Float)next->key, t);
+#else
     Float span[2] = {1.0F, 1.0F};
     NJS_MKEY_A1 *key = &keys[index];
     NJS_MKEY_A1 *next = &keys[(index + 1) % nb];
     Float t;
-#ifdef NONMATCHING
-#else
     Float s;
-#endif
 
     /* @hack spelling: the divisor read from span at the index the test
      * gives, where an if would choose it */
     span[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM divides by FSRRA of the divisor's square, which takes its
-     * magnitude, in place of FDIV */
-    t = shz_divf_fsrra(_nj_cmotion_data_info_.frame - (Float)key->keyframe,
-                       span[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_cmotion_data_info_.frame - (Float)key->keyframe) /
         span[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's blend, key->key plus t times the keys' difference,
-     * in place of the shipped products and sum. for keys under 2^23 in size
-     * the difference is exact, so t = 0 gives key->key and t = 1 next->key */
-    *out = (Angle)shz_lerpf((Float)key->key, (Float)next->key, t);
-#else
     s = 1.0F - t;
     *out = (Angle)(((Float)key->key * s) + ((Float)next->key * t));
 #endif
@@ -44,32 +53,29 @@ static void linear_angle(NJS_MKEY_A1 *keys, Uint32 index, Uint32 nb, Angle *out)
 
 static void linear_vector(NJS_MKEY_F *keys, Uint32 index, Uint32 nb, Float *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, span[2] stack init, and redundant
+     * FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_F *key = &keys[index];
+    NJS_MKEY_F *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_cmotion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    shz_vec3_deref(out) =
+        shz_vec3_lerp(shz_vec3_deref(key->key), shz_vec3_deref(next->key), t);
+#else
     Float span[2] = {1.0F, 1.0F};
     NJS_MKEY_F *key = &keys[index];
     NJS_MKEY_F *next = &keys[(index + 1) % nb];
     Float t;
-#ifdef NONMATCHING
-#else
     Float s;
-#endif
 
     /* @hack spelling: the divisor read from span at the index the test
      * gives, where an if would choose it */
     span[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM divides by FSRRA of the divisor's square, which takes its
-     * magnitude, in place of FDIV */
-    t = shz_divf_fsrra(_nj_cmotion_data_info_.frame - (Float)key->keyframe,
-                       span[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_cmotion_data_info_.frame - (Float)key->keyframe) /
         span[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's blend in place of the shipped products and sums */
-    shz_vec3_deref(out) =
-        shz_vec3_lerp(shz_vec3_deref(key->key), shz_vec3_deref(next->key), t);
-#else
     s = 1.0F - t;
     out[0] = (key->key[0] * s) + (next->key[0] * t);
     out[1] = (key->key[1] * s) + (next->key[1] * t);
@@ -80,6 +86,31 @@ static void linear_vector(NJS_MKEY_F *keys, Uint32 index, Uint32 nb, Float *out)
 static void overhauser_vector(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
                               Float *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nb software division, span[2] stack init, and
+     * redundant FSRRA when span <= 0; weigh keys with SH4ZAM dot products */
+    Uint32 next_i = key_next(index, nb);
+    NJS_MKEY_F *before = &keys[key_prev(index, nb)];
+    NJS_MKEY_F *key = &keys[index];
+    NJS_MKEY_F *next = &keys[next_i];
+    NJS_MKEY_F *after = &keys[key_next(next_i, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_cmotion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+    Float square = t * t;
+    Float cube = square * t;
+    Float w0 = ((2.0F * square) - t - cube) * 0.5F;
+    Float w1 = (1.5F * cube) - (2.5F * square) + 1.0F;
+    Float w2 = (0.5F * t) - (1.5F * cube) + (2.0F * square);
+    Float w3 = (cube - square) * 0.5F;
+
+    shz_vec3_deref(out) = shz_vec4_dot3(
+        shz_vec4_init(w0, w1, w2, w3),
+        shz_vec4_init(before->key[0], key->key[0], next->key[0], after->key[0]),
+        shz_vec4_init(before->key[1], key->key[1], next->key[1], after->key[1]),
+        shz_vec4_init(before->key[2], key->key[2], next->key[2],
+                      after->key[2]));
+#else
     Float span[2] = {1.0F, 1.0F};
     NJS_MKEY_F *before = &keys[(index + nb - 1) % nb];
     NJS_MKEY_F *key = &keys[index];
@@ -96,31 +127,14 @@ static void overhauser_vector(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
     /* @hack spelling: the divisor read from span at the index the test
      * gives, where an if would choose it */
     span[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM divides by FSRRA of the divisor's square, which takes its
-     * magnitude, in place of FDIV */
-    t = shz_divf_fsrra(_nj_cmotion_data_info_.frame - (Float)key->keyframe,
-                       span[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_cmotion_data_info_.frame - (Float)key->keyframe) /
         span[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     square = t * t;
     cube = square * t;
     w0 = ((2.0F * square) - t - cube) * 0.5F;
     w1 = (1.5F * cube) - (2.5F * square) + 1.0F;
     w2 = (0.5F * t) - (1.5F * cube) + (2.0F * square);
     w3 = (cube - square) * 0.5F;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's dot products weigh the keys in place of the shipped sums
-     */
-    shz_vec3_deref(out) = shz_vec4_dot3(
-        shz_vec4_init(w0, w1, w2, w3),
-        shz_vec4_init(before->key[0], key->key[0], next->key[0], after->key[0]),
-        shz_vec4_init(before->key[1], key->key[1], next->key[1], after->key[1]),
-        shz_vec4_init(before->key[2], key->key[2], next->key[2],
-                      after->key[2]));
-#else
     out[0] = (w0 * before->key[0]) + (w1 * key->key[0]) + (w2 * next->key[0]) +
              (w3 * after->key[0]);
     out[1] = (w0 * before->key[1]) + (w1 * key->key[1]) + (w2 * next->key[1]) +

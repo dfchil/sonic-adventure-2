@@ -1,8 +1,59 @@
-/* clang-format off */
 #ifdef DREAMCAST
 #include <nj_cnk.h>
 #include <ninja.h>
 
+#ifdef NONMATCHING
+#include <nj_global.h>
+
+/* faster: cross-multiply the sphere's projected bounds by z + r (which is
+ * positive past _nj_near_clip_) instead of dividing by z + r with FDIV,
+ * matching njDirectClip's frustum test */
+Bool njCnkModelClip(NJS_CNK_MODEL *model)
+{
+    shz_vec3_t center =
+        shz_xmtrx_transform_point3(zam_load_vec3(&model->center));
+    Float r = model->r;
+    Float z_far;
+    Float sx;
+    Float sy;
+    Float cx;
+    Float cy;
+    Float x_proj;
+    Float y_proj;
+    Float rx;
+    Float ry;
+
+    if (center.z > _nj_far_clip_ + r) {
+        return TRUE;
+    }
+    z_far = center.z + r;
+    if (!(z_far > _nj_near_clip_)) {
+        return TRUE;
+    }
+    sx = _nj_screen_.dist * _nj_scr_aspect_x_;
+    cx = _nj_screen_.cx;
+    x_proj = center.x * sx;
+    rx = r * shz_fabsf(sx);
+    if (x_proj - rx > (_nj_2d_clip_[1].x - cx) * z_far) {
+        return TRUE;
+    }
+    if ((_nj_2d_clip_[0].x - cx) * z_far > x_proj + rx) {
+        return TRUE;
+    }
+    sy = _nj_screen_.dist * _nj_scr_aspect_y_;
+    cy = _nj_screen_.cy;
+    y_proj = center.y * sy;
+    ry = r * shz_fabsf(sy);
+    if (y_proj - ry > (_nj_2d_clip_[1].y - cy) * z_far) {
+        return TRUE;
+    }
+    if ((_nj_2d_clip_[0].y - cy) * z_far > y_proj + ry) {
+        return TRUE;
+    }
+    return FALSE;
+}
+#else
+/* clang-format off */
 /* The radius follows the center in NJS_CNK_MODEL. The body also reads the
  * screen's distance and center, and the two corners of its clip rectangle. */
 /* @asm operand: ftrv-registers, FTRV XMTRX,FV4 at 0x8c14919e transforms the
@@ -105,4 +156,5 @@ Bool njCnkModelClip(NJS_CNK_MODEL *model)
 
     return clip_sphere(center);
 }
+#endif
 #endif

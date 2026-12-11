@@ -13,8 +13,19 @@
 #ifdef NONMATCHING
 /* faster: SH4ZAM multiplies the dividend by FSRRA of the divisor's square,
  * 1 over the divisor's magnitude, in place of FDIV. each divisor here is
- * above 0 */
+ * above 0. wrap key indices in [0, nb) without software integer division
+ * (__udivsi3_i4i) */
 #define SPAN_DIV(n, d) shz_divf_fsrra(n, d)
+
+static inline Uint32 key_next(Uint32 index, Uint32 nb)
+{
+    return (index + 1U < nb) ? (index + 1U) : 0U;
+}
+
+static inline Uint32 key_prev(Uint32 index, Uint32 nb)
+{
+    return (index > 0U) ? (index - 1U) : (nb - 1U);
+}
 #else
 #define SPAN_DIV(n, d) ((n) / (d))
 #endif
@@ -141,35 +152,31 @@ void (*_nj_cnk_motlink_scale_data_[2])(NJS_CNK_OBJECT *object);
 
 void njCnkLinearMotLinkF(NJS_MKEY_F *keys, Uint32 index, Uint32 nb, Float *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_F *key = &keys[index];
+    NJS_MKEY_F *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motlink_data_info_[_nj_mot_current_data_].frame -
+               (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    shz_vec3_deref(out) =
+        shz_vec3_lerp(shz_vec3_deref(key->key), shz_vec3_deref(next->key), t);
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
     NJS_MKEY_F *key = &keys[index];
     NJS_MKEY_F *next = &keys[(index + 1) % nb];
     Float t;
-#ifdef NONMATCHING
-#else
     Float s;
-#endif
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies the dividend by FSRRA of the divisor's
-     * square, 1 over the divisor's magnitude, in place of FDIV. the divisor
-     * is above 0 */
-    t = shz_divf_fsrra(_nj_motlink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motlink_data_info_[_nj_mot_current_data_].frame -
          (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's blend in place of the shipped products and sums */
-    shz_vec3_deref(out) =
-        shz_vec3_lerp(shz_vec3_deref(key->key), shz_vec3_deref(next->key), t);
-#else
     s = 1.0F - t;
     out[0] = (key->key[0] * s) + (next->key[0] * t);
     out[1] = (key->key[1] * s) + (next->key[1] * t);
@@ -179,45 +186,38 @@ void njCnkLinearMotLinkF(NJS_MKEY_F *keys, Uint32 index, Uint32 nb, Float *out)
 
 void njCnkLinearMotLinkA(NJS_MKEY_A *keys, Uint32 index, Uint32 nb, Angle *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_A *key = &keys[index];
+    NJS_MKEY_A *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motlink_data_info_[_nj_mot_current_data_].frame -
+               (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+    shz_vec3_t blend =
+        shz_vec3_lerp(shz_vec3_init((Float)key->key[0], (Float)key->key[1],
+                                    (Float)key->key[2]),
+                      shz_vec3_init((Float)next->key[0], (Float)next->key[1],
+                                    (Float)next->key[2]),
+                      t);
+
+    out[0] = (Angle)blend.x;
+    out[1] = (Angle)blend.y;
+    out[2] = (Angle)blend.z;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
     NJS_MKEY_A *key = &keys[index];
     NJS_MKEY_A *next = &keys[(index + 1) % nb];
     Float t;
-#ifdef NONMATCHING
-#else
     Float s;
-#endif
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies the dividend by FSRRA of the divisor's
-     * square, 1 over the divisor's magnitude, in place of FDIV. the divisor
-     * is above 0 */
-    t = shz_divf_fsrra(_nj_motlink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motlink_data_info_[_nj_mot_current_data_].frame -
          (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's blend in place of the shipped products and sums */
-    {
-        shz_vec3_t blend = shz_vec3_lerp(
-            shz_vec3_init((Float)key->key[0], (Float)key->key[1],
-                          (Float)key->key[2]),
-            shz_vec3_init((Float)next->key[0], (Float)next->key[1],
-                          (Float)next->key[2]),
-            t);
-
-        out[0] = (Angle)blend.x;
-        out[1] = (Angle)blend.y;
-        out[2] = (Angle)blend.z;
-    }
-#else
     s = 1.0F - t;
     out[0] = (Angle)(((Float)key->key[0] * s) + ((Float)next->key[0] * t));
     out[1] = (Angle)(((Float)key->key[1] * s) + ((Float)next->key[1] * t));
@@ -302,6 +302,39 @@ void njAng2Quat(const Angle *ang, Float *q, Sint32 zxy)
 void njCnkOverhauserMotLinkF(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
                              Float *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; weigh keys with SH4ZAM dot products */
+    Uint32 next_i = key_next(index, nb);
+    NJS_MKEY_F *before = &keys[key_prev(index, nb)];
+    NJS_MKEY_F *key = &keys[index];
+    NJS_MKEY_F *next = &keys[next_i];
+    NJS_MKEY_F *after = &keys[key_next(next_i, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motlink_data_info_[_nj_mot_current_data_].frame -
+               (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+    Float t2 = t * t;
+    Float t3 = t2 * t;
+    Float wa = ((2.0F * t2) - t - t3) * 0.5F;
+    Float wb = (1.5F * t3) - (2.5F * t2) + 1.0F;
+    Float wc = (0.5F * t) - (1.5F * t3) + (2.0F * t2);
+    Float wd = (t3 - t2) * 0.5F;
+    shz_vec4_t vx =
+        shz_vec4_init(before->key[0], key->key[0], next->key[0], after->key[0]);
+    shz_vec4_t vy =
+        shz_vec4_init(before->key[1], key->key[1], next->key[1], after->key[1]);
+    shz_vec4_t vz =
+        shz_vec4_init(before->key[2], key->key[2], next->key[2], after->key[2]);
+    Float s;
+
+    shz_vec3_deref(&out[0]) =
+        shz_vec4_dot3(shz_vec4_init(wa, wb, wc, wd), vx, vy, vz);
+    t *= 0.5F;
+    s = 0.5F - t;
+    shz_vec3_deref(&out[LINK_TANGENTS]) =
+        shz_vec4_dot3(shz_vec4_init(-s, -t, s, t), vx, vy, vz);
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -320,53 +353,23 @@ void njCnkOverhauserMotLinkF(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
     Float s;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies the dividend by FSRRA of the divisor's
-     * square, 1 over the divisor's magnitude, in place of FDIV. the divisor
-     * is above 0 */
-    t = shz_divf_fsrra(_nj_motlink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motlink_data_info_[_nj_mot_current_data_].frame -
          (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     t2 = t * t;
     t3 = t2 * t;
     wa = ((2.0F * t2) - t - t3) * 0.5F;
     wb = (1.5F * t3) - (2.5F * t2) + 1.0F;
     wc = (0.5F * t) - (1.5F * t3) + (2.0F * t2);
     wd = (t3 - t2) * 0.5F;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's dot products weigh the keys in place of the shipped sums
-     */
-    shz_vec3_deref(&out[0]) = shz_vec4_dot3(
-        shz_vec4_init(wa, wb, wc, wd),
-        shz_vec4_init(before->key[0], key->key[0], next->key[0], after->key[0]),
-        shz_vec4_init(before->key[1], key->key[1], next->key[1], after->key[1]),
-        shz_vec4_init(before->key[2], key->key[2], next->key[2],
-                      after->key[2]));
-#else
     out[0] = (wa * before->key[0]) + (wb * key->key[0]) + (wc * next->key[0]) +
              (wd * after->key[0]);
     out[1] = (wa * before->key[1]) + (wb * key->key[1]) + (wc * next->key[1]) +
              (wd * after->key[1]);
     out[2] = (wa * before->key[2]) + (wb * key->key[2]) + (wc * next->key[2]) +
              (wd * after->key[2]);
-#endif
     t *= 0.5F;
     s = 0.5F - t;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's dot products weigh the keys in place of the shipped sums
-     */
-    shz_vec3_deref(&out[LINK_TANGENTS]) = shz_vec4_dot3(
-        shz_vec4_init(-s, -t, s, t),
-        shz_vec4_init(before->key[0], key->key[0], next->key[0], after->key[0]),
-        shz_vec4_init(before->key[1], key->key[1], next->key[1], after->key[1]),
-        shz_vec4_init(before->key[2], key->key[2], next->key[2],
-                      after->key[2]));
-#else
     out[LINK_TANGENTS] = ((next->key[0] - before->key[0]) * s) +
                          ((after->key[0] - key->key[0]) * t);
     out[LINK_TANGENTS + 1] = ((next->key[1] - before->key[1]) * s) +
@@ -379,6 +382,53 @@ void njCnkOverhauserMotLinkF(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
 void njCnkOverhauserMotLinkA(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
                              Angle *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; weigh keys with SH4ZAM dot products */
+    Uint32 next_i = key_next(index, nb);
+    NJS_MKEY_A *before = &keys[key_prev(index, nb)];
+    NJS_MKEY_A *key = &keys[index];
+    NJS_MKEY_A *next = &keys[next_i];
+    NJS_MKEY_A *after = &keys[key_next(next_i, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motlink_data_info_[_nj_mot_current_data_].frame -
+               (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+    Float t2 = t * t;
+    Float t3 = t2 * t;
+    Float wa = ((2.0F * t2) - t - t3) * 0.5F;
+    Float wb = (1.5F * t3) - (2.5F * t2) + 1.0F;
+    Float wc = (0.5F * t) - (1.5F * t3) + (2.0F * t2);
+    Float wd = (t3 - t2) * 0.5F;
+    shz_vec3_t blend =
+        shz_vec4_dot3(shz_vec4_init(wa, wb, wc, wd),
+                      shz_vec4_init((Float)before->key[0], (Float)key->key[0],
+                                    (Float)next->key[0], (Float)after->key[0]),
+                      shz_vec4_init((Float)before->key[1], (Float)key->key[1],
+                                    (Float)next->key[1], (Float)after->key[1]),
+                      shz_vec4_init((Float)before->key[2], (Float)key->key[2],
+                                    (Float)next->key[2], (Float)after->key[2]));
+    Float s;
+    shz_vec3_t tangents;
+
+    out[0] = (Angle)blend.x;
+    out[1] = (Angle)blend.y;
+    out[2] = (Angle)blend.z;
+    t *= 0.5F;
+    s = 0.5F - t;
+    tangents = shz_vec3_add(
+        shz_vec3_scale(shz_vec3_init((Float)(next->key[0] - before->key[0]),
+                                     (Float)(next->key[1] - before->key[1]),
+                                     (Float)(next->key[2] - before->key[2])),
+                       s),
+        shz_vec3_scale(shz_vec3_init((Float)(after->key[0] - key->key[0]),
+                                     (Float)(after->key[1] - key->key[1]),
+                                     (Float)(after->key[2] - key->key[2])),
+                       t));
+    out[LINK_TANGENTS] = (Angle)tangents.x;
+    out[LINK_TANGENTS + 1] = (Angle)tangents.y;
+    out[LINK_TANGENTS + 2] = (Angle)tangents.z;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -397,70 +447,23 @@ void njCnkOverhauserMotLinkA(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
     Float s;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies the dividend by FSRRA of the divisor's
-     * square, 1 over the divisor's magnitude, in place of FDIV. the divisor
-     * is above 0 */
-    t = shz_divf_fsrra(_nj_motlink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motlink_data_info_[_nj_mot_current_data_].frame -
          (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     t2 = t * t;
     t3 = t2 * t;
     wa = ((2.0F * t2) - t - t3) * 0.5F;
     wb = (1.5F * t3) - (2.5F * t2) + 1.0F;
     wc = (0.5F * t) - (1.5F * t3) + (2.0F * t2);
     wd = (t3 - t2) * 0.5F;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's dot products weigh the keys in place of the shipped sums
-     */
-    {
-        shz_vec3_t blend = shz_vec4_dot3(
-            shz_vec4_init(wa, wb, wc, wd),
-            shz_vec4_init((Float)before->key[0], (Float)key->key[0],
-                          (Float)next->key[0], (Float)after->key[0]),
-            shz_vec4_init((Float)before->key[1], (Float)key->key[1],
-                          (Float)next->key[1], (Float)after->key[1]),
-            shz_vec4_init((Float)before->key[2], (Float)key->key[2],
-                          (Float)next->key[2], (Float)after->key[2]));
-
-        out[0] = (Angle)blend.x;
-        out[0 + 1] = (Angle)blend.y;
-        out[0 + 2] = (Angle)blend.z;
-    }
-#else
     out[0] = (Angle)((wa * (Float)before->key[0]) + (wb * (Float)key->key[0]) +
                      (wc * (Float)next->key[0]) + (wd * (Float)after->key[0]));
     out[1] = (Angle)((wa * (Float)before->key[1]) + (wb * (Float)key->key[1]) +
                      (wc * (Float)next->key[1]) + (wd * (Float)after->key[1]));
     out[2] = (Angle)((wa * (Float)before->key[2]) + (wb * (Float)key->key[2]) +
                      (wc * (Float)next->key[2]) + (wd * (Float)after->key[2]));
-#endif
     t *= 0.5F;
     s = 0.5F - t;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's vector math in place of the shipped sums */
-    {
-        shz_vec3_t blend = shz_vec3_add(
-            shz_vec3_scale(
-                shz_vec3_init((Float)(next->key[0] - before->key[0]),
-                              (Float)(next->key[1] - before->key[1]),
-                              (Float)(next->key[2] - before->key[2])),
-                s),
-            shz_vec3_scale(shz_vec3_init((Float)(after->key[0] - key->key[0]),
-                                         (Float)(after->key[1] - key->key[1]),
-                                         (Float)(after->key[2] - key->key[2])),
-                           t));
-
-        out[LINK_TANGENTS] = (Angle)blend.x;
-        out[LINK_TANGENTS + 1] = (Angle)blend.y;
-        out[LINK_TANGENTS + 2] = (Angle)blend.z;
-    }
-#else
     out[LINK_TANGENTS] = (Angle)(((Float)(next->key[0] - before->key[0]) * s) +
                                  ((Float)(after->key[0] - key->key[0]) * t));
     out[LINK_TANGENTS + 1] =
@@ -679,6 +682,20 @@ void njCnkBezierMotLinkA(NJS_MKEY_A *keys, Uint32 index, Uint32 nb, Angle *out)
 void njCnkLinearMotLinkQ(NJS_MKEY_QUAT *keys, Uint32 index, Uint32 nb,
                          Float *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, divisor[2] stack init, redundant
+     * FSRRA when span <= 0, and use SH4ZAM's shz_quat_nlerp directly */
+    NJS_MKEY_QUAT *key = &keys[index];
+    NJS_MKEY_QUAT *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motlink_data_info_[_nj_mot_current_data_].frame -
+               (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    shz_quat_store_wxyz(shz_quat_nlerp(shz_quat_load_wxyz(key->key),
+                                       shz_quat_load_wxyz(next->key), t),
+                        out);
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -687,47 +704,20 @@ void njCnkLinearMotLinkQ(NJS_MKEY_QUAT *keys, Uint32 index, Uint32 nb,
     Float t;
     Float s;
     Float dot;
-#ifdef NONMATCHING
-#else
     Float length2;
     Float scale;
-#endif
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies the dividend by FSRRA of the divisor's
-     * square, 1 over the divisor's magnitude, in place of FDIV. the divisor
-     * is above 0 */
-    t = shz_divf_fsrra(_nj_motlink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motlink_data_info_[_nj_mot_current_data_].frame -
          (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     s = 1.0F - t;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's dot product in place of the shipped sum */
-    dot = shz_vec4_dot(shz_vec4_deref(key->key), shz_vec4_deref(next->key));
-#else
     dot = (key->key[0] * next->key[0]) + (key->key[1] * next->key[1]) +
           (key->key[2] * next->key[2]) + (key->key[3] * next->key[3]);
-#endif
     if (dot < 0.0F) {
         /* @hack spelling: t multiplied by -1, where its negation would do */
         t *= -1.0F;
     }
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's blend, scaled to unit length by FSRRA */
-    {
-        shz_vec4_t blend =
-            shz_vec4_add(shz_vec4_scale(shz_vec4_deref(key->key), s),
-                         shz_vec4_scale(shz_vec4_deref(next->key), t));
-
-        shz_vec4_deref(out) = shz_vec4_normalize_safe(blend);
-    }
-#else
     out[0] = (key->key[0] * s) + (next->key[0] * t);
     out[1] = (key->key[1] * s) + (next->key[1] * t);
     out[2] = (key->key[2] * s) + (next->key[2] * t);
@@ -766,40 +756,28 @@ void njCnkLinearIntF(const Float *values, Float *out, Float rate)
 
 void njCnkLinearIntQ(const Float *values, Float *out, Float rate)
 {
+#ifdef NONMATCHING
+    /* faster: use SH4ZAM's shz_quat_nlerp directly */
+    shz_quat_store_wxyz(shz_quat_nlerp(shz_quat_load_wxyz(values),
+                                       shz_quat_load_wxyz(&values[LINK_QUA(1)]),
+                                       rate),
+                        out);
+#else
     /* @hack spelling: t, a copy of rate, where rate itself would do */
     Float t = rate;
     Float s = 1.0F - rate;
     Float dot;
-#ifdef NONMATCHING
-#else
     Float length2;
     Float scale;
-#endif
 
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's dot product in place of the shipped sum */
-    dot = shz_vec4_dot(shz_vec4_deref(values),
-                       shz_vec4_deref(&values[LINK_QUA(1)]));
-#else
     dot = (values[0] * values[LINK_QUA(1)]) +
           (values[1] * values[LINK_QUA(1) + 1]) +
           (values[2] * values[LINK_QUA(1) + 2]) +
           (values[3] * values[LINK_QUA(1) + 3]);
-#endif
     if (dot < 0.0F) {
         /* @hack spelling: t multiplied by -1, where its negation would do */
         t *= -1.0F;
     }
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's blend, scaled to unit length by FSRRA */
-    {
-        shz_vec4_t blend = shz_vec4_add(
-            shz_vec4_scale(shz_vec4_deref(values), s),
-            shz_vec4_scale(shz_vec4_deref(&values[LINK_QUA(1)]), t));
-
-        shz_vec4_deref(out) = shz_vec4_normalize_safe(blend);
-    }
-#else
     out[0] = (values[0] * s) + (values[LINK_QUA(1)] * t);
     out[1] = (values[1] * s) + (values[LINK_QUA(1) + 1] * t);
     out[2] = (values[2] * s) + (values[LINK_QUA(1) + 2] * t);
@@ -1324,36 +1302,20 @@ void njCnkMakeMotionLink(void)
 void njCnkLinearMotLinkAOld(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
                             Angle *out)
 {
-    /* @hack spelling: the divisor picked from an array of 1 and the span,
-     * where a conditional would do */
-    Float divisor[2] = {1.0F, 1.0F};
-    NJS_MKEY_A *key = &keys[index];
-    NJS_MKEY_A *next = &keys[(index + 1) % nb];
-    Float t;
 #ifdef NONMATCHING
-#else
-    Float s;
-#endif
-    /* the next key's angles. each is moved a turn toward key's where the two
-     * lie over half a turn apart */
+    /* faster: avoid % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_A *key = &keys[index];
+    NJS_MKEY_A *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motlink_data_info_[_nj_mot_current_data_].frame -
+               (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
     Angle x;
     Angle y;
     Angle z;
+    shz_vec3_t blend;
 
-    divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies the dividend by FSRRA of the divisor's
-     * square, 1 over the divisor's magnitude, in place of FDIV. the divisor
-     * is above 0 */
-    t = shz_divf_fsrra(_nj_motlink_data_info_[_nj_mot_current_data_].frame -
-                           (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
-    t = (_nj_motlink_data_info_[_nj_mot_current_data_].frame -
-         (Float)key->keyframe) /
-        divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-    s = 1.0F - t;
-#endif
     x = next->key[0] - key->key[0];
     if (x > HALF_TURN) {
         x -= TURN;
@@ -1375,19 +1337,52 @@ void njCnkLinearMotLinkAOld(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
         z += TURN;
     }
     z += key->key[2];
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's blend in place of the shipped products and sums */
-    {
-        shz_vec3_t blend =
-            shz_vec3_lerp(shz_vec3_init((Float)key->key[0], (Float)key->key[1],
+    blend = shz_vec3_lerp(shz_vec3_init((Float)key->key[0], (Float)key->key[1],
                                         (Float)key->key[2]),
                           shz_vec3_init((Float)x, (Float)y, (Float)z), t);
-
-        out[0] = (Angle)blend.x;
-        out[1] = (Angle)blend.y;
-        out[2] = (Angle)blend.z;
-    }
+    out[0] = (Angle)blend.x;
+    out[1] = (Angle)blend.y;
+    out[2] = (Angle)blend.z;
 #else
+    /* @hack spelling: the divisor picked from an array of 1 and the span,
+     * where a conditional would do */
+    Float divisor[2] = {1.0F, 1.0F};
+    NJS_MKEY_A *key = &keys[index];
+    NJS_MKEY_A *next = &keys[(index + 1) % nb];
+    Float t;
+    Float s;
+    /* the next key's angles. each is moved a turn toward key's where the two
+     * lie over half a turn apart */
+    Angle x;
+    Angle y;
+    Angle z;
+
+    divisor[1] = (Float)(next->keyframe - key->keyframe);
+    t = (_nj_motlink_data_info_[_nj_mot_current_data_].frame -
+         (Float)key->keyframe) /
+        divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
+    s = 1.0F - t;
+    x = next->key[0] - key->key[0];
+    if (x > HALF_TURN) {
+        x -= TURN;
+    } else if (x < -HALF_TURN) {
+        x += TURN;
+    }
+    x += key->key[0];
+    y = next->key[1] - key->key[1];
+    if (y > HALF_TURN) {
+        y -= TURN;
+    } else if (y < -HALF_TURN) {
+        y += TURN;
+    }
+    y += key->key[1];
+    z = next->key[2] - key->key[2];
+    if (z > HALF_TURN) {
+        z -= TURN;
+    } else if (z < -HALF_TURN) {
+        z += TURN;
+    }
+    z += key->key[2];
     out[0] = (Angle)(((Float)key->key[0] * s) + ((Float)x * t));
     out[1] = (Angle)(((Float)key->key[1] * s) + ((Float)y * t));
     out[2] = (Angle)(((Float)key->key[2] * s) + ((Float)z * t));

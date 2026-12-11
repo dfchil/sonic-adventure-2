@@ -6,6 +6,30 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
+#ifdef NONMATCHING
+/* faster: wrap key indices in [0, nb) without software integer division
+ * (__udivsi3_i4i) and precompute Catmull-Rom basis weights once per mesh */
+static inline Uint32 key_next(Uint32 index, Uint32 nb)
+{
+    return (index + 1U < nb) ? (index + 1U) : 0U;
+}
+
+static inline Uint32 key_prev(Uint32 index, Uint32 nb)
+{
+    return (index > 0U) ? (index - 1U) : (nb - 1U);
+}
+
+static inline shz_vec4_t catmull_rom_weights(Float t)
+{
+    Float t2 = t * t;
+    Float t3 = t * t2;
+
+    return shz_vec4_init(
+        ((2.0F * t2) - t - t3) * 0.5F, (1.5F * t3) - (2.5F * t2) + 1.0F,
+        (0.5F * t) - (1.5F * t3) + (2.0F * t2), (t3 - t2) * 0.5F);
+}
+#endif
+
 static void linear_floats(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
                           Float *out);
 static void linear_angles(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
@@ -79,6 +103,18 @@ void (*_nj_motion_int_a_func_table_old_[INTERPOLATIONS])(
  * toward 0 */
 static void linear_floats(NJS_MKEY_F *keys, Uint32 index, Uint32 nb, Float *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_F *key = &keys[index];
+    NJS_MKEY_F *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    shz_vec3_deref(out) =
+        shz_vec3_lerp(shz_vec3_deref(key->key), shz_vec3_deref(next->key), t);
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -88,24 +124,36 @@ static void linear_floats(NJS_MKEY_F *keys, Uint32 index, Uint32 nb, Float *out)
     Float s;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_motion_data_info_.frame - (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motion_data_info_.frame - (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     s = 1.0F - t;
     out[0] = (key->key[0] * s) + (next->key[0] * t);
     out[1] = (key->key[1] * s) + (next->key[1] * t);
     out[2] = (key->key[2] * s) + (next->key[2] * t);
+#endif
 }
 
 static void linear_angles(NJS_MKEY_A *keys, Uint32 index, Uint32 nb, Angle *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_A *key = &keys[index];
+    NJS_MKEY_A *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+    shz_vec3_t blend =
+        shz_vec3_lerp(shz_vec3_init((Float)key->key[0], (Float)key->key[1],
+                                    (Float)key->key[2]),
+                      shz_vec3_init((Float)next->key[0], (Float)next->key[1],
+                                    (Float)next->key[2]),
+                      t);
+
+    out[0] = (Angle)blend.x;
+    out[1] = (Angle)blend.y;
+    out[2] = (Angle)blend.z;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -115,25 +163,37 @@ static void linear_angles(NJS_MKEY_A *keys, Uint32 index, Uint32 nb, Angle *out)
     Float s;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_motion_data_info_.frame - (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motion_data_info_.frame - (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     s = 1.0F - t;
     out[0] = (Angle)(((Float)key->key[0] * s) + ((Float)next->key[0] * t));
     out[1] = (Angle)(((Float)key->key[1] * s) + ((Float)next->key[1] * t));
     out[2] = (Angle)(((Float)key->key[2] * s) + ((Float)next->key[2] * t));
+#endif
 }
 
 static void overhauser_floats(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
                               Float *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; weigh keys with SH4ZAM dot products */
+    Uint32 next_i = key_next(index, nb);
+    NJS_MKEY_F *before = &keys[key_prev(index, nb)];
+    NJS_MKEY_F *key = &keys[index];
+    NJS_MKEY_F *next = &keys[next_i];
+    NJS_MKEY_F *after = &keys[key_next(next_i, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    shz_vec3_deref(out) = shz_vec4_dot3(
+        catmull_rom_weights(t),
+        shz_vec4_init(before->key[0], key->key[0], next->key[0], after->key[0]),
+        shz_vec4_init(before->key[1], key->key[1], next->key[1], after->key[1]),
+        shz_vec4_init(before->key[2], key->key[2], next->key[2],
+                      after->key[2]));
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -151,16 +211,8 @@ static void overhauser_floats(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
     Float w3;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_motion_data_info_.frame - (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motion_data_info_.frame - (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     t2 = t * t;
     t3 = t * t2;
     w0 = ((2.0F * t2) - t - t3) * 0.5F;
@@ -173,11 +225,36 @@ static void overhauser_floats(NJS_MKEY_F *keys, Uint32 index, Uint32 nb,
              (w3 * after->key[1]);
     out[2] = (w0 * before->key[2]) + (w1 * key->key[2]) + (w2 * next->key[2]) +
              (w3 * after->key[2]);
+#endif
 }
 
 static void overhauser_angles(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
                               Angle *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; weigh keys with SH4ZAM dot products */
+    Uint32 next_i = key_next(index, nb);
+    NJS_MKEY_A *before = &keys[key_prev(index, nb)];
+    NJS_MKEY_A *key = &keys[index];
+    NJS_MKEY_A *next = &keys[next_i];
+    NJS_MKEY_A *after = &keys[key_next(next_i, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+    shz_vec3_t blend =
+        shz_vec4_dot3(catmull_rom_weights(t),
+                      shz_vec4_init((Float)before->key[0], (Float)key->key[0],
+                                    (Float)next->key[0], (Float)after->key[0]),
+                      shz_vec4_init((Float)before->key[1], (Float)key->key[1],
+                                    (Float)next->key[1], (Float)after->key[1]),
+                      shz_vec4_init((Float)before->key[2], (Float)key->key[2],
+                                    (Float)next->key[2], (Float)after->key[2]));
+
+    out[0] = (Angle)blend.x;
+    out[1] = (Angle)blend.y;
+    out[2] = (Angle)blend.z;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -195,16 +272,8 @@ static void overhauser_angles(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
     Float w3;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_motion_data_info_.frame - (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motion_data_info_.frame - (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     t2 = t * t;
     t3 = t * t2;
     w0 = ((2.0F * t2) - t - t3) * 0.5F;
@@ -217,6 +286,7 @@ static void overhauser_angles(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
                      (w2 * (Float)next->key[1]) + (w3 * (Float)after->key[1]));
     out[2] = (Angle)((w0 * (Float)before->key[2]) + (w1 * (Float)key->key[2]) +
                      (w2 * (Float)next->key[2]) + (w3 * (Float)after->key[2]));
+#endif
 }
 
 void njMotionIntTranslate(NJS_OBJECT *object)
@@ -356,6 +426,24 @@ void njMotionIntRotateZXY(NJS_OBJECT *object)
 static Float spline_key_data(NJS_MKEY_P *keys, Uint32 index, Uint32 nb,
                              void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid 3x % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    Uint32 next_i = key_next(index, nb);
+    NJS_MKEY_P *before = &keys[key_prev(index, nb)];
+    NJS_MKEY_P *key = &keys[index];
+    NJS_MKEY_P *next = &keys[next_i];
+    NJS_MKEY_P *after = &keys[key_next(next_i, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_shape_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = before->key;
+    out[1] = key->key;
+    out[2] = next->key;
+    out[3] = after->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -366,26 +454,32 @@ static Float spline_key_data(NJS_MKEY_P *keys, Uint32 index, Uint32 nb,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shape_data_info_.frame - (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_shape_data_info_.frame - (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     out[0] = before->key;
     out[1] = key->key;
     out[2] = next->key;
     out[3] = after->key;
     return t;
+#endif
 }
 
 static Float linear_key_data(NJS_MKEY_P *keys, Uint32 index, Uint32 nb,
                              void **out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0 */
+    NJS_MKEY_P *key = &keys[index];
+    NJS_MKEY_P *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_shape_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+
+    out[0] = key->key;
+    out[1] = next->key;
+    return t;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -394,21 +488,16 @@ static Float linear_key_data(NJS_MKEY_P *keys, Uint32 index, Uint32 nb,
     Float t;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_shape_data_info_.frame - (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_shape_data_info_.frame - (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     out[0] = key->key;
     out[1] = next->key;
     return t;
+#endif
 }
 
+#ifdef NONMATCHING
+#else
 /* the shape steps' blends, as nj_cnk_shape.h's njCnkInterpolatesNormal and
  * njCnkInterpolatesF3 are */
 /* @hack type: out a Float *, where an NJS_VECTOR * would do */
@@ -499,6 +588,7 @@ static void spline_point(NJS_POINT3 *p0, NJS_POINT3 *p1, NJS_POINT3 *p2,
     out->y = (p0->y * w0) + (p1->y * w1) + (p2->y * w2) + (p3->y * w3);
     out->z = (p0->z * w0) + (p1->z * w1) + (p2->z * w2) + (p3->z * w3);
 }
+#endif
 
 /* the shape steps. each blends the keys of the entry a shape node step took
  * last into _nj_shape_buf_. it points the points or normals of object's model
@@ -632,6 +722,32 @@ static void spline_shape(NJS_OBJECT *object)
             p1 = point_keys[1];
             p2 = point_keys[2];
             p3 = point_keys[3];
+#ifdef NONMATCHING
+            /* faster: hoist Catmull-Rom basis weights out of the vertex loop
+             * and evaluate inline with SH4ZAM dot products and prefetching */
+            {
+                shz_vec4_t pw = catmull_rom_weights(point_t);
+                Float *dst = point_buf;
+
+                for (i = 0; i < nbpoint; i++) {
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                    }
+                    shz_vec3_deref(dst) = shz_vec4_dot3(
+                        pw, shz_vec4_init(p0[0], p1[0], p2[0], p3[0]),
+                        shz_vec4_init(p0[1], p1[1], p2[1], p3[1]),
+                        shz_vec4_init(p0[2], p1[2], p2[2], p3[2]));
+                    p0 += SHAPE_VECTOR;
+                    p1 += SHAPE_VECTOR;
+                    p2 += SHAPE_VECTOR;
+                    p3 += SHAPE_VECTOR;
+                    dst += SHAPE_VECTOR;
+                }
+            }
+#else
             for (i = 0; i < nbpoint; i++) {
                 spline_point((NJS_POINT3 *)&p0[i * SHAPE_VECTOR],
                              (NJS_POINT3 *)&p1[i * SHAPE_VECTOR],
@@ -639,6 +755,7 @@ static void spline_shape(NJS_OBJECT *object)
                              (NJS_POINT3 *)&p3[i * SHAPE_VECTOR], point_t,
                              (NJS_POINT3 *)&point_buf[i * SHAPE_VECTOR]);
             }
+#endif
             object->model->points = (NJS_POINT3 *)point_buf;
             break;
         case SHAPE_NORMALS:
@@ -647,6 +764,41 @@ static void spline_shape(NJS_OBJECT *object)
             n1 = normal_keys[1];
             n2 = normal_keys[2];
             n3 = normal_keys[3];
+#ifdef NONMATCHING
+            /* faster: hoist Catmull-Rom basis weights out of the vertex loop
+             * and evaluate inline with SH4ZAM dot products and prefetching */
+            {
+                shz_vec4_t nw = catmull_rom_weights(normal_t);
+                Float *dst = normal_buf;
+
+                for (i = 0; i < nbpoint; i++) {
+                    shz_vec3_t blend;
+                    Float length2;
+
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        SHZ_PREFETCH(n2 + 8);
+                        SHZ_PREFETCH(n3 + 8);
+                    }
+                    blend = shz_vec4_dot3(
+                        nw, shz_vec4_init(n0[0], n1[0], n2[0], n3[0]),
+                        shz_vec4_init(n0[1], n1[1], n2[1], n3[1]),
+                        shz_vec4_init(n0[2], n1[2], n2[2], n3[2]));
+                    length2 = shz_vec3_magnitude_sqr(blend);
+                    shz_vec3_deref(dst) =
+                        (length2 > MIN_LENGTH2)
+                            ? shz_vec3_scale(blend,
+                                             shz_inv_sqrtf_fsrra(length2))
+                            : shz_vec3_init(0.0F, 0.0F, 1.0F);
+                    n0 += SHAPE_VECTOR;
+                    n1 += SHAPE_VECTOR;
+                    n2 += SHAPE_VECTOR;
+                    n3 += SHAPE_VECTOR;
+                    dst += SHAPE_VECTOR;
+                }
+            }
+#else
             for (i = 0; i < nbpoint; i++) {
                 spline_normal((NJS_VECTOR *)&n0[i * SHAPE_VECTOR],
                               (NJS_VECTOR *)&n1[i * SHAPE_VECTOR],
@@ -654,6 +806,7 @@ static void spline_shape(NJS_OBJECT *object)
                               (NJS_VECTOR *)&n3[i * SHAPE_VECTOR], normal_t,
                               &normal_buf[i * SHAPE_VECTOR]);
             }
+#endif
             object->model->normals = (NJS_VECTOR *)normal_buf;
             break;
         case SHAPE_POINTS + SHAPE_NORMALS:
@@ -667,6 +820,58 @@ static void spline_shape(NJS_OBJECT *object)
             n1 = normal_keys[1];
             n2 = normal_keys[2];
             n3 = normal_keys[3];
+#ifdef NONMATCHING
+            /* faster: hoist Catmull-Rom basis weights out of the vertex loop
+             * and evaluate inline with SH4ZAM dot products and prefetching */
+            {
+                shz_vec4_t pw = catmull_rom_weights(point_t);
+                shz_vec4_t nw = catmull_rom_weights(normal_t);
+                Float *pdst = point_buf;
+                Float *ndst = normal_buf;
+
+                for (i = 0; i < nbpoint; i++) {
+                    shz_vec3_t blend;
+                    Float length2;
+
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                    }
+                    shz_vec3_deref(pdst) = shz_vec4_dot3(
+                        pw, shz_vec4_init(p0[0], p1[0], p2[0], p3[0]),
+                        shz_vec4_init(p0[1], p1[1], p2[1], p3[1]),
+                        shz_vec4_init(p0[2], p1[2], p2[2], p3[2]));
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        SHZ_PREFETCH(n2 + 8);
+                        SHZ_PREFETCH(n3 + 8);
+                    }
+                    blend = shz_vec4_dot3(
+                        nw, shz_vec4_init(n0[0], n1[0], n2[0], n3[0]),
+                        shz_vec4_init(n0[1], n1[1], n2[1], n3[1]),
+                        shz_vec4_init(n0[2], n1[2], n2[2], n3[2]));
+                    length2 = shz_vec3_magnitude_sqr(blend);
+                    shz_vec3_deref(ndst) =
+                        (length2 > MIN_LENGTH2)
+                            ? shz_vec3_scale(blend,
+                                             shz_inv_sqrtf_fsrra(length2))
+                            : shz_vec3_init(0.0F, 0.0F, 1.0F);
+                    p0 += SHAPE_VECTOR;
+                    p1 += SHAPE_VECTOR;
+                    p2 += SHAPE_VECTOR;
+                    p3 += SHAPE_VECTOR;
+                    n0 += SHAPE_VECTOR;
+                    n1 += SHAPE_VECTOR;
+                    n2 += SHAPE_VECTOR;
+                    n3 += SHAPE_VECTOR;
+                    pdst += SHAPE_VECTOR;
+                    ndst += SHAPE_VECTOR;
+                }
+            }
+#else
             for (i = 0; i < nbpoint; i++) {
                 spline_point((NJS_POINT3 *)&p0[i * SHAPE_VECTOR],
                              (NJS_POINT3 *)&p1[i * SHAPE_VECTOR],
@@ -679,6 +884,7 @@ static void spline_shape(NJS_OBJECT *object)
                               (NJS_VECTOR *)&n3[i * SHAPE_VECTOR], normal_t,
                               &normal_buf[i * SHAPE_VECTOR]);
             }
+#endif
             object->model->points = (NJS_POINT3 *)point_buf;
             object->model->normals = (NJS_VECTOR *)normal_buf;
             break;
@@ -803,22 +1009,71 @@ static void linear_shape(NJS_OBJECT *object)
         case SHAPE_POINTS:
             p0 = point_keys[0];
             p1 = point_keys[1];
+#ifdef NONMATCHING
+            /* faster: inline SH4ZAM lerp with pointer stepping and prefetching
+             */
+            {
+                Float *dst = buf;
+
+                for (i = 0; i < nbpoint; i++) {
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                    }
+                    shz_vec3_deref(dst) = shz_vec3_lerp(
+                        shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                    p0 += SHAPE_VECTOR;
+                    p1 += SHAPE_VECTOR;
+                    dst += SHAPE_VECTOR;
+                }
+            }
+#else
             for (i = 0; i < nbpoint; i++) {
                 blend_point((NJS_POINT3 *)&p0[i * SHAPE_VECTOR],
                             (NJS_POINT3 *)&p1[i * SHAPE_VECTOR],
                             (NJS_POINT3 *)&buf[i * SHAPE_VECTOR], point_t);
             }
+#endif
             object->model->points = (NJS_POINT3 *)buf;
             break;
         case SHAPE_NORMALS:
             normal_buf = buf;
             n0 = normal_keys[0];
             n1 = normal_keys[1];
+#ifdef NONMATCHING
+            /* faster: inline SH4ZAM normal blend with pointer stepping and
+             * prefetching */
+            {
+                Float *dst = normal_buf;
+
+                for (i = 0; i < nbpoint; i++) {
+                    shz_vec3_t blend;
+                    Float length2;
+
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                    }
+                    blend = shz_vec3_lerp(shz_vec3_deref(n0),
+                                          shz_vec3_deref(n1), normal_t);
+                    length2 = shz_vec3_magnitude_sqr(blend);
+                    shz_vec3_deref(dst) =
+                        (length2 > MIN_LENGTH2)
+                            ? shz_vec3_scale(blend,
+                                             shz_inv_sqrtf_fsrra(length2))
+                            : shz_vec3_init(0.0F, 0.0F, 1.0F);
+                    n0 += SHAPE_VECTOR;
+                    n1 += SHAPE_VECTOR;
+                    dst += SHAPE_VECTOR;
+                }
+            }
+#else
             for (i = 0; i < nbpoint; i++) {
                 blend_normal((NJS_VECTOR *)&n0[i * SHAPE_VECTOR],
                              (NJS_VECTOR *)&n1[i * SHAPE_VECTOR],
                              &normal_buf[i * SHAPE_VECTOR], normal_t);
             }
+#endif
             object->model->normals = (NJS_VECTOR *)normal_buf;
             break;
         case SHAPE_POINTS + SHAPE_NORMALS:
@@ -827,6 +1082,44 @@ static void linear_shape(NJS_OBJECT *object)
             p1 = point_keys[1];
             n0 = normal_keys[0];
             n1 = normal_keys[1];
+#ifdef NONMATCHING
+            /* faster: inline SH4ZAM point and normal blends with pointer
+             * stepping and prefetching */
+            {
+                Float *pdst = buf;
+                Float *ndst = normal_buf;
+
+                for (i = 0; i < nbpoint; i++) {
+                    shz_vec3_t blend;
+                    Float length2;
+
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                    }
+                    shz_vec3_deref(pdst) = shz_vec3_lerp(
+                        shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                    }
+                    blend = shz_vec3_lerp(shz_vec3_deref(n0),
+                                          shz_vec3_deref(n1), normal_t);
+                    length2 = shz_vec3_magnitude_sqr(blend);
+                    shz_vec3_deref(ndst) =
+                        (length2 > MIN_LENGTH2)
+                            ? shz_vec3_scale(blend,
+                                             shz_inv_sqrtf_fsrra(length2))
+                            : shz_vec3_init(0.0F, 0.0F, 1.0F);
+                    p0 += SHAPE_VECTOR;
+                    p1 += SHAPE_VECTOR;
+                    n0 += SHAPE_VECTOR;
+                    n1 += SHAPE_VECTOR;
+                    pdst += SHAPE_VECTOR;
+                    ndst += SHAPE_VECTOR;
+                }
+            }
+#else
             for (i = 0; i < nbpoint; i++) {
                 blend_point((NJS_POINT3 *)&p0[i * SHAPE_VECTOR],
                             (NJS_POINT3 *)&p1[i * SHAPE_VECTOR],
@@ -835,6 +1128,7 @@ static void linear_shape(NJS_OBJECT *object)
                              (NJS_VECTOR *)&n1[i * SHAPE_VECTOR],
                              &normal_buf[i * SHAPE_VECTOR], normal_t);
             }
+#endif
             object->model->points = (NJS_POINT3 *)buf;
             object->model->normals = (NJS_VECTOR *)normal_buf;
             break;
@@ -847,8 +1141,17 @@ static void linear_shape(NJS_OBJECT *object)
 
 void njMotionObjTranslate(NJS_OBJECT *object)
 {
+#ifdef NONMATCHING
+    /* faster: skip zero translation without relying on NJD_EVAL_UNIT_POS */
+    if (object->pos[0] != 0.0F || object->pos[1] != 0.0F ||
+        object->pos[2] != 0.0F) {
+        njTranslate(_nj_motion_data_info_.m, object->pos[0], object->pos[1],
+                    object->pos[2]);
+    }
+#else
     njTranslate(_nj_motion_data_info_.m, object->pos[0], object->pos[1],
                 object->pos[2]);
+#endif
 }
 
 void njMotionObjRotateXYZ(NJS_OBJECT *object)
@@ -865,8 +1168,17 @@ void njMotionObjRotateZXY(NJS_OBJECT *object)
 
 void njMotionObjScale(NJS_OBJECT *object)
 {
+#ifdef NONMATCHING
+    /* faster: skip unit scale without relying on NJD_EVAL_UNIT_SCL */
+    if (object->scl[0] != 1.0F || object->scl[1] != 1.0F ||
+        object->scl[2] != 1.0F) {
+        njScale(_nj_motion_data_info_.m, object->scl[0], object->scl[1],
+                object->scl[2]);
+    }
+#else
     njScale(_nj_motion_data_info_.m, object->scl[0], object->scl[1],
             object->scl[2]);
+#endif
 }
 
 /* the node steps, as njCnkMotSrc's njCnkMotionData0 to njCnkMotionData4 are.
@@ -993,6 +1305,47 @@ void njSetMotionCallback(void (*func)(NJS_OBJECT *object))
 static void linear_angles_short(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
                                 Angle *out)
 {
+#ifdef NONMATCHING
+    /* faster: avoid % nb software division, divisor[2] stack init, and
+     * redundant FSRRA when span <= 0; blend via SH4ZAM */
+    NJS_MKEY_A *key = &keys[index];
+    NJS_MKEY_A *next = &keys[key_next(index, nb)];
+    Sint32 span = (Sint32)(next->keyframe - key->keyframe);
+    Float dt = _nj_motion_data_info_.frame - (Float)key->keyframe;
+    Float t = (span > 0) ? shz_divf_fsrra(dt, (Float)span) : dt;
+    Angle x;
+    Angle y;
+    Angle z;
+    shz_vec3_t blend;
+
+    x = next->key[0] - key->key[0];
+    if (x > HALF_TURN) {
+        x -= TURN;
+    } else if (x < -HALF_TURN) {
+        x += TURN;
+    }
+    x += key->key[0];
+    y = next->key[1] - key->key[1];
+    if (y > HALF_TURN) {
+        y -= TURN;
+    } else if (y < -HALF_TURN) {
+        y += TURN;
+    }
+    y += key->key[1];
+    z = next->key[2] - key->key[2];
+    if (z > HALF_TURN) {
+        z -= TURN;
+    } else if (z < -HALF_TURN) {
+        z += TURN;
+    }
+    z += key->key[2];
+    blend = shz_vec3_lerp(shz_vec3_init((Float)key->key[0], (Float)key->key[1],
+                                        (Float)key->key[2]),
+                          shz_vec3_init((Float)x, (Float)y, (Float)z), t);
+    out[0] = (Angle)blend.x;
+    out[1] = (Angle)blend.y;
+    out[2] = (Angle)blend.z;
+#else
     /* @hack spelling: the divisor picked from an array of 1 and the span,
      * where a conditional would do */
     Float divisor[2] = {1.0F, 1.0F};
@@ -1008,16 +1361,8 @@ static void linear_angles_short(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
     Angle z;
 
     divisor[1] = (Float)(next->keyframe - key->keyframe);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over the
-     * divisor, in place of FDIV. the divisor is the span where that is above
-     * 0, else 1, so it is positive */
-    t = shz_divf_fsrra(_nj_motion_data_info_.frame - (Float)key->keyframe,
-                       divisor[(Sint32)(next->keyframe - key->keyframe) > 0]);
-#else
     t = (_nj_motion_data_info_.frame - (Float)key->keyframe) /
         divisor[(Sint32)(next->keyframe - key->keyframe) > 0];
-#endif
     s = 1.0F - t;
     x = next->key[0] - key->key[0];
     if (x > HALF_TURN) {
@@ -1043,4 +1388,5 @@ static void linear_angles_short(NJS_MKEY_A *keys, Uint32 index, Uint32 nb,
     out[0] = (Angle)(((Float)key->key[0] * s) + ((Float)x * t));
     out[1] = (Angle)(((Float)key->key[1] * s) + ((Float)y * t));
     out[2] = (Angle)(((Float)key->key[2] * s) + ((Float)z * t));
+#endif
 }

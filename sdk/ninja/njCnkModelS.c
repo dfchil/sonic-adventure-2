@@ -445,16 +445,91 @@ Sint32 _njCnkSimpleDrawModel(NJS_CNK_MODEL *model)
     return 0;
 }
 
+#ifdef NONMATCHING
+/* faster: push once per sibling list, reload XMTRX from the saved stack slot
+ * between siblings without popping and re-pushing, and skip push/pop on tail
+ * nodes whose caller immediately restores XMTRX. clipped starts at 0 in place
+ * of the caller's R13, as nj_cnk.h says, and a failed push skips only that
+ * subtree */
+static void reload_parent_matrix(void)
+{
+#ifdef DREAMCAST
+    shz_xmtrx_load_4x4((const shz_mat4x4_t *)(_nj_current_matrix_ptr_ - 1));
+#else
+    njPopMatrixEx();
+    njPushMatrixEx();
+#endif
+}
+
+static void draw_object(NJS_CNK_OBJECT *object, Bool can_clobber)
+{
+    Uint32 flags;
+    Bool pushed = FALSE;
+
+    do {
+        NJS_CNK_OBJECT *sibling = object->sibling;
+
+        flags = object->evalflags;
+        if ((flags & CNK_EVAL_UNIT) == CNK_EVAL_UNIT) {
+            if (pushed) {
+                njPopMatrixEx();
+                pushed = FALSE;
+            }
+            if (!(flags & NJD_EVAL_HIDE)) {
+                _njCnkSimpleDrawModel(object->model);
+            }
+            if (!(flags & NJD_EVAL_BREAK)) {
+                draw_object(object->child, can_clobber && sibling == NULL);
+            }
+        } else {
+            Sint32 clipped = 0;
+
+            if (!pushed && (sibling != NULL || !can_clobber)) {
+                if (!njPushMatrixEx()) {
+                    object = sibling;
+                    continue;
+                }
+                pushed = TRUE;
+            }
+            if (!(flags & NJD_EVAL_UNIT_POS)) {
+                njTranslateEx((NJS_VECTOR *)object->pos);
+            }
+            if (!(flags & NJD_EVAL_UNIT_ANG)) {
+                njRotateEx(object->ang, flags & NJD_EVAL_ZXY_ANG);
+            }
+            if (!(flags & NJD_EVAL_UNIT_SCL)) {
+                njScaleEx((NJS_VECTOR *)object->scl);
+            }
+            if (!(flags & NJD_EVAL_HIDE)) {
+                clipped = _njCnkSimpleDrawModel(object->model);
+            }
+            if (!(flags & NJD_EVAL_BREAK)) {
+                if (!(flags & NJD_EVAL_CLIP) || !clipped) {
+                    draw_object(object->child, TRUE);
+                }
+            }
+            if (sibling != NULL) {
+                reload_parent_matrix();
+            }
+        }
+        object = sibling;
+    } while (object);
+    if (pushed) {
+        njPopMatrixEx();
+    }
+}
+
+void _njCnkSimpleDrawObject(NJS_CNK_OBJECT *object)
+{
+    draw_object(object, FALSE);
+}
+#else
 void _njCnkSimpleDrawObject(NJS_CNK_OBJECT *object)
 {
     /* @hack redundant: register on flags and clipped */
     register Uint32 flags;
     register Sint32 clipped;
 
-#ifdef NONMATCHING
-    /* clipped starts at 0 in place of the caller's R13, as nj_cnk.h says */
-    clipped = 0;
-#endif
     do {
         flags = object->evalflags;
         if ((flags & CNK_EVAL_UNIT) == CNK_EVAL_UNIT) {
@@ -465,16 +540,7 @@ void _njCnkSimpleDrawObject(NJS_CNK_OBJECT *object)
                 _njCnkSimpleDrawObject(object->child);
             }
         } else {
-#ifdef NONMATCHING
-            /* This subtree needs a transform of its own. Its siblings can
-             * still draw in the parent coordinate system. */
-            if (!njPushMatrixEx()) {
-                object = object->sibling;
-                continue;
-            }
-#else
             njPushMatrixEx();
-#endif
             if (!(flags & NJD_EVAL_UNIT_POS)) {
                 njTranslateEx((NJS_VECTOR *)object->pos);
             }
@@ -502,6 +568,7 @@ void _njCnkSimpleDrawObject(NJS_CNK_OBJECT *object)
         object = object->sibling;
     } while (object);
 }
+#endif
 
 void njCnkSimpleDrawModel(NJS_CNK_MODEL *model)
 {

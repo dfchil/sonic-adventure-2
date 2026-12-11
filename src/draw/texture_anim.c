@@ -179,12 +179,97 @@ Uint32 texture_anim_key(NJS_CNK_MODEL *model, struct texture_anim *anim,
     return key;
 }
 
+#ifdef NONMATCHING
+/* faster: blend UV keyframes with direct integer copy shortcuts at exact
+ * endpoints (fraction <= 0 or >= 1) and float interpolation in between to
+ * preserve truncation-toward-zero rounding for signed UVs */
+static void texture_anim_blend_keys(NJS_CNK_MODEL *model, Sint16 *data,
+                                    int count, int keys, Uint32 key,
+                                    Float fraction)
+{
+    Float rest = 1.0F - fraction;
+    int i;
+    int size;
+    Sint16 *dst;
+    Sint16 *src;
+    Sint16 *next;
+    Sint16 *end;
+
+    for (i = 0; i < count; i++) {
+        dst = &model->plist[*data++ + 1];
+        size = *data++ * UV_SHORTS;
+        src = data + (key * size);
+        end = src + size;
+        next = end;
+        end -= UV_SHORTS;
+        data += keys * size;
+        if (fraction <= 0.0F) {
+            while (end > src) {
+                SHZ_PREFETCH(src + UV_SHORTS);
+                dst++;
+                *dst++ = *src++;
+                *dst++ = *src++;
+                dst++;
+                *dst++ = *src++;
+                *dst++ = *src++;
+            }
+            end += UV_SHORTS;
+            while (end > src) {
+                dst++;
+                *dst++ = *src++;
+                *dst++ = *src++;
+            }
+        } else if (fraction >= 1.0F) {
+            while (end > src) {
+                SHZ_PREFETCH(next + UV_SHORTS);
+                dst++;
+                *dst++ = *next++;
+                *dst++ = *next++;
+                dst++;
+                *dst++ = *next++;
+                *dst++ = *next++;
+                src += 4;
+            }
+            end += UV_SHORTS;
+            while (end > src) {
+                dst++;
+                *dst++ = *next++;
+                *dst++ = *next++;
+                src += 2;
+            }
+        } else {
+            while (end > src) {
+                SHZ_PREFETCH(src + UV_SHORTS);
+                SHZ_PREFETCH(next + UV_SHORTS);
+                dst++;
+                *dst++ = (*src++ * rest) + (*next++ * fraction);
+                *dst++ = (*src++ * rest) + (*next++ * fraction);
+                dst++;
+                *dst++ = (*src++ * rest) + (*next++ * fraction);
+                *dst++ = (*src++ * rest) + (*next++ * fraction);
+            }
+            end += UV_SHORTS;
+            while (end > src) {
+                dst++;
+                *dst++ = (*src++ * rest) + (*next++ * fraction);
+                *dst++ = (*src++ * rest) + (*next++ * fraction);
+            }
+        }
+    }
+}
+#endif
+
 Uint32 texture_anim_blend(NJS_CNK_MODEL *model, struct texture_anim *anim,
                           Float place)
 {
     Sint16 *data = anim->uvs;
     int count = *data++;
     int keys = *data++;
+#ifdef NONMATCHING
+    /* faster: texture_anim_blend_keys owns the loop cursors and weight */
+    Uint32 key;
+    Float fraction;
+#else
     int i;
     int size;
     Uint32 key;
@@ -195,6 +280,7 @@ Uint32 texture_anim_blend(NJS_CNK_MODEL *model, struct texture_anim *anim,
     register Sint16 *src;
     register Sint16 *next;
     register Sint16 *end;
+#endif
 
     if (place < 0.0F) {
         place = 0.0F;
@@ -207,6 +293,10 @@ Uint32 texture_anim_blend(NJS_CNK_MODEL *model, struct texture_anim *anim,
         key = keys - 2;
     }
     fraction = place - key;
+#ifdef NONMATCHING
+    /* faster: shortcut exact endpoints without float round trips */
+    texture_anim_blend_keys(model, data, count, keys, key, fraction);
+#else
     rest = 1.0F - fraction;
     for (i = 0; i < count; i++) {
         dst = &model->plist[*data++ + 1];
@@ -217,12 +307,7 @@ Uint32 texture_anim_blend(NJS_CNK_MODEL *model, struct texture_anim *anim,
         end -= UV_SHORTS;
         data += keys * size;
         while (end > src) {
-#ifdef NONMATCHING
-            /* SH4ZAM's PREF, which lets GCC move loads and stores past it */
-            SHZ_PREFETCH(src + UV_SHORTS);
-#else
             prefetch(src + UV_SHORTS);
-#endif
             dst++;
             *dst++ = (*src++ * rest) + (*next++ * fraction);
             *dst++ = (*src++ * rest) + (*next++ * fraction);
@@ -237,6 +322,7 @@ Uint32 texture_anim_blend(NJS_CNK_MODEL *model, struct texture_anim *anim,
             *dst++ = (*src++ * rest) + (*next++ * fraction);
         }
     }
+#endif
     return key;
 }
 
@@ -250,6 +336,14 @@ static Uint32 texture_anim_blend_lengths(NJS_CNK_MODEL *model,
     Float *lengths = anim->key_lengths;
     int count = *data++;
     int keys = *data++;
+#ifdef NONMATCHING
+    /* faster: texture_anim_blend_keys owns the loop cursors and weight */
+    int j;
+    Uint32 key;
+    Float sum;
+    Float length;
+    Float fraction;
+#else
     int i;
     int j;
     int size;
@@ -263,6 +357,7 @@ static Uint32 texture_anim_blend_lengths(NJS_CNK_MODEL *model,
     register Sint16 *src;
     register Sint16 *next;
     register Sint16 *end;
+#endif
 
     if (place < 0.0F) {
         place = 0.0F;
@@ -287,6 +382,16 @@ static Uint32 texture_anim_blend_lengths(NJS_CNK_MODEL *model,
         }
     }
     key = sum;
+#ifdef NONMATCHING
+    /* faster: shortcut exact endpoints without float round trips */
+    if (key >= (Uint32)(keys - 1)) {
+        key = keys - 2;
+        fraction = 1.0F;
+    } else {
+        fraction = sum - key;
+    }
+    texture_anim_blend_keys(model, data, count, keys, key, fraction);
+#else
     if (key >= (Uint32)(keys - 1)) {
         key = keys - 2;
         fraction = 1.0F;
@@ -304,12 +409,7 @@ static Uint32 texture_anim_blend_lengths(NJS_CNK_MODEL *model,
         end -= UV_SHORTS;
         data += keys * size;
         while (end > src) {
-#ifdef NONMATCHING
-            /* SH4ZAM's PREF, which lets GCC move loads and stores past it */
-            SHZ_PREFETCH(src + UV_SHORTS);
-#else
             prefetch(src + UV_SHORTS);
-#endif
             dst++;
             *dst++ = (*src++ * rest) + (*next++ * fraction);
             *dst++ = (*src++ * rest) + (*next++ * fraction);
@@ -324,6 +424,7 @@ static Uint32 texture_anim_blend_lengths(NJS_CNK_MODEL *model,
             *dst++ = (*src++ * rest) + (*next++ * fraction);
         }
     }
+#endif
     return key;
 }
 
