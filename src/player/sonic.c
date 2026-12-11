@@ -1409,7 +1409,13 @@ static void sonic_step(struct task *task)
         if (record->kind == PLAYER_KIND_METALSONIC) {
             strength = 0.0F;
             player_read_stick(work, record, NULL, &strength);
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&record->spd) >= record->consts.running_speed *
+                                               record->consts.running_speed &&
+#else
             if (njScalor(&record->spd) >= record->consts.running_speed &&
+#endif
                 strength > METAL_JET_STICK) {
                 if (strength > METAL_JET_FAST_STICK) {
                     jet = JET_FAST;
@@ -1502,7 +1508,13 @@ static void sonic_step(struct task *task)
             work->flags &= ~PLAYER_WORK_ATTACK;
             sonic->by_character.sonic.light_dash_steps = 0;
             sound_stop_id(SOUND_LIGHT_DASH);
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&motion->spd) >
+                light_dash_exit_speed * light_dash_exit_speed) {
+#else
             if (njScalor(&motion->spd) > light_dash_exit_speed) {
+#endif
                 njUnitVector(&motion->spd);
                 motion->spd.x *= light_dash_exit_speed;
                 motion->spd.y *= light_dash_exit_speed;
@@ -1511,7 +1523,13 @@ static void sonic_step(struct task *task)
                 player_stop(motion, NULL);
             }
             player_take_speed(work, motion, record);
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&record->spd) >
+                light_dash_exit_speed * light_dash_exit_speed) {
+#else
             if (njScalor(&record->spd) > light_dash_exit_speed) {
+#endif
                 njUnitVector(&record->spd);
                 record->spd.x *= light_dash_exit_speed;
                 record->spd.y *= light_dash_exit_speed;
@@ -1664,8 +1682,15 @@ static void sonic_step(struct task *task)
         homing_step(work, motion, record, sonic);
         wall = record->wall_normal;
         player_collide(work, motion, record);
+#ifdef NONMATCHING
+        /* faster: compare squared magnitudes without FSQRT */
+        if (njScalor2(&record->wall_normal) >
+                WALL_NORMAL_MIN * WALL_NORMAL_MIN &&
+            njScalor2(&wall) > WALL_NORMAL_MIN * WALL_NORMAL_MIN &&
+#else
         if (njScalor(&record->wall_normal) > WALL_NORMAL_MIN &&
             njScalor(&wall) > WALL_NORMAL_MIN &&
+#endif
             njInnerProduct(&wall, &record->wall_normal) <
                 njCos(HOMING_WALL_TURN)) {
             record->spd = motion->spd;
@@ -2042,9 +2067,18 @@ static void sonic_step(struct task *task)
         player_collide(work, motion, record);
         player_take_speed(work, motion, record);
         if (!(record->ground_flags & SPARKLESS_GROUND)) {
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&record->spd) >
+                    BOARD_SPARKS_SPEED * BOARD_SPARKS_SPEED ||
+                (njScalor2(&record->spd) >
+                     BRAKE_SPRAY_SPEED_MIN * BRAKE_SPRAY_SPEED_MIN &&
+                 !(game_state.steps & 3))) {
+#else
             if (njScalor(&record->spd) > BOARD_SPARKS_SPEED ||
                 (njScalor(&record->spd) > BRAKE_SPRAY_SPEED_MIN &&
                  !(game_state.steps & 3))) {
+#endif
                 spd.x = (motion->spd.x * SPARK_SPEED_SHARE) -
                         (world_gravity.x * SPARK_FALL_SHARE);
                 spd.y = (motion->spd.y * SPARK_SPEED_SHARE) -
@@ -2052,9 +2086,17 @@ static void sonic_step(struct task *task)
                 spd.z = (motion->spd.z * SPARK_SPEED_SHARE) -
                         (world_gravity.z * SPARK_FALL_SHARE);
                 matrix_push_unit();
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
+                 * the calls below, from one batch of FSCAs and three FTRVs */
+                shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z,
+                                         (Uint16)work->ang.x,
+                                         (Uint16)(-work->ang.y));
+#else
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
                 njRotateY(NULL, -work->ang.y);
+#endif
                 for (i = (int)(speed * BRAKE_SPECKS_PER_SPEED); i > 0; i--) {
                     offset.x = 0.0F;
                     offset.y = 0.0F;
@@ -2321,7 +2363,13 @@ static void sonic_pick_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         } else if (record->ball->up.y < PLAYER_SLIDE_STEEP &&
+#ifdef NONMATCHING
+                   /* faster: compare squared magnitude without FSQRT */
+                   njScalor2(&record->spd) > record->consts.slide_speed *
+                                                 record->consts.slide_speed) {
+#else
                    njScalor(&record->spd) > record->consts.slide_speed) {
+#endif
             work->mode = PLAYER_MODE_SLIDE;
             if (player_turn_along_slope(work, motion, record) < 0.0F) {
                 record->anim.next = ANIM_SLIDE_BACK;
@@ -2505,13 +2553,24 @@ static void sonic_pick_mode(struct task_work *work,
                 sonic->by_character.sonic.light_dash_rings >
                     LIGHT_DASH_SHORT_RINGS) {
                 record->spd.x = record->consts.full_speed;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&record->spd) > 0.0F) {
+#else
                 if (njScalor(&record->spd) > 0.0F) {
+#endif
                     njUnitVector(&record->spd);
                     record->spd.x *= record->consts.full_speed;
                     record->spd.y *= record->consts.full_speed;
                     record->spd.z *= record->consts.full_speed;
                 }
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+            } else if (njScalor2(&record->spd) >
+                       LIGHT_DASH_END_SPEED * LIGHT_DASH_END_SPEED) {
+#else
             } else if (njScalor(&record->spd) > LIGHT_DASH_END_SPEED) {
+#endif
                 njUnitVector(&record->spd);
                 record->spd.x *= LIGHT_DASH_END_SPEED;
                 record->spd.y *= LIGHT_DASH_END_SPEED;
@@ -2735,10 +2794,20 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -2778,10 +2847,20 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -2821,10 +2900,20 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -2954,10 +3043,20 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -3049,10 +3148,20 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -3082,10 +3191,20 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                 }
@@ -3190,7 +3309,12 @@ static void sonic_pick_mode(struct task_work *work,
                     way = motion->spd;
                     way.y = 0.0F;
                     njUnitVector(&way);
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                    if (njScalor2(&way) > 0.0F) {
+#else
                     if (njScalor(&way) > 0.0F) {
+#endif
                         player_face_along(record->slot, way.x, 0.0F, way.z);
                         way.x *= HOMING_REBOUND_BACK;
                         way.y = HOMING_REBOUND_UP;
@@ -3242,10 +3366,20 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                 }
@@ -3396,7 +3530,13 @@ static void sonic_pick_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         }
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&motion->spd) <
+                record->consts.slide_speed * record->consts.slide_speed ||
+#else
         if (njScalor(&motion->spd) < record->consts.slide_speed ||
+#endif
             record->ball->up.y > PLAYER_SLIDE_LEVEL) {
             work->mode = PLAYER_MODE_STAND;
             record->mode_steps = 0;
@@ -3698,7 +3838,13 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_HOLD_STAND;
                 } else {
                     record->anim.next = ANIM_HOLD_LAND_FAST;
@@ -3725,7 +3871,13 @@ static void sonic_pick_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_HOLD_STAND;
                 } else {
                     record->anim.next = ANIM_HOLD_LAND_FAST;
@@ -3832,7 +3984,13 @@ static void sonic_pick_mode(struct task_work *work,
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
                 if (work->flags & PLAYER_WORK_HOLDING) {
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                    if (njScalor2(&motion->spd) <
+                        PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                     if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                         record->anim.next = ANIM_HOLD_STAND;
                     } else {
                         record->anim.next = ANIM_HOLD_LAND_FAST;
@@ -3840,10 +3998,20 @@ static void sonic_pick_mode(struct task_work *work,
                                         LANDING_VIBRATION_FREQ,
                                         VIBRATION_UNTIMED);
                     }
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    player_stand_anim(work, motion, record);
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     player_stand_anim(work, motion, record);
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                     vibration_start(record->slot, LANDING_VIBRATION_POWER,
@@ -4033,9 +4201,17 @@ static void sonic_pick_mode(struct task_work *work,
                         in.z = 0.0F;
                     }
                     njPushMatrix(&_nj_unit_matrix_);
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's fused turn about z, y and x, in the
+                     * order of the calls below */
+                    shz_xmtrx_rotate_zyx_u16((Uint16)ramp->ang.z,
+                                             (Uint16)ramp->ang.y,
+                                             (Uint16)ramp->ang.x);
+#else
                     njRotateZ(NULL, ramp->ang.z);
                     njRotateY(NULL, ramp->ang.y);
                     njRotateX(NULL, ramp->ang.x);
+#endif
                     njCalcVector(NULL, &in, &out);
                     in.y = 0.0F;
                     in.x = 0.0F;
@@ -4155,9 +4331,17 @@ static void sonic_pick_mode(struct task_work *work,
                     in.y = SOAP_THROW_UP;
                     in.z = SOAP_THROW_AHEAD;
                     njPushMatrix(&_nj_unit_matrix_);
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's fused turn about z, y and x, in the
+                     * order of the calls below */
+                    shz_xmtrx_rotate_zyx_u16((Uint16)soap->ang.z,
+                                             (Uint16)soap->ang.y,
+                                             (Uint16)soap->ang.x);
+#else
                     njRotateZ(NULL, soap->ang.z);
                     njRotateY(NULL, soap->ang.y);
                     njRotateX(NULL, soap->ang.x);
+#endif
                     njRotateY(NULL, HALF_TURN);
                     njCalcVector(NULL, &in, &out);
                     in.z = 0.0F;
@@ -4835,8 +5019,22 @@ static void sonic_draw(struct task *task)
     }
     light_apply_player(record->slot);
     drawn_record = record;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&view_to_world);
+        njInvertMatrix(&view_to_world);
+    }
+#else
     njGetMatrix(&view_to_world);
     njInvertMatrix(&view_to_world);
+#endif
     if (record->character == PLAYER_SONIC) {
         njCnkSetMotionCallback(sonic_motion_callback);
     } else {
@@ -5253,7 +5451,12 @@ static void sonic_free_move(struct task_work *work,
         if (x > PAD_DEAD_ZONE || x < -PAD_DEAD_ZONE || y > PAD_DEAD_ZONE ||
             y < -PAD_DEAD_ZONE) {
             if (y != 0.0F) {
+#ifdef NONMATCHING
+                /* faster: sign of non-zero y without FSQRT and FDIV */
+                step = y < 0.0F ? -1.0F : 1.0F;
+#else
                 step = y / njSqrt(y * y);
+#endif
             } else {
                 step = 0.0F;
             }
@@ -5566,7 +5769,12 @@ static struct near_target *light_dash_ring(struct task_work *work,
         to = ring->pos;
         njAddVector(&to, &shape->center);
         njSubVector(&to, &work->collision->shapes->center);
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&to) > range * range) {
+#else
         if (njScalor(&to) > range) {
+#endif
             continue;
         }
         njUnitVector(&to);
@@ -5598,7 +5806,13 @@ void sonic_light_dash(struct task_work *work, struct player_motion *motion,
         if (sonic->by_character.sonic.light_dash_rings <=
                 LIGHT_DASH_SHORT_RINGS &&
             light_dash_ring(work, record, LIGHT_DASH_FAR_RANGE) == NULL) {
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&record->spd) >
+                light_dash_exit_speed * light_dash_exit_speed) {
+#else
             if (njScalor(&record->spd) > light_dash_exit_speed) {
+#endif
                 njUnitVector(&record->spd);
                 record->spd.x *= light_dash_exit_speed;
                 record->spd.y *= light_dash_exit_speed;
@@ -5632,7 +5846,12 @@ void sonic_light_dash(struct task_work *work, struct player_motion *motion,
         } else if (speed < LIGHT_DASH_STEP_MIN) {
             speed = LIGHT_DASH_STEP_MIN;
         }
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&to) <= LIGHT_DASH_NEAR * LIGHT_DASH_NEAR) {
+#else
         if (njScalor(&to) <= LIGHT_DASH_NEAR) {
+#endif
             to = motion->spd;
         }
         njUnitVector(&to);
@@ -5734,7 +5953,12 @@ Bool sonic_light_attack(struct task_work *work, struct player_motion *motion,
             njAddVector(&to, &target->pos);
         }
         njSubVector(&to, &work->pos);
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&to) == 0.0F) {
+#else
         if (njScalor(&to) == 0.0F) {
+#endif
             to.x = -world_gravity.x;
             to.y = -world_gravity.y;
             to.z = -world_gravity.z;
@@ -5742,7 +5966,12 @@ Bool sonic_light_attack(struct task_work *work, struct player_motion *motion,
             njUnitVector(&to);
         }
         way = motion->spd;
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&way) == 0.0F) {
+#else
         if (njScalor(&way) == 0.0F) {
+#endif
             way = to;
         } else {
             njUnitVector(&way);
@@ -5757,7 +5986,12 @@ Bool sonic_light_attack(struct task_work *work, struct player_motion *motion,
         to.x = (way.x * inertia) + (to.x * pull);
         to.y = (way.y * inertia) + (to.y * pull);
         to.z = (way.z * inertia) + (to.z * pull);
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&to) == 0.0F) {
+#else
         if (njScalor(&to) == 0.0F) {
+#endif
             to = way;
         } else {
             njUnitVector(&to);
@@ -5871,9 +6105,16 @@ Bool sonic_test_jump(struct task_work *work, struct player_motion *motion,
                 }
             }
             njPushMatrix(&_nj_unit_matrix_);
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's fused turn about z, y and x, in the order of the
+             * calls below */
+            shz_xmtrx_rotate_zyx_u16((Uint16)ramp->ang.z, (Uint16)ramp->ang.y,
+                                     (Uint16)ramp->ang.x);
+#else
             njRotateZ(NULL, ramp->ang.z);
             njRotateY(NULL, ramp->ang.y);
             njRotateX(NULL, ramp->ang.x);
+#endif
             njCalcVector(NULL, &way, &throw);
             way.x = way.y = 0.0F;
             way.z = 1.0F;
@@ -6127,9 +6368,16 @@ Bool sonic_test_request(struct task_work *work, struct player_motion *motion,
         axis.z = 0.0F;
         njPushMatrixEx();
         njUnitMatrix(NULL);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs */
+        shz_xmtrx_rotate_zxy_u16((Uint16)sample.slope_z, (Uint16)sample.slope_x,
+                                 (Uint16)(-work->ang.y));
+#else
         njRotateZ(NULL, sample.slope_z);
         njRotateX(NULL, sample.slope_x);
         njRotateY(NULL, -work->ang.y);
+#endif
         njCalcVector(NULL, &axis, &axis);
         if (record->spd.x >= 0.0F) {
             record->spd.x +=
@@ -8031,7 +8279,12 @@ void sonic_hold_place(struct task_work *work, struct player *record)
         way.x = record->unk_284.x + record->unk_290.x;
         way.y = record->unk_284.y + record->unk_290.y;
         way.z = record->unk_284.z + record->unk_290.z;
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&way) == 0.0F) {
+#else
         if (njScalor(&way) == 0.0F) {
+#endif
             way.x = way.y = way.z = 0.0F;
         } else {
             njUnitVector(&way);
@@ -8309,12 +8562,22 @@ void sonic_rail(struct task_work *work, struct player_motion *motion,
             way[0].x = point[1].x - point[0].x;
             way[0].y = point[1].y - point[0].y;
             way[0].z = point[1].z - point[0].z;
+#ifdef NONMATCHING
+            /* faster: compare squared magnitude without FSQRT */
+            if (njScalor2(&way[0]) < RAIL_CURVE_REACH * RAIL_CURVE_REACH) {
+#else
             if (njScalor(&way[0]) < RAIL_CURVE_REACH) {
+#endif
                 way[1].x = point[2].x - point[1].x;
                 way[1].y = point[2].y - point[1].y;
                 way[1].z = point[2].z - point[1].z;
                 njSubVector(&way[0], &way[1]);
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&way[0]) != 0.0F) {
+#else
                 if (njScalor(&way[0]) != 0.0F) {
+#endif
                     njUnitVector(&way[0]);
                     turn_from_world(work, &way[0]);
                     root = njSqrt(_builtin_fabsf(record->spd.x) *
@@ -8819,7 +9082,12 @@ void sonic_board_sparks_and_lean(struct task_work *work,
     Float aim;
 
     if (!(record->ground_flags & SPARKLESS_GROUND) &&
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        njScalor2(&record->spd) > BOARD_SPARKS_SPEED * BOARD_SPARKS_SPEED) {
+#else
         njScalor(&record->spd) > BOARD_SPARKS_SPEED) {
+#endif
         spd.x = (motion->spd.x * SPARK_SPEED_SHARE) -
                 (world_gravity.x * SPARK_FALL_SHARE);
         spd.y = (motion->spd.y * SPARK_SPEED_SHARE) -

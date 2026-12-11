@@ -617,7 +617,13 @@ static void eggman_choose_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         } else if (record->ball->up.y < PLAYER_SLIDE_STEEP &&
+#ifdef NONMATCHING
+                   /* faster: compare squared magnitude without FSQRT */
+                   njScalor2(&record->spd) > record->consts.slide_speed *
+                                                 record->consts.slide_speed) {
+#else
                    njScalor(&record->spd) > record->consts.slide_speed) {
+#endif
             work->mode = PLAYER_MODE_SLIDE;
             if (player_turn_along_slope(work, motion, record) < 0.0F) {
                 record->anim.next = ANIM_SLIDE_BACK;
@@ -688,10 +694,20 @@ static void eggman_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                 }
@@ -747,10 +763,20 @@ static void eggman_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                 }
@@ -774,10 +800,20 @@ static void eggman_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                 }
@@ -960,7 +996,13 @@ static void eggman_choose_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         }
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&motion->spd) <
+                record->consts.slide_speed * record->consts.slide_speed ||
+#else
         if (njScalor(&motion->spd) < record->consts.slide_speed ||
+#endif
             record->ball->up.y > PLAYER_SLIDE_LEVEL) {
             work->mode = PLAYER_MODE_STAND;
             record->mode_steps = 0;
@@ -1308,10 +1350,20 @@ static void eggman_choose_mode(struct task_work *work,
                     } else {
                         record->anim.next = ANIM_HOLD_LAND_FAST;
                     }
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_STILL * PLAYER_LAND_STILL) {
+                    record->anim.next = ANIM_LAND_STILL;
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+                    record->anim.next = ANIM_LAND;
+#else
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_STILL) {
                     record->anim.next = ANIM_LAND_STILL;
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
                     record->anim.next = ANIM_LAND;
+#endif
                 } else {
                     record->anim.next = ANIM_LAND_FAST;
                 }
@@ -1616,17 +1668,38 @@ static void eggman_draw(struct task *task)
     }
     light_apply_player(record->slot);
     eggman_drawn = record;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&eggman_view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&eggman_view_to_world);
+        njInvertMatrix(&eggman_view_to_world);
+    }
+#else
     njGetMatrix(&eggman_view_to_world);
     njInvertMatrix(&eggman_view_to_world);
+#endif
     njCnkSetMotionCallback(eggman_motion_callback);
     anim = record->anim.current;
     if (!(work->timer & PLAYER_TIMER_HIDDEN)) {
         njSetTexture(eggman->by_character.eggman.texlist);
         njPushMatrixEx();
         njTranslateEx(&work->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs */
+        shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                                 (Uint16)(HALF_TURN - work->ang.y));
+#else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
+#endif
         njScaleEx(&work->scl);
         if (work->mode == PLAYER_MODE_EVENT && record->event != NULL) {
             player_hide_event_models(record->slot);
@@ -1719,7 +1792,12 @@ static void eggman_free_move(struct task_work *work, struct player *record)
         if (x > PAD_DEAD_ZONE || x < -PAD_DEAD_ZONE || y > PAD_DEAD_ZONE ||
             y < -PAD_DEAD_ZONE) {
             if (y != 0.0F) {
+#ifdef NONMATCHING
+                /* faster: sign of non-zero y without FSQRT and FDIV */
+                sign = y < 0.0F ? -1.0F : 1.0F;
+#else
                 sign = y / njSqrt(y * y);
+#endif
             } else {
                 sign = 0.0F;
             }
@@ -2508,7 +2586,12 @@ void eggman_place_held(struct task_work *work, struct player *record)
         out.x = record->unk_284.x + record->unk_290.x;
         out.y = record->unk_284.y + record->unk_290.y;
         out.z = record->unk_284.z + record->unk_290.z;
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&out) == 0.0F) {
+#else
         if (njScalor(&out) == 0.0F) {
+#endif
             /* @hack spelling: one assignment to the three, where a statement
              * for each would do */
             out.x = out.y = out.z = 0.0F;
