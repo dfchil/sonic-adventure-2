@@ -2,6 +2,15 @@
 #include <machine.h>
 #include <sg_xpt.h>
 #include <sofdec.h>
+#ifdef DREAMCAST
+#ifdef NONMATCHING
+/* faster: SH4ZAM's memcpy moves 4-byte words through cache-line pair moves in
+ * system RAM */
+#include <zam.h>
+#include <sh4zam/shz_mem.h>
+#include <stdint.h>
+#endif
+#endif
 
 /* the copy moves a block of BLOCK_WORDS words at a time, 1 << BLOCK_SHIFT */
 #define BLOCK_SHIFT 4
@@ -18,6 +27,31 @@ void UTY_MemcpyDword(Uint32 *dst, const Uint32 *src, Uint32 nword)
     register Uint32 w2;
     register Uint32 w3;
 
+#ifdef DREAMCAST
+#ifdef NONMATCHING
+    /* faster: route non-overlapping system-RAM dword copies to SH4ZAM's
+     * shz_memcpy (or shz_memcpy4 for blocks under 32 bytes). OCRAM and
+     * external addresses keep the word loop below */
+    {
+        size_t bytes = (size_t)nword * sizeof(Uint32);
+        uintptr_t to = (uintptr_t)dst;
+        uintptr_t from = (uintptr_t)src;
+
+        if (bytes == 0) {
+            return;
+        }
+        if (zam_in_system_ram(to) && zam_in_system_ram(from) &&
+            (to >= from + bytes || from >= to + bytes)) {
+            if (bytes >= 32) {
+                shz_memcpy(dst, src, bytes);
+            } else {
+                shz_memcpy4(dst, src, bytes);
+            }
+            return;
+        }
+    }
+#endif
+#endif
     rest = (nword & (BLOCK_WORDS - 1)) + 1;
     while (--rest != 0) {
         *dst++ = *src++;

@@ -21,6 +21,48 @@
 Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
                            Sint16 k0, Sint16 k1)
 {
+#ifdef NONMATCHING
+    /* faster: index the 64-byte AdxQtblFloat[16] (two cache lines) instead of
+     * the 2 KB AdxQtblFloat0/AdxQtblFloat1 tables, with __restrict pointers so
+     * GCC keeps coefficients and pointers in registers across sample stores */
+    const Uint8 *__restrict in = (const Uint8 *)ibuf;
+    Sint16 *__restrict out = obuf;
+    const float *__restrict qtbl = AdxQtblFloat;
+    float newer = (float)(dly[0] << ADX_FRAC_BITS);
+    float older = (float)(dly[1] << ADX_FRAC_BITS);
+    float c0 = (float)(k0 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    float c1 = (float)(k1 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    Sint32 blk;
+
+    for (blk = 0; blk < nblk; blk++) {
+        Uint32 header = ((Uint32)in[0] << 8) | in[1];
+        float scale;
+        Sint32 j;
+
+        if (header & HDR_END) {
+            return blk;
+        }
+        scale = (float)((header & HDR_SCALE) + 1);
+        in += BLK_HDR_LEN;
+        for (j = 0; j < BLK_SMPL; j += 2) {
+            Uint32 code = *in++;
+            float x;
+
+            x = (c0 * newer) + (c1 * older) + (scale * qtbl[code >> 4]);
+            older = newer;
+            newer = x;
+            *out++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+
+            x = (c0 * newer) + (c1 * older) + (scale * qtbl[code & 15]);
+            older = newer;
+            newer = x;
+            *out++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+        }
+    }
+    dly[0] = (Sint16)((Sint32)newer >> ADX_FRAC_BITS);
+    dly[1] = (Sint16)((Sint32)older >> ADX_FRAC_BITS);
+    return nblk;
+#else
     /* @hack spelling: the locals declared in this order, where the order of
      * their first uses would do */
     /* @hack spelling: in, a local that holds ibuf as bytes, where ibuf read
@@ -79,11 +121,82 @@ Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
     dly[0] = (Sint32)newer >> ADX_FRAC_BITS;
     dly[1] = (Sint32)older >> ADX_FRAC_BITS;
     return nblk;
+#endif
 }
 
 Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
                           Sint16 *obufr, Sint16 *dlyr, Sint16 k0, Sint16 k1)
 {
+#ifdef NONMATCHING
+    /* faster: index the 64-byte AdxQtblFloat[16] (two cache lines) instead of
+     * the 2 KB AdxQtblFloat0/AdxQtblFloat1 tables, with __restrict pointers so
+     * GCC keeps coefficients and pointers in registers across sample stores */
+    const Uint8 *__restrict in = (const Uint8 *)ibuf;
+    Sint16 *__restrict outl = obufl;
+    Sint16 *__restrict outr = obufr;
+    const float *__restrict qtbl = AdxQtblFloat;
+    float newer_l = (float)(dlyl[0] << ADX_FRAC_BITS);
+    float older_l = (float)(dlyl[1] << ADX_FRAC_BITS);
+    float newer_r = (float)(dlyr[0] << ADX_FRAC_BITS);
+    float older_r = (float)(dlyr[1] << ADX_FRAC_BITS);
+    float c0 = (float)(k0 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    float c1 = (float)(k1 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    Sint32 pairs = nblk / 2;
+    Sint32 blk;
+
+    for (blk = 0; blk < pairs; blk++) {
+        Uint32 header;
+        float scale;
+        Sint32 j;
+
+        header = ((Uint32)in[0] << 8) | in[1];
+        if (header & HDR_END) {
+            return blk * 2;
+        }
+        scale = (float)((header & HDR_SCALE) + 1);
+        in += BLK_HDR_LEN;
+        for (j = 0; j < BLK_SMPL; j += 2) {
+            Uint32 code = *in++;
+            float x;
+
+            x = (c0 * newer_l) + (c1 * older_l) + (scale * qtbl[code >> 4]);
+            older_l = newer_l;
+            newer_l = x;
+            *outl++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+
+            x = (c0 * newer_l) + (c1 * older_l) + (scale * qtbl[code & 15]);
+            older_l = newer_l;
+            newer_l = x;
+            *outl++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+        }
+
+        header = ((Uint32)in[0] << 8) | in[1];
+        if (header & HDR_END) {
+            return blk * 2 + 1;
+        }
+        scale = (float)((header & HDR_SCALE) + 1);
+        in += BLK_HDR_LEN;
+        for (j = 0; j < BLK_SMPL; j += 2) {
+            Uint32 code = *in++;
+            float x;
+
+            x = (c0 * newer_r) + (c1 * older_r) + (scale * qtbl[code >> 4]);
+            older_r = newer_r;
+            newer_r = x;
+            *outr++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+
+            x = (c0 * newer_r) + (c1 * older_r) + (scale * qtbl[code & 15]);
+            older_r = newer_r;
+            newer_r = x;
+            *outr++ = (Sint16)((Sint32)x >> ADX_FRAC_BITS);
+        }
+    }
+    dlyl[0] = (Sint16)((Sint32)newer_l >> ADX_FRAC_BITS);
+    dlyl[1] = (Sint16)((Sint32)older_l >> ADX_FRAC_BITS);
+    dlyr[0] = (Sint16)((Sint32)newer_r >> ADX_FRAC_BITS);
+    dlyr[1] = (Sint16)((Sint32)older_r >> ADX_FRAC_BITS);
+    return nblk;
+#else
     /* @hack spelling: the locals declared in this order, where the order of
      * their first uses would do */
     Sint32 blk;
@@ -179,4 +292,5 @@ Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
     dlyr[0] = (Sint32)newer_r >> ADX_FRAC_BITS;
     dlyr[1] = (Sint32)older_r >> ADX_FRAC_BITS;
     return nblk;
+#endif
 }
