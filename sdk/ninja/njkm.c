@@ -859,6 +859,24 @@ Sint32 njSetkmTextureNum2p(Uint32 n)
 
 Sint32 njSetkmTextureNumG(Uint32 globalIndex)
 {
+#ifdef NONMATCHING
+    /* faster: search the texture list once and reuse the found entry instead of
+     * searching a second time when the texture or bank changes */
+    Sint32 i = njSearchTexList(_nj_texmemlist, _nj_texmemsize, globalIndex);
+    NJS_TEXMEMLIST *tex = &_nj_texmemlist[i];
+
+    if (globalIndex != _nj_current_texture ||
+        _nj_current_texture_bank != tex->bank) {
+        _nj_current_texture = globalIndex;
+        _nj_current_texture_bank = tex->bank;
+        _nj_parameterkm_.tsp = (_nj_parameterkm_.tsp & ~TSP_SIZE) |
+                               (tex->tspparambuffer & TSP_SIZE);
+        _nj_parameterkm_.texture = tex->texparambuffer;
+        _nj_texglobal_color_ =
+            tex->texinfo.texsurface.Type >> TEXSURFACE_FORMAT_SHIFT;
+    }
+    return _nj_texglobal_color_;
+#else
     Bool changed = FALSE;
     /* @hack redundant: register on i */
     register Sint32 i;
@@ -903,6 +921,7 @@ Sint32 njSetkmTextureNumG(Uint32 globalIndex)
             tex->texinfo.texsurface.Type >> TEXSURFACE_FORMAT_SHIFT;
     }
     return _nj_texglobal_color_;
+#endif
 }
 
 Sint32 njSetkmTextureMemList(Uint32 n)

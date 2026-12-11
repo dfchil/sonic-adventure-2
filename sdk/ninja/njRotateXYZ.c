@@ -21,9 +21,23 @@ turn_memory(NJS_MATRIX *m, Angle angx, Angle angy, Angle angz)
 
 void njRotateXYZ(NJS_MATRIX *m, Angle angx, Angle angy, Angle angz)
 {
+    uint16_t x = (uint16_t)angx;
+    uint16_t y = (uint16_t)angy;
+    uint16_t z = (uint16_t)angz;
+
+    if ((x | y | z) == 0) {
+        return;
+    }
     if (m == NULL) {
-        shz_xmtrx_rotate_zyx_u16((uint16_t)angz, (uint16_t)angy,
-                                 (uint16_t)angx);
+        if ((y | z) == 0) {
+            shz_xmtrx_rotate_x_u16(x);
+        } else if ((x | z) == 0) {
+            shz_xmtrx_rotate_y_u16(y);
+        } else if ((x | y) == 0) {
+            shz_xmtrx_rotate_z_u16(z);
+        } else {
+            shz_xmtrx_rotate_zyx_u16(z, y, x);
+        }
     } else {
         turn_memory(m, angx, angy, angz);
     }

@@ -1,13 +1,26 @@
-/* clang-format off */
 #ifdef DREAMCAST
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* the body keeps Ninja's name. engine/dc/port.h's macro gives the game's
- * calls the port's projection, which runs this one */
+/* faster: transform with SH4ZAM's XMTRX/mat4x4 helpers and replace FDIV with
+ * sign-preserving shz_invf (callers may project points behind the camera).
+ * the body keeps Ninja's name; engine/dc/port.h's macro routes game calls
+ * through wide_project_screen, which calls this symbol */
 #undef njProjectScreen
-#endif
 
+void njProjectScreen(NJS_MATRIX *m, NJS_POINT3 *p3, NJS_POINT2 *p2)
+{
+    shz_vec3_t point = zam_load_vec3(p3);
+    shz_vec3_t view =
+        m == NULL ? shz_xmtrx_transform_point3(point)
+                  : shz_mat4x4_transform_point3((const shz_mat4x4_t *)m, point);
+    Float scale = _nj_screen_.dist * shz_invf(view.z);
+
+    p2->x = (view.x * scale * _nj_scr_aspect_x_) + _nj_screen_.cx;
+    p2->y = (view.y * scale * _nj_scr_aspect_y_) + _nj_screen_.cy;
+}
+#else
+/* clang-format off */
 /* the body reads _nj_screen_'s dist, cx and cy at byte offsets 0, 12 and 16 */
 /* @asm operand: ftrv-registers, FTRV XMTRX,FV4 at 0x8c11971e transforms p3 by
  * the current matrix */
@@ -86,5 +99,6 @@ void njProjectScreen(NJS_MATRIX *m, NJS_POINT3 *p3, NJS_POINT2 *p2)
         BRA         ?divide
         FMOV.S      FR3,FR6
 }
-#endif
 /* clang-format on */
+#endif
+#endif
