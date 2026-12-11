@@ -13,6 +13,17 @@
 /* the plane z = 0 of a zone's turned axes, where a ZONE_PLANE zone lies */
 static NJS_PLANE zone_plane = {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
 
+#ifdef NONMATCHING
+/* faster: inverse rigid transform of T(pos) * Rz(z) * Rx(x) * Ry(y) via
+ * Ry(-y) * Rx(-x) * Rz(-z) * (p - pos), avoiding XMTRX push/invert/pop */
+static __inline__ shz_vec3_t zone_to_local(shz_vec3_t diff,
+                                           const struct angles *ang)
+{
+    return shz_vec3_rotate_yxz_u16(diff, (Uint16)(-ang->y), (Uint16)(-ang->x),
+                                   (Uint16)(-ang->z));
+}
+#endif
+
 Bool point_in_sphere(struct shape_test *test)
 {
     NJS_VECTOR offset;
@@ -31,6 +42,44 @@ Bool point_in_sphere(struct shape_test *test)
  * even one that crosses it. it reads all five members of test */
 static Bool step_crosses_plane(struct shape_test *test)
 {
+#ifdef NONMATCHING
+    /* faster: transform prev and point to zone local space directly via
+     * shz_vec3_rotate_yxz_u16 without XMTRX push/invert/pop */
+    {
+        NJS_POINT3 crossing;
+        NJS_LINE line;
+        shz_vec3_t pos = shz_vec3_deref(test->pos);
+        shz_vec3_t point_diff = shz_vec3_sub(shz_vec3_deref(test->point), pos);
+        Float distance2 = shz_vec3_magnitude_sqr(point_diff);
+        Float corner2 =
+            (test->scl->x * test->scl->x) + (test->scl->y * test->scl->y);
+        shz_vec3_t prev_l;
+        shz_vec3_t point_l;
+
+        if (distance2 > corner2) {
+            return FALSE;
+        }
+        prev_l = zone_to_local(shz_vec3_sub(shz_vec3_deref(test->prev), pos),
+                               test->ang);
+        point_l = zone_to_local(point_diff, test->ang);
+        if ((prev_l.z < 0.0F && point_l.z < 0.0F) ||
+            (prev_l.z > 0.0F && point_l.z > 0.0F)) {
+            return FALSE;
+        }
+        line.px = prev_l.x;
+        line.py = prev_l.y;
+        line.pz = prev_l.z;
+        line.vx = point_l.x - prev_l.x;
+        line.vy = point_l.y - prev_l.y;
+        line.vz = point_l.z - prev_l.z;
+        njDistanceL2PL(&line, &zone_plane, &crossing);
+        if (shz_fabsf(crossing.x) > test->scl->x ||
+            shz_fabsf(crossing.y) > test->scl->y) {
+            return FALSE;
+        }
+        return TRUE;
+    }
+#endif
     /* @hack spelling: the locals declared as crossing, line, prev, point and
      * offset, not as offset, prev, point, line and crossing, the order the
      * code first uses them */
@@ -56,20 +105,10 @@ static Bool step_crosses_plane(struct shape_test *test)
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njTranslateV(NULL, test->pos);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's fused turn about z, x and y, in the order of the calls
-     * below, and its inverse of a rigid transform. the unit matrix moved and
-     * turned is [R t; 0 1], R orthonormal to FSCA's rounding, whose inverse
-     * takes R's transpose (test_zam.TurnedUnitMatrices) */
-    shz_xmtrx_rotate_zxy_u16((Uint16)test->ang->z, (Uint16)test->ang->x,
-                             (Uint16)test->ang->y);
-    shz_xmtrx_invert_rigid();
-#else
     njRotateZ(NULL, test->ang->z);
     njRotateX(NULL, test->ang->x);
     njRotateY(NULL, test->ang->y);
     njInvertMatrix(NULL);
-#endif
     njCalcPoint(NULL, test->prev, &prev);
     njCalcPoint(NULL, test->point, &point);
     njPopMatrix(1);
@@ -101,6 +140,28 @@ static Bool step_crosses_plane(struct shape_test *test)
 
 Bool point_in_box(struct shape_test *test)
 {
+#ifdef NONMATCHING
+    /* faster: transform point to zone local space directly via
+     * shz_vec3_rotate_yxz_u16 without XMTRX push/invert/pop */
+    {
+        shz_vec3_t diff = shz_vec3_sub(shz_vec3_deref(test->point),
+                                       shz_vec3_deref(test->pos));
+        Float distance2 = shz_vec3_magnitude_sqr(diff);
+        Float corner2 = shz_vec3_magnitude_sqr(shz_vec3_deref(test->scl));
+        shz_vec3_t local;
+
+        if (distance2 > corner2) {
+            return FALSE;
+        }
+        local = zone_to_local(diff, test->ang);
+        if (shz_fabsf(local.x) > test->scl->x ||
+            shz_fabsf(local.y) > test->scl->y ||
+            shz_fabsf(local.z) > test->scl->z) {
+            return FALSE;
+        }
+        return TRUE;
+    }
+#endif
     /* @hack spelling: point declared ahead of offset, not after it */
     NJS_POINT3 point;
     NJS_VECTOR offset;
@@ -122,20 +183,10 @@ Bool point_in_box(struct shape_test *test)
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njTranslateV(NULL, test->pos);
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's fused turn about z, x and y, in the order of the calls
-     * below, and its inverse of a rigid transform. the unit matrix moved and
-     * turned is [R t; 0 1], R orthonormal to FSCA's rounding, whose inverse
-     * takes R's transpose (test_zam.TurnedUnitMatrices) */
-    shz_xmtrx_rotate_zxy_u16((Uint16)test->ang->z, (Uint16)test->ang->x,
-                             (Uint16)test->ang->y);
-    shz_xmtrx_invert_rigid();
-#else
     njRotateZ(NULL, test->ang->z);
     njRotateX(NULL, test->ang->x);
     njRotateY(NULL, test->ang->y);
     njInvertMatrix(NULL);
-#endif
     njCalcPoint(NULL, test->point, &point);
     njPopMatrix(1);
     /* @hack redundant: the elses after the arms that return */
