@@ -1756,8 +1756,16 @@ static Float collide_standing_box(struct task *task,
             if (move.x >= 0.0F) {
                 edge = -radius - other_x;
                 if (last_local.x <= edge && edge <= local.x) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once instead of
+                     * dividing by move.x for both z and y */
+                    Float t = (edge - last_local.x) / move.x;
+
+                    cross = (move.z * t) + last_local.z;
+#else
                     cross = ((move.z / move.x) * (edge - last_local.x)) +
                             last_local.z;
+#endif
                     if (-reach_z <= cross && cross <= reach_z) {
                         /* @hack redundant: a square of cross that never
                          * runs */
@@ -1766,9 +1774,14 @@ static Float collide_standing_box(struct task *task,
                         }
                         push.x = edge + CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.x) * (edge - last_local.x)) +
                                 last_local.y;
+#endif
                             push.z = cross;
                         } else {
                             push.y = local.y;
@@ -1787,14 +1800,26 @@ static Float collide_standing_box(struct task *task,
             } else {
                 edge = reach_x;
                 if (last_local.x >= edge && local.x <= edge) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once */
+                    Float t = (edge - last_local.x) / move.x;
+
+                    cross = (move.z * t) + last_local.z;
+#else
                     cross = ((move.z / move.x) * (edge - last_local.x)) +
                             last_local.z;
+#endif
                     if (cross >= -reach_z && cross <= reach_z) {
                         push.x = edge - CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.x) * (edge - last_local.x)) +
                                 last_local.y;
+#endif
                             push.z = cross;
                         } else {
                             push.y = local.y;
@@ -1814,14 +1839,26 @@ static Float collide_standing_box(struct task *task,
             if (move.z >= 0.0F) {
                 edge = -radius - other_z;
                 if (last_local.z <= edge && edge <= local.z) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once */
+                    Float t = (edge - last_local.z) / move.z;
+
+                    cross = (move.x * t) + last_local.x;
+#else
                     cross = ((move.x / move.z) * (edge - last_local.z)) +
                             last_local.x;
+#endif
                     if (cross >= -reach_x && cross <= reach_x) {
                         push.z = edge + CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.z) * (edge - last_local.z)) +
                                 last_local.y;
+#endif
                             push.x = cross;
                         } else {
                             push.y = local.y;
@@ -1840,14 +1877,26 @@ static Float collide_standing_box(struct task *task,
             } else {
                 edge = reach_z;
                 if (last_local.z >= edge && local.z <= edge) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once */
+                    Float t = (edge - last_local.z) / move.z;
+
+                    cross = (move.x * t) + last_local.x;
+#else
                     cross = ((move.x / move.z) * (edge - last_local.z)) +
                             last_local.x;
+#endif
                     if (cross >= -reach_x && cross <= reach_x) {
                         push.z = edge - CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.z) * (edge - last_local.z)) +
                                 last_local.y;
+#endif
                             push.x = cross;
                         } else {
                             push.y = local.y;
@@ -2854,8 +2903,16 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                 if (last.x >= 0.0F) {
                     edge = -radius - other_x;
                     if (last_local.x <= edge && edge <= local.x) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once instead
+                         * of dividing by last.x for both z and y */
+                        Float t = (edge - last_local.x) / last.x;
+
+                        cross = (last.z * t) + last_local.z;
+#else
                         cross = ((last.z / last.x) * (edge - last_local.x)) +
                                 last_local.z;
+#endif
                         if (cross >= low_z && cross <= reach_z) {
                             /* @hack redundant: a read of low_z that never
                              * runs */
@@ -2865,10 +2922,16 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                             }
                             push.x = edge - local.x + CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y =
+                                    last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.x) *
                                           (edge - last_local.x)) -
                                          local.y;
+#endif
                                 push.z = cross - local.z;
                             }
                             keep_touch(task, shape, other, other_shape);
@@ -2884,15 +2947,28 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                 } else {
                     edge = reach_x;
                     if (last_local.x >= edge && local.x <= edge) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once */
+                        Float t = (edge - last_local.x) / last.x;
+
+                        cross = (last.z * t) + last_local.z;
+#else
                         cross = ((last.z / last.x) * (edge - last_local.x)) +
                                 last_local.z;
+#endif
                         if (cross >= low_z && cross <= reach_z) {
                             push.x = edge - local.x - CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y =
+                                    last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.x) *
                                           (edge - last_local.x)) -
                                          local.y;
+#endif
                                 push.z = cross - local.z;
                             }
                             keep_touch(task, shape, other, other_shape);
@@ -2909,15 +2985,28 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                 if (last.z >= 0.0F) {
                     edge = -radius - other_z;
                     if (last_local.z <= edge && edge <= local.z) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once */
+                        Float t = (edge - last_local.z) / last.z;
+
+                        cross = (last.x * t) + last_local.x;
+#else
                         cross = ((last.x / last.z) * (edge - last_local.z)) +
                                 last_local.x;
+#endif
                         if (cross >= low_x && cross <= reach_x) {
                             push.z = edge - local.z + CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y =
+                                    last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.z) *
                                           (edge - last_local.z)) -
                                          local.y;
+#endif
                                 push.x = cross - local.x;
                             }
                             keep_touch(task, shape, other, other_shape);
@@ -2938,15 +3027,28 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                         }
                     }
                     if (last_local.z >= edge && local.z <= edge) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once */
+                        Float t = (edge - last_local.z) / last.z;
+
+                        cross = (last.x * t) + last_local.x;
+#else
                         cross = ((last.x / last.z) * (edge - last_local.z)) +
                                 last_local.x;
+#endif
                         if (cross >= low_x && cross <= reach_x) {
                             push.z = edge - local.z - CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y =
+                                    last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.z) *
                                           (edge - last_local.z)) -
                                          local.y;
+#endif
                                 push.x = cross - local.x;
                             }
                             keep_touch(task, shape, other, other_shape);
