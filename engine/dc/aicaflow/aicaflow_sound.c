@@ -498,6 +498,8 @@ SDE_ERR afx_sdMidiResetAllPrm(void)
         ports[i].pan = 0;
         ports[i].fx_lev = 0;
         ports[i].pitch = 0;
+        afx_sfx_port_effect(i, 0);
+        afx_sequences_effect(i, 0);
         afx_sequences_volume(i, 0);
         afx_sequences_pan(i, 0);
         afx_sequences_pitch(i, 0);
@@ -624,6 +626,8 @@ SDE_ERR afx_sdMidiSetFxLev(SDMIDI handle, const Sint8 fx_lev)
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
     port->fx_lev = fx_lev;
+    afx_sfx_port_effect(handle - handles, fx_lev);
+    afx_sequences_effect(handle - handles, fx_lev);
     return SDE_ERR_NOTHING;
 }
 

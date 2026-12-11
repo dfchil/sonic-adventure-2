@@ -88,9 +88,18 @@
 #define PITCH_OCTAVE_SHIFT 11
 #define PITCH_OCTAVE 15
 #define PITCH_FNS 0x3ff
-/* DIRECT: the direct level over the pan. MIX: the total level, the
- * attenuation in 0.375 dB steps, over the filter's bits */
+/* DSP_SEND: the send's level over the DSP input it goes to. DIRECT: the
+ * direct level over the pan; manatee.drv reads the level and the two bits
+ * below it as four times the level (LEVEL_QUARTERS). MIX: the total level,
+ * the attenuation in 0.375 dB steps, over the filter's bits */
+#define SEND_LEVEL_SHIFT 4
+#define SEND_LEVEL 0xf0
+#define SEND_INPUT 0x0f
 #define DIRECT_LEVEL 0xff00
+#define DIRECT_LEVEL_SHIFT 8
+#define DIRECT_QUARTERS_SHIFT 6
+#define DIRECT_PAN (PAN_LEFT | PAN_STEP_MASK)
+#define LEVEL_QUARTERS 63
 #define MIX_TOTAL_SHIFT 8
 #define MIX_LOW 0x00ff
 /* the total level's quietest, and 3 dB in its steps: one step of the master
@@ -166,7 +175,8 @@ enum { VOICE_FREE, VOICE_START, VOICE_ON, VOICE_RELEASE };
 #define SEND_PITCH 0x02
 #define SEND_DIRECT 0x04
 #define SEND_MIX 0x08
-#define SEND_ALL (SEND_PITCH | SEND_DIRECT | SEND_MIX)
+#define SEND_DSP 0x10
+#define SEND_ALL (SEND_PITCH | SEND_DIRECT | SEND_MIX | SEND_DSP)
 
 /* what a frame's call of AICAflow came to: go on, or wait for the next
  * frame, where AICAflow's queue is full */
@@ -183,6 +193,7 @@ struct split {
     uint16_t direct;
     uint16_t mix;
     uint16_t loop_end; /* the samples the split plays, without a loop */
+    uint8_t dsp_send; /* its registers' */
     uint8_t key_low;
     uint8_t key_high;
     uint8_t velocity_low;
@@ -242,6 +253,7 @@ struct voice {
     uint8_t priority;
     uint8_t bend_up;
     uint8_t bend_down;
+    uint8_t dsp_send; /* the DSP_SEND word, as the note found its port */
 };
 
 /* 2 to the power i/48, in 65536ths, for i from 0 to 48 */
@@ -271,6 +283,15 @@ static const uint8_t pan_runs[PAN_STEPS] = {8, 8, 8, 4, 4, 4, 2, 2,
 /* the share of an octave that each quarter of the four rates in which a
  * decay's time halves leaves of it, in thousandths */
 static const uint16_t rate_quarters[4] = {1000, 841, 707, 595};
+/* the chip's level, 0 to 15, that manatee.drv sets as a note starts for a
+ * send's or a direct level of 0 to 63 in quarters (afx_sfx_driver_level): its
+ * table at 0x5070. at a port's level of 0, a split's level of 1 to 14 plays 3
+ * to 9 dB louder than its registers hold */
+static const uint8_t driver_levels[LEVEL_QUARTERS + 1] = {
+    0,  1,  1,  2,  2,  3,  3,  3,  4,  4,  4,  5,  5,  5,  6,  6,
+    6,  7,  7,  7,  8,  8,  8,  8,  9,  9,  9,  9,  10, 10, 10, 10,
+    10, 11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 13, 13, 13, 13, 13,
+    13, 14, 14, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15};
 
 struct afx_sfx_counts afx_sfx_counts;
 
@@ -282,6 +303,8 @@ static int set_up;
 static int mono;
 /* the master volume's fall, in the total level's steps */
 static int master_fall;
+/* each port's effect level, -128 to 127, as sdMidiSetFxLev gives it */
+static int8_t port_effects[SFX_PORTS];
 
 static uint32_t now_ms(void)
 {
@@ -488,6 +511,29 @@ int afx_sfx_pan_steps(int pan)
         away -= pan_runs[steps];
     }
     return pan >= PAN_MIDDLE ? steps : -steps;
+}
+
+int afx_sfx_driver_level(int quarters, int port_level)
+{
+    int level = quarters + ((port_level + 128) >> 1) - 64;
+
+    if (level < 0) {
+        level = 0;
+    } else if (level > LEVEL_QUARTERS) {
+        level = LEVEL_QUARTERS;
+    }
+    return driver_levels[level];
+}
+
+/* the DSP_SEND word of a note of the split on the port: its send's level by
+ * the port's effect level, to its own input */
+static uint8_t note_dsp_send(const struct split *split, int port)
+{
+    int quarters = (split->dsp_send & SEND_LEVEL) >> (SEND_LEVEL_SHIFT - 2);
+
+    return (uint8_t)(afx_sfx_driver_level(quarters, port_effects[port])
+                         << SEND_LEVEL_SHIFT |
+                     (split->dsp_send & SEND_INPUT));
 }
 
 /* the DIRECT word: the split's direct level, at its own pan moved by the
@@ -749,6 +795,7 @@ static void note_on(int port, int channel_number, uint8_t key, uint8_t velocity,
             voice->priority = priority;
             voice->bend_up = layer->bend_up;
             voice->bend_down = layer->bend_down;
+            voice->dsp_send = note_dsp_send(split, port);
             played = 1;
             break;
         }
@@ -887,6 +934,15 @@ void afx_sfx_port_stop(int port)
     }
 }
 
+void afx_sfx_port_effect(int port, int level)
+{
+    if (port >= 0 && port < SFX_PORTS) {
+        port_effects[port] = (int8_t)(level < -128  ? -128
+                                      : level > 127 ? 127
+                                                    : level);
+    }
+}
+
 void afx_sfx_mono(int on)
 {
     set_up_once();
@@ -924,7 +980,7 @@ static int voice_result(struct voice *voice, int result)
 static int voice_patch(struct voice *voice)
 {
     static const uint8_t muted[32] = {1};
-    uint16_t values[3];
+    uint16_t values[4];
     uint32_t mask = 0;
     int count = 0;
     int result;
@@ -943,6 +999,10 @@ static int voice_patch(struct voice *voice)
     if (voice->send & SEND_PITCH) {
         mask |= 1U << AFX_FIELD_PITCH;
         values[count++] = pitch_word(voice_cents(voice));
+    }
+    if (voice->send & SEND_DSP) {
+        mask |= 1U << AFX_FIELD_DSP_SEND;
+        values[count++] = voice->dsp_send;
     }
     if (voice->send & SEND_DIRECT) {
         mask |= 1U << AFX_FIELD_DIRECT;
@@ -1228,11 +1288,18 @@ static void split_read(struct programs *programs, const uint8_t *data,
     struct split *split = &programs->splits[s];
     uint32_t earlier;
     uint16_t control = afx_read16(registers);
+    uint16_t direct = afx_read16(registers + 2 * AFX_FIELD_DIRECT);
+    /* the direct level manatee.drv sets: the game never moves a port's own
+     * direct level from 0 */
+    int level = afx_sfx_driver_level(
+        (direct >> DIRECT_QUARTERS_SHIFT) & LEVEL_QUARTERS, 0);
 
     split->env_dr = afx_read16(registers + 2 * AFX_FIELD_ENV_DR);
     split->pitch = afx_read16(registers + 2 * AFX_FIELD_PITCH);
-    split->direct = afx_read16(registers + 2 * AFX_FIELD_DIRECT);
+    split->direct =
+        (uint16_t)(level << DIRECT_LEVEL_SHIFT | (direct & DIRECT_PAN));
     split->mix = afx_read16(registers + 2 * AFX_FIELD_MIX);
+    split->dsp_send = (uint8_t)afx_read16(registers + 2 * AFX_FIELD_DSP_SEND);
     split->loop_end = afx_read16(registers + 2 * AFX_FIELD_LOOP_END);
     split->key_low = registers[SPLIT_KEY_LOW];
     split->key_high = registers[SPLIT_KEY_HIGH];

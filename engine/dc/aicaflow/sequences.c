@@ -50,6 +50,10 @@
 #define LANE_UNIT 256.0F
 #define LANE_LEAST (-128)
 #define LANE_MOST 127
+/* a split's full send, in the quarters of manatee.drv's levels
+ * (afx_sfx_driver_level), and the chip's level for it */
+#define SEND_QUARTERS_FULL 60
+#define SEND_FULL 15
 
 struct flow {
     afx_asset_t asset; /* or AFX_ASSET_INVALID for a free record */
@@ -67,12 +71,15 @@ struct port {
     int volume;
     int paused;
     int gain; /* the gain last sent, or -1 */
-    /* the lane's pan and pitch the port's pan and pitch give, and those the
-     * instance has: an instance starts at 0 */
+    /* the lane's pan and pitch that the port's pan and pitch give, the
+     * port's effect level, and the lane's pan, pitch and send the instance
+     * has: an instance starts at 0, and at a full send */
     int pan;
     int pitch;
+    int effect;
     int pan_sent;
     int pitch_sent;
+    int send_sent;
 };
 
 /* GAIN_FULL times 2 to the power -i/16, for i from 0 to 15 */
@@ -139,6 +146,17 @@ static int lane_pitch(int pitch)
     return value < 0.0F ? -(int)(0.5F - value) : (int)(value + 0.5F);
 }
 
+/* the lane's send for the port's effect level: what the level leaves of a
+ * full send as a note starts, as manatee.drv sets it. the flow's sends are
+ * those of a port at 0, and the lane can only lower them, so a level above 0
+ * keeps them */
+static int lane_send(int level)
+{
+    return GAIN_FULL *
+           afx_sfx_driver_level(SEND_QUARTERS_FULL, level < 0 ? level : 0) /
+           SEND_FULL;
+}
+
 /* send one of the port's lane values where it changed. a flow of no lanes
  * refuses it for good, and keeps the middle and its own pitch */
 static void port_lane(const struct port *port, uint32_t modifier, int value,
@@ -161,6 +179,8 @@ static void port_lanes(struct port *port)
 {
     port_lane(port, AFX_LANE_PAN, port->pan, &port->pan_sent);
     port_lane(port, AFX_LANE_PITCH, port->pitch, &port->pitch_sent);
+    port_lane(port, AFX_LANE_DSP_SEND, lane_send(port->effect),
+              &port->send_sent);
 }
 
 /* whether AICAflow refused a start only for now */
@@ -182,6 +202,7 @@ static void port_start(struct port *port)
         port->gain = -1;
         port->pan_sent = 0;
         port->pitch_sent = 0;
+        port->send_sent = GAIN_FULL;
         port_gain(port);
         port_lanes(port);
     } else if (!refused_for_now(result) ||
@@ -430,6 +451,14 @@ void afx_sequences_pitch(int number, int pitch)
 {
     if (number >= 0 && number < SFX_PORTS) {
         ports[number].pitch = lane_pitch(pitch);
+        port_lanes(&ports[number]);
+    }
+}
+
+void afx_sequences_effect(int number, int level)
+{
+    if (number >= 0 && number < SFX_PORTS) {
+        ports[number].effect = level;
         port_lanes(&ports[number]);
     }
 }

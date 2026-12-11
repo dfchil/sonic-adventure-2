@@ -91,11 +91,18 @@ an AICAflow setup as they stand.
   port's channels' banks, programs and controls, which is how the game sets
   up the ring and character sounds. Its notes play from a flow of their own,
   where the disc holds one ([below](#sequences)).
+- A note's send to the DSP and its direct level play as `manatee.drv` sets
+  them as the note starts: through the driver's table of levels (at 0x5070 in
+  the driver), which plays a split's level of 1 to 14 3 to 9 dB louder than
+  its registers hold, with the port's effect level (`sdMidiSetFxLev`) added
+  to the send. The game sets that level only in the cart race: 0 in a
+  tunnel, which adds nothing, and -127 in the open, which silences the
+  send. An effect's note keeps the send it started with, as the
+  driver's do. A sequence's flow plays its sends as a port at 0 does, and
+  the port's level moves the flow's DSP-send lane, which takes the sends of
+  the notes that sound with it.
 
-Not yet: noise splits, which no AICAflow flow can play, and the ports'
-effect levels (`sdMidiSetFxLev`), which the game sets only in the cart
-race's tunnels. A split's own send to the DSP plays, as its registers hold
-it.
+Not yet: noise splits, which no AICAflow flow can play.
 
 The game needs no drum banks (SMDB): none of its MLT files holds one. Five
 splits, programs 0 to 4 of bank 13 in `CHAO_SOUND_STD.MLT`, set a split's

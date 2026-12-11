@@ -7,9 +7,10 @@
  * counts from the bank's start. attaching a bank that is in sound memory
  * keeps its tables here and builds a flow for each split: one note that
  * parks. a note-on starts the flow of each layer's split for the key, and
- * patches its pitch, level and pan in before the note sounds. a note-off
- * mutes the flow's lane, which keys its channel off: the split's release
- * sounds, as the chip plays it.
+ * patches its pitch, level, pan and send to the DSP in before the note
+ * sounds: the send and the direct level as manatee.drv sets them, through
+ * its table of levels. a note-off mutes the flow's lane, which keys its
+ * channel off: the split's release sounds, as the chip plays it.
  *
  * the calls only record what the game asks for. afx_sfx_frame, once a frame
  * from the main loop, starts and patches the voices, and stops those whose
@@ -74,6 +75,16 @@ void afx_sfx_midi(int port, uint8_t status, uint8_t first, uint8_t second,
 void afx_sfx_sequence_start(int port, int bank, int number);
 /* release every voice of port */
 void afx_sfx_port_stop(int port);
+/* the port's effect level, as sdMidiSetFxLev gives it: -128 to 127. the
+ * notes that start after it send to the DSP at their split's level plus
+ * half of it, in quarters of the chip's steps, as manatee.drv's do: -119
+ * and below send nothing. the notes that sound keep theirs */
+void afx_sfx_port_effect(int port, int level);
+/* the chip's level, 0 to 15, that manatee.drv sets as a note starts for a
+ * send's or a direct level of quarters, 0 to 63, which is four times the
+ * split's own, at a port's level of -128 to 127: the port adds half its
+ * level, and the sum holds within 0 to 63 */
+int afx_sfx_driver_level(int quarters, int port_level);
 /* the chip's pan that manatee.drv gives a MIDI pan of 0 to 127, held
  * within it: the 3 dB steps by which the side away from the pan falls, 0 to
  * 15 to the right and -1 to -15 to the left */

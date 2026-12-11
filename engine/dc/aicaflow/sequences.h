@@ -20,10 +20,10 @@
  * volume less the master volume's fall, and the port plays until the flow
  * ends, or until the game stops it: a song of a loop never ends, as the
  * driver's loop doesn't. the game's sequences loop so to keep their port, and
- * the sound's slot, playing after the sound itself. the port's pan and pitch
- * move the flow's lane 0, on which afx_mlt puts every channel, as
- * manatee.drv, the game's sound driver, moves the port's voices: a flow of no
- * lanes keeps its own. a pause mutes the flow, which plays on, and a
+ * the sound's slot, playing after the sound itself. the port's pan, pitch and
+ * effect level move the flow's lane 0, on which afx_mlt puts every channel,
+ * as manatee.drv, the game's sound driver, moves the port's voices: a flow of
+ * no lanes keeps its own. a pause mutes the flow, which plays on, and a
  * continue gives its level back.
  *
  * none of these calls may be made from an interrupt handler */
@@ -63,6 +63,13 @@ void afx_sequences_pan(int port, int pan);
  * manatee.drv adds it to each voice's. the flow follows it from an octave
  * down to 7 semitones up, in steps of 1/256 of its frequency */
 void afx_sequences_pitch(int port, int pitch);
+/* the port's effect level, as sdMidiSetFxLev gives it: -128 to 127, 0 the
+ * level the flow was converted at. manatee.drv adds half of it to the send of
+ * each note that starts after it, in quarters of the chip's steps
+ * (afx_sfx_driver_level). the flow's lane takes its sends down by the share
+ * of a full send that the level leaves, at once: -119 and below silence them,
+ * and a level above 0 keeps them as they were converted */
+void afx_sequences_effect(int port, int level);
 /* the master volume, 0 to 15: each step below 15 takes the flows 3 dB lower,
  * and 0 silences them */
 void afx_sequences_master(int level);

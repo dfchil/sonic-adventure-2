@@ -57,8 +57,17 @@ enum {
     KRS_NONE = 15,
     LEVEL_C = 0x20,
     LEVEL_FULL = 15,
-    /* C's own pan: 5 steps right */
-    PAN_C = 5
+    /* C's own pan: 5 steps right. its direct level and its send of
+     * level 7 to the DSP's input 2, and those manatee.drv's table of levels
+     * plays them at, at a port's effect level of 0 */
+    PAN_C = 5,
+    DIRECT_C = 8,
+    SEND_C = 0x72,
+    DIRECT_C_PLAYED = 10,
+    SEND_C_PLAYED = 0xa2,
+    /* the effect level the cart race sets in the open, which silences a
+     * send */
+    EFFECT_OPEN = -127
 };
 
 /* the flow file: its head and one record, the flow at FLOW_AT, which keys a
@@ -170,7 +179,8 @@ static void bank_build(void)
     split(SPLITS + 3 * 0x30, 0x200, SAMPLE_A, SAMPLE_A_FRAMES, LEVEL_C, 0, 127,
           48);
     put16(bank + SPLITS + 3 * 0x30 + 2 * AFX_FIELD_DIRECT,
-          LEVEL_FULL << 8 | PAN_C);
+          DIRECT_C << 8 | PAN_C);
+    put16(bank + SPLITS + 3 * 0x30 + 2 * AFX_FIELD_DSP_SEND, SEND_C);
     split(SPLITS + 4 * 0x30, 0, BANK_BYTES, 16, 0, 0, 63, 48);
     split(SPLITS + 5 * 0x30, 0x400, 0, 16, 0, 64, 127, 48);
     for (i = 0; i < 128; i++) {
@@ -254,6 +264,7 @@ static void setup_build(uint8_t *setup)
     put16(setup + 2 * AFX_FIELD_ENV_DR, RELEASE_RATE | KRS_NONE << 10);
     put16(setup + 2 * AFX_FIELD_DIRECT, LEVEL_FULL << 8);
     put16(setup + 2 * AFX_FIELD_MIX, 0x20);
+    put16(setup + 2 * AFX_FIELD_DSP_SEND, SEND_C_PLAYED);
 }
 
 /* a flow file of one flow, sequence SEQUENCE_NUMBER of the sequence bank,
@@ -545,6 +556,13 @@ int main(void)
     run(10);
     check(channel >= 0 && (channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == 1,
           "C's pan moved by its channel's");
+    /* C's levels through the driver's table, which a pan keeps */
+    check(channel >= 0 &&
+              channel_word(channel, AFX_FIELD_DIRECT) >> 8 == DIRECT_C_PLAYED,
+          "C's direct level");
+    check(channel >= 0 &&
+              channel_word(channel, AFX_FIELD_DSP_SEND) == SEND_C_PLAYED,
+          "C's send");
     midi(2, 0xb0, 10, 64, 0);
     i = (int)afx_sfx_counts.dropped;
     midi(3, 0xb0, 0, BANK_NUMBER, 0);
@@ -558,6 +576,29 @@ int main(void)
     run(150);
     check(afx_sfx_counts.voices == 0 && channels_sounding() == 0,
           "every voice ends");
+
+    /* the port's effect level in the open: a note that starts sends
+     * nothing, and keeps that once the level comes back */
+    afx_sfx_port_effect(2, EFFECT_OPEN);
+    midi(2, 0x90, 48, 127, 2);
+    run(20);
+    channel = channel_of(address + SAMPLE_A, 0);
+    for (i = 0; channel >= 0 &&
+                channel_word(channel, AFX_FIELD_MIX) != (LEVEL_C << 8 | 0x20);
+         i++) {
+        channel = channel_of(address + SAMPLE_A, i + 1);
+    }
+    check(channel >= 0 && channel_word(channel, AFX_FIELD_DSP_SEND) ==
+                              (SEND_C_PLAYED & 0x0f),
+          "C sends nothing in the open");
+    afx_sfx_port_effect(2, 0);
+    run(10);
+    check(channel >= 0 && channel_word(channel, AFX_FIELD_DSP_SEND) ==
+                              (SEND_C_PLAYED & 0x0f),
+          "C keeps its send");
+    afx_sfx_port_stop(2);
+    run(150);
+    check(afx_sfx_counts.voices == 0, "C ends");
 
     /* the sequence sets port 2's channel 5 to program 1: two layers */
     check(afx_sfx_sequences_attach(SEQUENCE_BANK_NUMBER, sequences,
@@ -628,6 +669,21 @@ int main(void)
         check(channel_word(channel, AFX_FIELD_DIRECT) == direct &&
                   channel_word(channel, AFX_FIELD_PITCH) == pitch,
               "its pan and pitch back");
+    }
+    /* the port's effect level moves the flow's send lane: the open silences
+     * the send, and 0 gives it back as it was converted */
+    if (channel >= 0) {
+        check(channel_word(channel, AFX_FIELD_DSP_SEND) == SEND_C_PLAYED,
+              "the flow's send");
+        afx_sequences_effect(FLOW_PORT, EFFECT_OPEN);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_DSP_SEND) ==
+                  (SEND_C_PLAYED & 0x0f),
+              "the flow's send in the open");
+        afx_sequences_effect(FLOW_PORT, 0);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_DSP_SEND) == SEND_C_PLAYED,
+              "the flow's send back");
     }
     run(FLOW_TICKS + FLOW_RELEASE_TICKS + 100);
     check(!afx_sequences_playing(FLOW_PORT) &&
