@@ -756,13 +756,13 @@ tools/sh-elf/bin/sh-elf-gcc:
 
 # Pin upstream's headers, sources and license by their individual hashes,
 # and with them AGENTS.md, upstream's guide for coding agents, as the
-# commit below has them. That commit is three after v0.11.0's: two change
-# documents alone, and the third (#97) gives the second FIPR of
-# shz_vec3_dot3 the zero of its w lane in FR3. The guide is a document: the
-# library's objects come from source/sh4/ and GCC searches include/, so the
-# build reads no file at the pin's root. SH4ZAM may name a local checkout.
-# Fetch any file it cannot supply.
-SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/4fb8aa074384826069528b5c767720c008f88c80
+# commit below has them. That commit is past v0.11.0 and includes YZX Euler
+# rotations, shz_fipr(), vec2 perps, SH4 debug asserts, and scalar/complex
+# FMA optimizations. The guide is a document: the library's objects come from
+# source/sh4/ and GCC searches include/, so the build reads no file at the
+# pin's root. SH4ZAM may name a local checkout. Fetch any file it cannot
+# supply.
+SH4ZAM_AT := https://raw.githubusercontent.com/gyrovorbis/sh4zam/1707a39701429066c6eb5787d2dbe6670be27cb6
 # $(call copied,FROM,PATH) copies FROM to PATH where FROM holds the hash of
 # PATH's one line in tools/SHA256SUMS, and fails, writing nothing, where it
 # doesn't
