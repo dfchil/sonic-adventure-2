@@ -2,13 +2,11 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* faster: SH4ZAM's cross product in place of the shipped one */
+/* faster: ninja_zam.h's helper runs SH4ZAM's cross product inline */
+#undef njOuterProduct
 Float njOuterProduct(NJS_VECTOR *v1, NJS_VECTOR *v2, NJS_VECTOR *ov)
 {
-    shz_vec3_t out = shz_vec3_cross(zam_load_vec3(v1), zam_load_vec3(v2));
-
-    zam_store_vec3(ov, out);
-    return shz_vec3_magnitude(out);
+    return zam_njOuterProduct(v1, v2, ov);
 }
 #else
 /* clang-format off */

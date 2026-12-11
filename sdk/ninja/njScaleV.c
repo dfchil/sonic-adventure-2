@@ -2,8 +2,8 @@
 #include <ninja.h>
 
 #ifdef NONMATCHING
-/* faster: ninja_zam.h's helper runs the same twelve FMULs by SH4ZAM's scale.
- * ninja_zam.h has no njScaleV macro for an #undef to remove */
+/* faster: ninja_zam.h's helper runs the same twelve FMULs by SH4ZAM's scale */
+#undef njScaleV
 void njScaleV(NJS_MATRIX *m, NJS_VECTOR *v)
 {
     zam_njScaleV(m, v);
