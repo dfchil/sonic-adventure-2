@@ -396,10 +396,16 @@ class Compile(unittest.TestCase):
                           'build/dc/modules/stg13/b.o', 'build/dc/modules/stg13/b.s'])
 
     def test_defines_for_gcc_what_a_source_s_route_defines_for_shc_but_dreamcast(self):
+        eu_link = bytes([2]) * 64
+        eu_program = bytes([2]) * 64
         files = {**RELEASES, 'config/compilers.mk': COMPILERS + DEFINED,
+                 'config/regions.txt': (RELEASES['config/regions.txt']
+                                        + f'eu  2  EU  MK-51117-50  {hashlib.sha256(eu_link).hexdigest()}\n'),
+                 'config/eu-disc.sha256': f'{hashlib.sha256(eu_program).hexdigest()}  1ST_READ.BIN\n',
                  'SHA256SUMS': f'{"0" * 64}  build/link/1st_read/src/main.bin\n{"0" * 64}  orig/1ST_READ.BIN\n'}
         with stood_in(files) as root:
-            for given, defined in (((), []), (('REGION=jp',), []), (('REGION=us',), ['-DREGION=1'])):
+            for given, defined in (((), []), (('REGION=jp',), []), (('REGION=us',), ['-DREGION=1']),
+                                   (('REGION=eu',), ['-DREGION=2'])):
                 with self.subTest(given=given):
                     status, output = make(root, '-n', '-B', 'dc', SH_ELF, *given)
                     self.assertEqual(status, 0, output)
@@ -1706,12 +1712,18 @@ class Mac(unittest.TestCase):
 
 class Disc(unittest.TestCase):
     def test_builds_the_disc_of_the_release_region_names_from_a_gdi_or_an_extraction(self):
+        eu_link = bytes([2]) * 64
+        eu_program = bytes([2]) * 64
         files = {**IMAGES, **RELEASES,
+                 'config/regions.txt': (RELEASES['config/regions.txt']
+                                        + f'eu  2  EU  MK-51117-50  {hashlib.sha256(eu_link).hexdigest()}\n'),
+                 'config/eu-disc.sha256': f'{hashlib.sha256(eu_program).hexdigest()}  1ST_READ.BIN\n',
                  'SHA256SUMS': f'{"0" * 64}  build/link/1st_read/src/main.bin\n{"0" * 64}  orig/1ST_READ.BIN\n'}
         builders = (((), "tools/disc.py build/dc/manifest.txt 'orig'"),
                     (('DISC_FILES=files',), "tools/dc_extracted.py build/dc/manifest.txt 'files'"))
         with stood_in(files) as root:
-            for given, region in (((), ''), (('REGION=jp',), ''), (('REGION=us',), ' --region us')):
+            for given, region in (((), ''), (('REGION=jp',), ''), (('REGION=us',), ' --region us'),
+                                  (('REGION=eu',), ' --region eu')):
                 for source, builder in builders:
                     with self.subTest(given=given, source=source):
                         status, output = make(root, '-n', 'dc-disc', SH_ELF, *given, *source)
