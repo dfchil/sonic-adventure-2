@@ -356,11 +356,17 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
 {
     struct clip_vertex tri[CNK_TRI_CORNERS];
     struct clip_vertex strip[CNK_CLIP_VERTICES];
+#ifdef NONMATCHING
+    /* faster: omit dist_x, dist_y, inv_dist_x and inv_dist_y since they cancel
+     * between unprojection and reprojection; track near-plane side from ooz */
+    Bool beyond[CNK_TRI_CORNERS];
+#else
     /* @hack redundant: register on every local but tri and strip */
     register Float dist_x;
     register Float dist_y;
     register Float inv_dist_x;
     register Float inv_dist_y;
+#endif
     register Float cx;
     register Float cy;
     register Float t;
@@ -389,29 +395,52 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
     if (_nj_control_3d_flag_ & NJD_CONTROL_3D_DISABLE_NEAR_CLIP) {
         return sq;
     }
+#ifdef NONMATCHING
+    /* faster: omit the cancelling dist_x/dist_y reciprocals and replace all
+     * three 1/ooz FDIVs with SH4ZAM's sign-preserving shz_invf; decide which
+     * side of CNK_NEAR_Z each corner lies on directly from ooz (0 < ooz < 1)
+     * so an approximate reciprocal near 1 can never flip a corner's side */
+    cx = _nj_screen_.cx;
+    cy = _nj_screen_.cy;
+    beyond[0] = v0->ooz > 0.0F && v0->ooz < CNK_NEAR_OOZ;
+    tri[0].z = shz_invf(v0->ooz);
+    tri[0].inten = v0->inten;
+    tri[0].u = tu0;
+    tri[0].v = tv0;
+    tri[0].sx = v0->x;
+    tri[0].sy = v0->y;
+    tri[0].ooz = v0->ooz;
+    tri[0].x = (v0->x - cx) * tri[0].z;
+    tri[0].y = (v0->y - cy) * tri[0].z;
+    beyond[1] = v1->ooz > 0.0F && v1->ooz < CNK_NEAR_OOZ;
+    tri[1].z = shz_invf(v1->ooz);
+    tri[1].inten = v1->inten;
+    tri[1].u = tu1;
+    tri[1].v = tv1;
+    tri[1].sx = v1->x;
+    tri[1].sy = v1->y;
+    tri[1].ooz = v1->ooz;
+    tri[1].x = (v1->x - cx) * tri[1].z;
+    tri[1].y = (v1->y - cy) * tri[1].z;
+    beyond[2] = v2->ooz > 0.0F && v2->ooz < CNK_NEAR_OOZ;
+    tri[2].z = shz_invf(v2->ooz);
+    tri[2].inten = v2->inten;
+    tri[2].u = tu2;
+    tri[2].v = tv2;
+    tri[2].sx = v2->x;
+    tri[2].sy = v2->y;
+    tri[2].ooz = v2->ooz;
+    tri[2].x = (v2->x - cx) * tri[2].z;
+    tri[2].y = (v2->y - cy) * tri[2].z;
+#else
     /* @hack spelling: cx set ahead of inv_dist_x and cy ahead of
      * inv_dist_y, not both after them */
     dist_x = _nj_screen_.dist * _nj_scr_aspect_x_;
     dist_y = _nj_screen_.dist * _nj_scr_aspect_y_;
     cx = _nj_screen_.cx;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's reciprocal in place of FDIV, FSRRA of the square
-     * with the divisor's sign. njSetScreen's dist, and so the projection's
-     * scale, may be negative */
-    inv_dist_x = shz_invf(dist_x);
-#else
     inv_dist_x = 1.0F / dist_x;
-#endif
     cy = _nj_screen_.cy;
-#ifdef NONMATCHING
-    /* faster: SH4ZAM's FSRRA, as for x. the corners' depths below keep the
-     * exact division: each decides which side of CNK_NEAR_Z its corner lies
-     * on, and an approximate reciprocal of an ooz just under 1 can land on
-     * CNK_NEAR_Z */
-    inv_dist_y = shz_invf(dist_y);
-#else
     inv_dist_y = 1.0F / dist_y;
-#endif
     tri[0].z = 1.0F / v0->ooz;
     tri[0].inten = v0->inten;
     tri[0].u = tu0;
@@ -439,6 +468,7 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
     tri[2].ooz = v2->ooz;
     tri[2].x = (v2->x - cx) * tri[2].z * inv_dist_x;
     tri[2].y = (v2->y - cy) * tri[2].z * inv_dist_y;
+#endif
 
     n = 0;
     for (prev = CNK_TRI_CORNERS - 1, i = 0; i < CNK_TRI_CORNERS;
@@ -447,22 +477,24 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
          * of 1. t places that vertex on the edge, from 0 at prev to 1 at i */
         /* @hack spelling: the two tests negated and XORed, where
          * (tri[prev].z > CNK_NEAR_Z) != (tri[i].z > CNK_NEAR_Z) would do */
-        if (!(tri[prev].z > CNK_NEAR_Z) ^ !(tri[i].z > CNK_NEAR_Z)) {
 #ifdef NONMATCHING
+        /* faster: test the exact ooz-derived near-plane side */
+        if (beyond[prev] != beyond[i]) {
             /* faster: SH4ZAM's quotient, the dividend times FSRRA of the
              * divisor's square, 1 over the divisor's magnitude, in place of
              * FDIV. on an edge that crosses CNK_NEAR_Z the dividend and the
              * divisor share a sign, so t is the quotient of their
-             * magnitudes. the divisor's magnitude is at least 2^-23, the gap
-             * from 1 to the next float, and a depth past 2^64 gives a t of
-             * 0, as the shipped quotient all but does */
+             * magnitudes. tri[].x and tri[].y already hold dist_x/dist_y */
             t = shz_divf_fsrra(shz_fabsf(CNK_NEAR_Z - tri[prev].z),
                                tri[i].z - tri[prev].z);
+            x = cx + tri[prev].x + ((tri[i].x - tri[prev].x) * t);
+            y = cy + tri[prev].y + ((tri[i].y - tri[prev].y) * t);
 #else
+        if (!(tri[prev].z > CNK_NEAR_Z) ^ !(tri[i].z > CNK_NEAR_Z)) {
             t = (CNK_NEAR_Z - tri[prev].z) / (tri[i].z - tri[prev].z);
-#endif
             x = cx + ((tri[prev].x + ((tri[i].x - tri[prev].x) * t)) * dist_x);
             y = cy + ((tri[prev].y + ((tri[i].y - tri[prev].y) * t)) * dist_y);
+#endif
             /* @hack spelling: the fields stored as q steps down from x,
              * where stores to strip[n]'s fields would do */
             q = &strip[n].x;
@@ -501,7 +533,12 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
             }
             n++;
         }
+#ifdef NONMATCHING
+        /* faster: test the exact ooz-derived near-plane side */
+        if (beyond[i]) {
+#else
         if (tri[i].z > CNK_NEAR_Z) {
+#endif
             /* @hack spelling: the six fields below x copied as p and q step
              * down, where a copy of each field would do */
             q = &strip[n].x;

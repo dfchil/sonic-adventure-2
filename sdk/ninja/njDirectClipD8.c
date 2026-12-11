@@ -175,8 +175,16 @@ void njDirectNearClipSubD8(NJS_DIRECT_VERTEX_D8 *source, register Uint32 mask,
             previous_fields = (Float *)previous;
             current_channel = (Uint8 *)current + COLOR_ALPHA_BYTE;
             previous_channel += COLOR_ALPHA_BYTE;
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA reciprocal in place of FDIV; the edge
+             * corners straddle z = 1 so |1 - prev_z| / |cur_z - prev_z| keeps
+             * the exact sign of the ratio */
+            fraction = shz_fabsf(NEAR_Z - *previous_fields) *
+                       shz_invf_fsrra(*current_fields - *previous_fields);
+#else
             fraction = (NEAR_Z - *previous_fields) /
                        (*current_fields - *previous_fields);
+#endif
             ++previous_fields;
             ++current_fields;
             color = CHANNEL_AT(*previous_channel, *current_channel, fraction)
@@ -231,7 +239,13 @@ void njDirectNearClipSubD8(NJS_DIRECT_VERTEX_D8 *source, register Uint32 mask,
             ++emitted;
         }
         if (!current->behind) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA reciprocal in place of FDIV (current->z >=
+             * NEAR_Z > 0 so sign is always positive) */
+            inverse_z = shz_invf_fsrra(current->z);
+#else
             inverse_z = 1.0F / current->z;
+#endif
             if (emitted < SENT_AT_ONCE) {
                 queue += D8_VERTEX_WORDS;
                 *--queue = current->color;

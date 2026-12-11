@@ -118,6 +118,21 @@ struct clip_vertex {
     }
 /* load tri[k] from entry, with (tu, tv) as its texture coordinate where the
  * near clip takes one */
+#ifdef NONMATCHING
+/* faster: keep tri[].x and tri[].y scaled by dist_x and dist_y instead of
+ * dividing by them only to multiply back on the cut */
+#define LOAD_VERTEX(k, entry, tu, tv)                                          \
+    {                                                                          \
+        tri[k].sx = (entry)->x;                                                \
+        tri[k].sy = (entry)->y;                                                \
+        tri[k].ooz = (entry)->ooz;                                             \
+        tri[k].z = (entry)->z;                                                 \
+        tri[k].x = ((entry)->x - cx) * (entry)->z;                             \
+        tri[k].y = ((entry)->y - cy) * (entry)->z;                             \
+        NEAR_CLIP_COLOR(k, entry)                                              \
+        NEAR_CLIP_UV(k, entry, tu, tv)                                         \
+    }
+#else
 #define LOAD_VERTEX(k, entry, tu, tv)                                          \
     {                                                                          \
         tri[k].sx = (entry)->x;                                                \
@@ -129,11 +144,50 @@ struct clip_vertex {
         NEAR_CLIP_COLOR(k, entry)                                              \
         NEAR_CLIP_UV(k, entry, tu, tv)                                         \
     }
+#endif
 
 /* NEAR_CLIP_FACING's forms. DROP_BACK returns sq, having sent nothing, where
  * the triangle faces away. LIGHT_BY_FACING sets each tri[k]'s inten and spec as
  * an inten function for NJD_FST_DB strips sends them. where the triangle faces
  * away, it lights each corner from its entry's negated inten and spec */
+#ifdef NONMATCHING
+/* faster: scaled tri[].x and tri[].y multiply CNK_POINT_WINDING by
+ * dist^2 * aspect_x * aspect_y; multiply side by aspect_x * aspect_y to keep
+ * the winding sign for any aspect sign without dividing by dist_x or dist_y */
+#define DROP_BACK                                                              \
+    if (CNK_POINT_WINDING(&tri[0], &tri[1], &tri[2]) *                         \
+            ((_nj_scr_aspect_x_ * _nj_scr_aspect_y_) * side) >=                \
+        0.0F) {                                                                \
+        return sq;                                                             \
+    }
+#define LIGHT_BY_FACING                                                        \
+    if (CNK_POINT_WINDING(&tri[0], &tri[1], &tri[2]) *                         \
+            ((_nj_scr_aspect_x_ * _nj_scr_aspect_y_) * side) >=                \
+        0.0F) {                                                                \
+        tri[0].inten = ambient - v0->inten;                                    \
+        tri[1].inten = ambient - v1->inten;                                    \
+        tri[2].inten = ambient - v2->inten;                                    \
+        tri[0].spec = -v0->spec;                                               \
+        tri[1].spec = -v1->spec;                                               \
+        tri[2].spec = -v2->spec;                                               \
+    } else {                                                                   \
+        tri[0].inten = ambient + v0->inten;                                    \
+        tri[1].inten = ambient + v1->inten;                                    \
+        tri[2].inten = ambient + v2->inten;                                    \
+        tri[0].spec = v0->spec;                                                \
+        tri[1].spec = v1->spec;                                                \
+        tri[2].spec = v2->spec;                                                \
+    }                                                                          \
+    if (tri[0].inten < ambient) {                                              \
+        tri[0].inten = ambient;                                                \
+    }                                                                          \
+    if (tri[1].inten < ambient) {                                              \
+        tri[1].inten = ambient;                                                \
+    }                                                                          \
+    if (tri[2].inten < ambient) {                                              \
+        tri[2].inten = ambient;                                                \
+    }
+#else
 #define DROP_BACK                                                              \
     if (CNK_POINT_WINDING(&tri[0], &tri[1], &tri[2]) * side >= 0.0F) {         \
         return sq;                                                             \
@@ -163,6 +217,7 @@ struct clip_vertex {
     if (tri[2].inten < ambient) {                                              \
         tri[2].inten = ambient;                                                \
     }
+#endif
 
 /* dst, src0 and src1 are Floats that hold packed ARGB words' bits. set each
  * byte of dst t of the way from src0's byte to src1's, rounded toward 0 */
@@ -225,6 +280,15 @@ Uint32 *njCnkSimpleTextureNearClip(NJS_CNK_SIMPLE_BUF *v0,
 {
     struct clip_vertex tri[CNK_TRI_CORNERS];
     struct clip_vertex strip[CNK_CLIP_VERTICES];
+#ifdef NONMATCHING
+    /* faster: omit dist_x, dist_y, inv_dist_x and inv_dist_y since they
+     * algebraically cancel between unprojection and reprojection */
+    Float cx;
+    Float cy;
+    Float t;
+    Float x;
+    Float y;
+#else
     /* @hack redundant: register on every local but tri and strip */
     register Float dist_x;
     register Float dist_y;
@@ -235,6 +299,7 @@ Uint32 *njCnkSimpleTextureNearClip(NJS_CNK_SIMPLE_BUF *v0,
     register Float t;
     register Float x;
     register Float y;
+#endif
     NEAR_CLIP_LOCALS
     register Int i;
     register Int prev;
@@ -244,12 +309,18 @@ Uint32 *njCnkSimpleTextureNearClip(NJS_CNK_SIMPLE_BUF *v0,
         return sq;
     }
     NEAR_CLIP_START
+#ifdef NONMATCHING
+    /* faster: skip the two redundant 1/dist_x and 1/dist_y divisions */
+    cx = _nj_screen_.cx;
+    cy = _nj_screen_.cy;
+#else
     dist_x = _nj_screen_.dist * _nj_scr_aspect_x_;
     dist_y = _nj_screen_.dist * _nj_scr_aspect_y_;
     inv_dist_x = 1.0F / dist_x;
     inv_dist_y = 1.0F / dist_y;
     cx = _nj_screen_.cx;
     cy = _nj_screen_.cy;
+#endif
     LOAD_VERTEX(0, v0, tu0, tv0)
     LOAD_VERTEX(1, v1, tu1, tv1)
     LOAD_VERTEX(2, v2, tu2, tv2)
@@ -262,11 +333,21 @@ Uint32 *njCnkSimpleTextureNearClip(NJS_CNK_SIMPLE_BUF *v0,
         /* @hack spelling: the two tests negated and XORed, where
          * (tri[prev].z > CNK_NEAR_Z) != (tri[i].z > CNK_NEAR_Z) would do */
         if (!(tri[prev].z > CNK_NEAR_Z) ^ !(tri[i].z > CNK_NEAR_Z)) {
+#ifdef NONMATCHING
+            /* faster: SH4ZAM's FSRRA quotient in place of FDIV (on a crossing
+             * edge the numerator and denominator share a sign), and tri[].x/y
+             * already hold the dist_x/dist_y factors */
+            t = shz_divf_fsrra(shz_fabsf(CNK_NEAR_Z - tri[prev].z),
+                               tri[i].z - tri[prev].z);
+            x = cx + tri[prev].x + ((tri[i].x - tri[prev].x) * t);
+            y = cy + tri[prev].y + ((tri[i].y - tri[prev].y) * t);
+#else
             t = (CNK_NEAR_Z - tri[prev].z) / (tri[i].z - tri[prev].z);
             /* @hack spelling: the sx and sy of a vertex on the cut summed into
              * x and y first, where stores of the sums would do */
             x = cx + ((tri[prev].x + ((tri[i].x - tri[prev].x) * t)) * dist_x);
             y = cy + ((tri[prev].y + ((tri[i].y - tri[prev].y) * t)) * dist_y);
+#endif
             strip[n].sx = x;
             strip[n].sy = y;
             strip[n].ooz = CNK_NEAR_OOZ;
