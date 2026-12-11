@@ -141,6 +141,11 @@ void sea_draw(void)
     Float fade;
     Float swing;
     Float sum;
+#ifdef NONMATCHING
+    /* faster: reciprocals of each active wave's life hoisted out of the
+     * per-vertex-per-wave loop */
+    Float inv_life[SEA_WAVES];
+#endif
 
     /* @hack redundant: the chunk's first word kept in word, which nothing
      * reads before the next store */
@@ -156,6 +161,14 @@ void sea_draw(void)
      * and row1 = row + 1 would do */
     row1 = row;
     row0 = row1++;
+#ifdef NONMATCHING
+    /* faster: hoist reciprocal of each active wave's positive life out of the
+     * per-vertex-per-wave loop via FSRRA */
+    for (k = 0; k < count; k++) {
+        inv_life[k] =
+            waves[k].life > 0 ? shz_invf_fsrra((Float)waves[k].life) : 0.0F;
+    }
+#endif
     for (i = 0; i < side; i++) {
         r0 = row0 + i;
         if (r0 >= side) {
@@ -189,6 +202,15 @@ void sea_draw(void)
                  * where one expression would do */
                 angle = wave->rate;
                 angle *= age;
+#ifdef NONMATCHING
+                /* faster: multiply by hoisted inv_life[k] instead of dividing
+                 * per vertex per wave */
+                if (age >= 0 && age < wave->life) {
+                    fade = 1.0F - ((Float)age * inv_life[k]);
+                } else {
+                    fade = 0.0F;
+                }
+#else
                 if (age < 0) {
                     fade = 0.0F;
                 } else if (age < wave->life) {
@@ -196,6 +218,7 @@ void sea_draw(void)
                 } else {
                     fade = 0.0F;
                 }
+#endif
                 if (fade != 0.0F) {
 #ifdef NONMATCHING
                     /* faster: SH4ZAM's FSRRA quotient, where the console

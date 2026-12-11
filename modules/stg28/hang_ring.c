@@ -161,10 +161,18 @@ static void hang_ring_step_part(struct task *part)
 
     work->pos = ring_work->pos;
     njPushMatrixEx();
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused YZX rotation initialization replaces the unit load
+     * and three single turns (test_zam.TurnedUnitMatrices) */
+    shz_xmtrx_init_rotation_yzx_u16((Uint16)ring_work->ang.y,
+                                    (Uint16)ring_work->ang.z,
+                                    (Uint16)ring_work->ang.x);
+#else
     njUnitMatrix(NULL);
     njRotateY(NULL, ring_work->ang.y);
     njRotateZ(NULL, ring_work->ang.z);
     njRotateX(NULL, ring_work->ang.x);
+#endif
     njRotateZ(NULL, PART_ANGLE(part));
     current_matrix_angles_xzy(&work->ang.x, &work->ang.y, &work->ang.z);
     njPopMatrixEx();

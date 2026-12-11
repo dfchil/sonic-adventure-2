@@ -152,9 +152,16 @@ void mech_boss_smoke_points(struct mech_boss_smoke *smoke, NJS_POINT3 *points)
         struct angles ang;
 
         ang = smoke->ang;
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about y, z and x, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_yzx_u16((Uint16)ang.y, (Uint16)ang.z, (Uint16)ang.x);
+#else
         njRotateY(NULL, ang.y);
         njRotateZ(NULL, ang.z);
         njRotateX(NULL, ang.x);
+#endif
     }
     for (i = 0; i < smoke->count; i++) {
         NJS_POINT3 below;
