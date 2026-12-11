@@ -2924,8 +2924,7 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
 #ifdef NONMATCHING
                                 /* faster: reuse crossing fraction t */
-                                push.y =
-                                    last_local.y + (last.y * t) - local.y;
+                                push.y = last_local.y + (last.y * t) - local.y;
 #else
                                 push.y = last_local.y +
                                          ((last.y / last.x) *
@@ -2961,8 +2960,7 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
 #ifdef NONMATCHING
                                 /* faster: reuse crossing fraction t */
-                                push.y =
-                                    last_local.y + (last.y * t) - local.y;
+                                push.y = last_local.y + (last.y * t) - local.y;
 #else
                                 push.y = last_local.y +
                                          ((last.y / last.x) *
@@ -2999,8 +2997,7 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
 #ifdef NONMATCHING
                                 /* faster: reuse crossing fraction t */
-                                push.y =
-                                    last_local.y + (last.y * t) - local.y;
+                                push.y = last_local.y + (last.y * t) - local.y;
 #else
                                 push.y = last_local.y +
                                          ((last.y / last.z) *
@@ -3041,8 +3038,7 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
 #ifdef NONMATCHING
                                 /* faster: reuse crossing fraction t */
-                                push.y =
-                                    last_local.y + (last.y * t) - local.y;
+                                push.y = last_local.y + (last.y * t) - local.y;
 #else
                                 push.y = last_local.y +
                                          ((last.y / last.z) *
