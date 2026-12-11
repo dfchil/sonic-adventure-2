@@ -13,6 +13,38 @@
 /* the plane z = 0 of a zone's turned axes, where a ZONE_PLANE zone lies */
 static NJS_PLANE zone_plane = {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
 
+#ifdef NONMATCHING
+/* faster: inverse rigid transform of T(pos) * Rz(z) * Rx(x) * Ry(y) via
+ * Ry(-y) * Rx(-x) * Rz(-z) * (p - pos), avoiding XMTRX push/invert/pop */
+static __inline__ shz_vec3_t zone_to_local(shz_vec3_t diff,
+                                           const struct angles *ang)
+{
+#ifdef DREAMCAST
+    return shz_vec3_rotate_yxz_u16(diff, (Uint16)(-ang->y), (Uint16)(-ang->x),
+                                   (Uint16)(-ang->z));
+#else
+    shz_sincos_t sz = shz_sincosu16((Uint16)(-ang->z));
+    shz_sincos_t sx = shz_sincosu16((Uint16)(-ang->x));
+    shz_sincos_t sy = shz_sincosu16((Uint16)(-ang->y));
+    Float tx;
+    Float ty;
+    Float tz;
+
+    tx = (diff.x * sz.cos) - (diff.y * sz.sin);
+    ty = (diff.x * sz.sin) + (diff.y * sz.cos);
+    diff.x = tx;
+    diff.y = ty;
+    ty = (diff.y * sx.cos) - (diff.z * sx.sin);
+    tz = (diff.y * sx.sin) + (diff.z * sx.cos);
+    diff.y = ty;
+    diff.z = tz;
+    tx = (diff.x * sy.cos) + (diff.z * sy.sin);
+    tz = (diff.z * sy.cos) - (diff.x * sy.sin);
+    return shz_vec3_init(tx, diff.y, tz);
+#endif
+}
+#endif
+
 Bool point_in_sphere(struct shape_test *test)
 {
     NJS_VECTOR offset;
@@ -53,6 +85,34 @@ static Bool step_crosses_plane(struct shape_test *test)
     if (distance2 > corner2) {
         return FALSE;
     }
+#ifdef NONMATCHING
+    /* faster: transform prev and point to zone local space directly via
+     * shz_vec3_rotate_yxz_u16 without XMTRX push/invert/pop */
+    {
+        shz_vec3_t pos = shz_vec3_deref(test->pos);
+        shz_vec3_t prev_l = zone_to_local(
+            shz_vec3_sub(shz_vec3_deref(test->prev), pos), test->ang);
+        shz_vec3_t point_l = zone_to_local(
+            shz_vec3_sub(shz_vec3_deref(test->point), pos), test->ang);
+
+        if ((prev_l.z < 0.0F && point_l.z < 0.0F) ||
+            (prev_l.z > 0.0F && point_l.z > 0.0F)) {
+            return FALSE;
+        }
+        line.px = prev_l.x;
+        line.py = prev_l.y;
+        line.pz = prev_l.z;
+        line.vx = point_l.x - prev_l.x;
+        line.vy = point_l.y - prev_l.y;
+        line.vz = point_l.z - prev_l.z;
+        njDistanceL2PL(&line, &zone_plane, &crossing);
+        if (shz_fabsf(crossing.x) > test->scl->x ||
+            shz_fabsf(crossing.y) > test->scl->y) {
+            return FALSE;
+        }
+        return TRUE;
+    }
+#endif
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njTranslateV(NULL, test->pos);
@@ -119,6 +179,21 @@ Bool point_in_box(struct shape_test *test)
     if (distance2 > corner2) {
         return FALSE;
     }
+#ifdef NONMATCHING
+    /* faster: transform point to zone local space directly via
+     * shz_vec3_rotate_yxz_u16 without XMTRX push/invert/pop */
+    {
+        shz_vec3_t diff = shz_vec3_init(-offset.x, -offset.y, -offset.z);
+        shz_vec3_t local = zone_to_local(diff, test->ang);
+
+        if (shz_fabsf(local.x) > test->scl->x ||
+            shz_fabsf(local.y) > test->scl->y ||
+            shz_fabsf(local.z) > test->scl->z) {
+            return FALSE;
+        }
+        return TRUE;
+    }
+#endif
     njPushMatrix(NULL);
     njUnitMatrix(NULL);
     njTranslateV(NULL, test->pos);
