@@ -79,6 +79,13 @@ an AICAflow setup as they stand.
   `manatee.drv` 2.02.08's: it adds the channel's MIDI pan, less 64, to the
   MIDI pan the split's own stands for, keeps 48 to 79 in the middle and
   turns the rest into the chip's pan by its table.
+- The level is the driver's too. It multiplies the velocity by the split's
+  curve, the channel's volume times its expression, and what the split's
+  total level leaves of 256 into a linear level of 0 to 255, and turns that
+  into the chip's total level by its table at 0x4f70, about 17.6 dB for each
+  halving. A volume of 100, at which the game plays its effects, is 6.4 dB
+  down, and a split's total level of 20 2.6 dB, where taking them as the
+  chip's steps made them 20 and 7.5 dB.
 - A note-off mutes the flow's lane, which keys its channel off, so that the
   split's release sounds as the chip plays it. The voice stops once that
   release would have ended, and a split that doesn't loop stops once its
@@ -161,8 +168,9 @@ the kart races', are in `SONIC2`, packed as PRS files.
   playing, so the sound's slot in `src/sound/sound.c` stays taken until the
   game stops it, and isn't freed after one pass of the sound.
 - The port's volume (`sdMidiSetVol`) and the master volume set the flow's
-  gain: each step of the port's volume below 0 takes it 0.375 dB lower, and
-  each step of the master volume below 15 3 dB lower.
+  gain. The driver adds twice the port's volume to each voice's linear
+  level; the gain follows what that takes from a voice at the full level,
+  and each step of the master volume below 15 takes it 3 dB lower.
 - The port's pan (`sdMidiSetPan`) and pitch (`sdMidiSetPitch`) move the
   flow, as they move the port's voices in `manatee.drv` 2.02.08, the game's
   sound driver. `afx_mlt` puts each flow's channels on one AICAflow lane,

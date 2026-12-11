@@ -107,6 +107,13 @@
 #define TOTAL_MOST 255
 #define MASTER_STEP 8
 #define MASTER_MOST 15
+/* the linear level manatee.drv works a voice's total level out in, the
+ * shift that brings its product of velocity, loudness and total level to it,
+ * and the one that brings a volume times an expression to a loudness of 0 to
+ * 127 */
+#define LINEAR_MOST 255
+#define LINEAR_SHIFT 14
+#define LOUDNESS_SHIFT 7
 
 /* a sequence bank's header and a sequence's, and the events a sequence's
  * controls are read from: a note, whose first byte holds its channel and
@@ -264,18 +271,29 @@ static const uint32_t octave_steps[49] = {
     96785,  98193,  99621,  101070, 102540, 104032, 105545, 107080, 108638,
     110218, 111821, 113448, 115098, 116772, 118470, 120194, 121942, 123715,
     125515, 127341, 129193, 131072};
-/* the total level a velocity, volume or expression of 0 to 127 adds, for a
- * bank without curves: 46 for each halving below 127 */
-static const uint8_t falls[128] = {
-    255, 255, 255, 249, 229, 215, 203, 192, 183, 176, 169, 162, 157, 151, 146,
-    142, 137, 133, 130, 126, 123, 119, 116, 113, 111, 108, 105, 103, 100, 98,
-    96,  94,  91,  89,  87,  86,  84,  82,  80,  78,  77,  75,  73,  72,  70,
-    69,  67,  66,  65,  63,  62,  61,  59,  58,  57,  56,  54,  53,  52,  51,
-    50,  49,  48,  47,  45,  44,  43,  42,  41,  40,  40,  39,  38,  37,  36,
-    35,  34,  33,  32,  32,  31,  30,  29,  28,  27,  27,  26,  25,  24,  24,
-    23,  22,  21,  21,  20,  19,  19,  18,  17,  17,  16,  15,  15,  14,  13,
-    13,  12,  11,  11,  10,  10,  9,   8,   8,   7,   7,   6,   5,   5,   4,
-    4,   3,   3,   2,   2,   1,   1,   0};
+/* the chip's total level that manatee.drv sets for a voice's linear level
+ * of 0 to 255 (voice_mix): its table at 0x4f70, about 47 steps for each
+ * halving */
+static const uint8_t driver_totals[LINEAR_MOST + 1] = {
+    255, 251, 247, 243, 239, 235, 231, 227, 223, 219, 215, 209, 203, 197, 193,
+    187, 183, 179, 177, 173, 169, 165, 163, 159, 157, 153, 151, 149, 147, 145,
+    143, 141, 139, 137, 135, 133, 131, 129, 127, 125, 123, 122, 121, 119, 117,
+    116, 115, 113, 111, 110, 109, 108, 107, 105, 103, 102, 101, 100, 99,  98,
+    97,  96,  95,  94,  93,  92,  91,  90,  89,  88,  87,  86,  85,  84,  83,
+    82,  81,  80,  79,  78,  77,  77,  76,  76,  75,  74,  73,  72,  71,  71,
+    70,  70,  69,  68,  67,  66,  65,  65,  64,  64,  63,  62,  61,  61,  60,
+    60,  59,  59,  58,  58,  57,  56,  55,  55,  54,  54,  53,  53,  52,  52,
+    51,  51,  50,  50,  49,  49,  48,  48,  47,  47,  46,  46,  45,  45,  44,
+    44,  43,  43,  42,  42,  41,  41,  40,  40,  39,  39,  38,  38,  37,  37,
+    36,  36,  35,  35,  35,  34,  34,  34,  33,  33,  32,  32,  31,  31,  30,
+    30,  29,  29,  29,  28,  28,  28,  27,  27,  27,  26,  26,  26,  25,  25,
+    24,  24,  23,  23,  23,  22,  22,  22,  21,  21,  21,  20,  20,  20,  19,
+    19,  19,  18,  18,  18,  17,  17,  17,  16,  16,  16,  15,  15,  15,  14,
+    14,  14,  13,  13,  13,  13,  12,  12,  12,  12,  11,  11,  11,  10,  10,
+    10,  9,   9,   9,   8,   8,   8,   7,   7,   7,   7,   6,   6,   6,   6,
+    5,   5,   5,   5,   4,   4,   4,   4,   3,   3,   2,   2,   1,   1,   0,
+    0,
+};
 /* the runs of MIDI pans that pan_steps turns into each of the chip's steps
  * away from the middle */
 static const uint8_t pan_runs[PAN_STEPS] = {8, 8, 8, 4, 4, 4, 2, 2,
@@ -426,50 +444,56 @@ static int32_t voice_cents(const struct voice *voice)
            bend * range * CENTS_SEMITONE / BEND_MIDDLE;
 }
 
-/* the total level x of 0 to 127 adds by the bank's curve, or by falls for
- * a bank without curves */
-static int32_t level_fall(const struct programs *programs, uint32_t curve,
-                          int32_t x)
+/* x within 0 to 127 */
+static int32_t midi_value(int32_t x)
 {
-    int32_t level;
+    return x < 0 ? 0 : x > MIDI_MAX ? MIDI_MAX : x;
+}
 
-    if (x < 0) {
-        x = 0;
-    } else if (x > MIDI_MAX) {
-        x = MIDI_MAX;
-    }
+/* x, 0 to 127, by the bank's curve: x itself in a bank without curves */
+static int32_t curve_value(const struct programs *programs, uint32_t curve,
+                           int32_t x)
+{
+    x = midi_value(x);
     if (programs->curve_count == 0) {
-        return falls[x];
+        return x;
     }
     if (curve >= programs->curve_count) {
         curve = 0;
     }
-    level = programs->curves[curve * CURVE + (uint32_t)x];
-    /* a level past 127 would take the gain past full scale */
-    return 2 * (MIDI_MAX - (level > MIDI_MAX ? MIDI_MAX : level));
+    return programs->curves[curve * CURVE + (uint32_t)x];
 }
 
-/* level once add, in 255ths of the room between level and 255, is added */
-static int32_t level_add(int32_t level, int32_t add)
+int afx_sfx_driver_total(int linear)
 {
-    return level + add * (255 - level) / 255;
+    return driver_totals[linear < 0             ? 0
+                         : linear > LINEAR_MOST ? LINEAR_MOST
+                                                : linear];
 }
 
-/* the MIX word: the split's total level less the velocity by its curve, and
- * the channel's volume and expression by the bank's first, and the master
- * volume's fall */
+/* the MIX word, as manatee.drv sets it as a note starts and as the volume or
+ * expression moves (0x1460 and 0x25f8): the velocity by the split's curve,
+ * the channel's volume times its expression, and what the split's total
+ * level leaves of 256, multiplied to a linear level of 0 to 255, and the
+ * chip's total level for it by driver_totals. the driver keeps the product's
+ * low byte, which only a curve past 127 overflows. then the master volume's
+ * fall */
 static uint16_t voice_mix(const struct voice *voice)
 {
     const struct split *split = voice_split(voice);
     const struct channel *channel = &channels[voice->port][voice->channel];
-    int32_t total = split->mix >> MIX_TOTAL_SHIFT;
+    int32_t velocity =
+        curve_value(voice->programs, split->curve, voice->velocity);
+    int32_t loudness = ((midi_value(channel->volume) + 1) *
+                            (midi_value(channel->expression) + 1) -
+                        1) >>
+                       LOUDNESS_SHIFT;
+    int32_t room = TOTAL_MOST + 1 - (split->mix >> MIX_TOTAL_SHIFT);
+    int32_t linear =
+        (((velocity + 1) * (loudness + 1) * room - 1) >> LINEAR_SHIFT) &
+        LINEAR_MOST;
+    int32_t total = driver_totals[linear] + master_fall;
 
-    total = level_add(
-        total, level_fall(voice->programs, split->curve, voice->velocity));
-    total = level_add(total, level_fall(voice->programs, 0, channel->volume));
-    total =
-        level_add(total, level_fall(voice->programs, 0, channel->expression));
-    total += master_fall;
     if (total > TOTAL_MOST) {
         total = TOTAL_MOST;
     }

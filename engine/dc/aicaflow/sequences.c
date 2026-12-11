@@ -39,6 +39,8 @@
 #define MASTER_STEP 8
 #define MASTER_MOST 15
 #define GAIN_FULL 255
+/* a voice's linear level at its loudest (afx_sfx_driver_total) */
+#define LINEAR_FULL 255
 /* manatee.drv adds a port's pan to a voice's MIDI pan of 0 to 127, whose
  * middle is PAN_MIDDLE, and turns the sum into the chip's pan
  * (afx_sfx_pan_steps) */
@@ -113,10 +115,19 @@ static int gain_of(int fall)
     return gain_steps[fall % FALL_HALVES] >> (fall / FALL_HALVES);
 }
 
+/* the fall of the total level that the port's volume, below 0, gives a voice
+ * at the full linear level: manatee.drv adds twice the volume to a voice's
+ * linear level (afx_sfx_driver_total). a quieter voice falls further, which
+ * the flow's one gain can't follow, and a volume above 0 raises only those */
+static int volume_fall(int volume)
+{
+    return volume < 0 ? afx_sfx_driver_total(LINEAR_FULL + 2 * volume) : 0;
+}
+
 /* send the port's gain where it changed */
 static void port_gain(struct port *port)
 {
-    int fall = master_fall + (port->volume < 0 ? -port->volume : 0);
+    int fall = master_fall + volume_fall(port->volume);
     int gain = port->paused ? 0 : gain_of(fall);
 
     if (port->instance != 0 && gain != port->gain &&

@@ -55,7 +55,11 @@ enum {
     /* the release rate of A, and the key rate scaling that scales nothing */
     RELEASE_RATE = 24,
     KRS_NONE = 15,
+    /* C's total level, and the one manatee.drv plays it at: what the level
+     * leaves of 256 multiplies the note's linear level, which its table at
+     * 0x4f70 turns into the chip's */
     LEVEL_C = 0x20,
+    LEVEL_C_PLAYED = 10,
     LEVEL_FULL = 15,
     /* C's own pan: 5 steps right. its direct level and its send of
      * level 7 to the DSP's input 2, and those manatee.drv's table of levels
@@ -487,7 +491,14 @@ int main(void)
         run(10);
         check(channel_word(channel, AFX_FIELD_DIRECT) == 0x0f03, "A at 100");
         midi(0, 0xb0, 10, 0, 0);
-        check(channel_word(channel, AFX_FIELD_MIX) == 0x7e20, "A's volume");
+        /* the driver's table: a volume of 64 halves the linear level, 47
+         * steps of the total level, and the game's 100 is 17 */
+        check(channel_word(channel, AFX_FIELD_MIX) == 0x2f20, "A's volume");
+        midi(0, 0xb0, 7, 100, 0);
+        run(10);
+        check(channel_word(channel, AFX_FIELD_MIX) == 0x1120, "A at 100");
+        midi(0, 0xb0, 7, 64, 0);
+        run(10);
         afx_sfx_mono(1);
         run(10);
         check(channel_word(channel, AFX_FIELD_DIRECT) == 0x0f00, "A mono");
@@ -495,13 +506,13 @@ int main(void)
         /* the master volume: 3 dB, 8 steps of the total level, a step */
         afx_sfx_master(13);
         run(10);
-        check(channel_word(channel, AFX_FIELD_MIX) == 0x8e20, "A at master 13");
+        check(channel_word(channel, AFX_FIELD_MIX) == 0x3f20, "A at master 13");
         afx_sfx_master(0);
         run(10);
         check(channel_word(channel, AFX_FIELD_MIX) == 0xff20, "A at master 0");
         afx_sfx_master(15);
         run(10);
-        check(channel_word(channel, AFX_FIELD_MIX) == 0x7e20, "A at master 15");
+        check(channel_word(channel, AFX_FIELD_MIX) == 0x2f20, "A at master 15");
         midi(0, 0xe0, 0, 64, 0);
         midi(0, 0xb0, 10, 64, 0);
         midi(0, 0xb0, 7, 127, 0);
@@ -541,8 +552,8 @@ int main(void)
     run(20);
     check(afx_sfx_counts.steals == steals + 2, "two voices taken");
     channel = channel_of(address + SAMPLE_A, 0);
-    for (i = 0; channel >= 0 &&
-                channel_word(channel, AFX_FIELD_MIX) != (LEVEL_C << 8 | 0x20);
+    for (i = 0; channel >= 0 && channel_word(channel, AFX_FIELD_MIX) !=
+                                    (LEVEL_C_PLAYED << 8 | 0x20);
          i++) {
         channel = channel_of(address + SAMPLE_A, i + 1);
     }
@@ -583,8 +594,8 @@ int main(void)
     midi(2, 0x90, 48, 127, 2);
     run(20);
     channel = channel_of(address + SAMPLE_A, 0);
-    for (i = 0; channel >= 0 &&
-                channel_word(channel, AFX_FIELD_MIX) != (LEVEL_C << 8 | 0x20);
+    for (i = 0; channel >= 0 && channel_word(channel, AFX_FIELD_MIX) !=
+                                    (LEVEL_C_PLAYED << 8 | 0x20);
          i++) {
         channel = channel_of(address + SAMPLE_A, i + 1);
     }
