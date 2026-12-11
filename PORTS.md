@@ -83,7 +83,7 @@ Port-written GNU `asm` statements must disclose exactly what they read, write an
 
 ## SH4ZAM and the runtime
 
-The port pins [SH4ZAM at `4fb8aa0`](https://github.com/gyrovorbis/sh4zam/tree/4fb8aa074384826069528b5c767720c008f88c80) (v0.11.0 plus the `shz_vec3_dot3` stale-`FR3` fix, [#97](https://github.com/gyrovorbis/sh4zam/pull/97)). Make stages files under `tools/sh4zam/` from `SH4ZAM=dir` when hashes match or downloads them otherwise, preserving timestamps on unchanged files so repinning only rebuilds affected objects. GCC and GNU as compile the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
+The port pins [SH4ZAM at `1707a39`](https://github.com/gyrovorbis/sh4zam/tree/1707a39701429066c6eb5787d2dbe6670be27cb6) (v0.11.0 plus YZX Euler rotations, `shz_fipr()`, `shz_vec3_dot3` stale-`FR3` fix, and scalar/complex FMA optimizations). Make stages files under `tools/sh4zam/` from `SH4ZAM=dir` when hashes match or downloads them otherwise, preserving timestamps on unchanged files so repinning only rebuilds affected objects. GCC and GNU as compile the SH-4 backend unchanged, outside LTO, into `build/dc/sh4zam/libsh4zam.a`.
 
 Prefer SH4ZAM routines over custom inline assembly unless a hardware benchmark justifies an exception, and retain a precise routine only where a call site provably requires it.
 
