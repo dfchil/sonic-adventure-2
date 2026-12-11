@@ -733,7 +733,7 @@ static void mover_probe_stage(struct task *task)
                 scale = object->scl[2];
             }
             reach = scale * object->model->r;
-            if (distance > reach * reach) {
+            if (reach < 0.0F || distance > reach * reach) {
                 continue;
             }
 #else

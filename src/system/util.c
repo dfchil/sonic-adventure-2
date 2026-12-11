@@ -324,9 +324,29 @@ Angle angle_distance(Angle from, Angle to)
 Angle angle_unwrap(Angle from, Angle to)
 {
 #ifdef NONMATCHING
-    /* faster: shortest signed 16-bit delta directly instead of while-loop
-     * unwrapping by FULL_TURN (exact for all 16-bit angle inputs) */
-    return from + (Sint16)(to - from);
+    /* faster: shortest signed 16-bit delta directly for normalized 16-bit
+     * angles; preserve the loop for multi-turn inputs */
+    Angle difference;
+    Angle unwrapped;
+
+    if ((((Uint32)from | (Uint32)to) & ~(Uint32)(FULL_TURN - 1)) == 0U) {
+        return from + (Sint16)(to - from);
+    }
+    difference = angle_difference(from, to);
+    if (difference > 0) {
+        unwrapped = to;
+        while (from > unwrapped) {
+            unwrapped += FULL_TURN;
+        }
+    } else if (difference < 0) {
+        unwrapped = to;
+        while (from < unwrapped) {
+            unwrapped -= FULL_TURN;
+        }
+    } else {
+        unwrapped = from;
+    }
+    return unwrapped;
 #else
     Angle difference;
     Angle unwrapped;
@@ -594,9 +614,13 @@ Float float_wrap(Float value, Float period)
         return 0.0F;
     }
 #ifdef NONMATCHING
-    /* faster: SH4ZAM's shz_wrapf wraps into [0, period) via FSRRA reduction
-     * without FDIV */
-    return shz_wrapf(value, 0.0F, period);
+    /* faster: SH4ZAM's shz_wrapf wraps positive periods into [0, period) via
+     * FSRRA reduction without FDIV; negative periods keep the original
+     * (period, 0] formula */
+    if (period > 0.0F) {
+        return shz_wrapf(value, 0.0F, period);
+    }
+    return value - (floorf(value / period) * period);
 #else
     return value - (floorf(value / period) * period);
 #endif
@@ -2390,8 +2414,8 @@ static void jiggle_ease(Float *to, Float *target, struct jiggle *jiggle,
     jiggle->phase++;
     for (count = jiggle->vertex_count; count > 0; count--) {
 #ifdef NONMATCHING
-        /* faster: SH4ZAM's shz_vec3_lerp blends with FMAC in 3 ops instead of
-         * 6 multiplies and 3 adds */
+        /* faster: SH4ZAM's shz_vec3_lerp blends with 3 subtractions and 3
+         * FMACs instead of 6 multiplies and 3 adds */
         shz_vec3_deref(to) =
             shz_vec3_lerp(shz_vec3_deref(to), shz_vec3_deref(target), rest);
         target += VERTEX_FLOATS;
@@ -2728,6 +2752,8 @@ static void jiggle_chain(Float *from, Float *to, struct jiggle *jiggle,
         from += NORMAL_FLOATS;
         if (y < 0.0F) {
             y = 0.0F;
+        } else if (y > (Float)(JIGGLE_CHAIN_POINTS - 1)) {
+            y = (Float)(JIGGLE_CHAIN_POINTS - 1);
         }
         lo = (int)y;
         part = y - (Float)lo;

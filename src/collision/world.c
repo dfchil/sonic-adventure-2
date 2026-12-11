@@ -1433,8 +1433,10 @@ static void world_land_list_drawn(void)
      * in the step would do */
     for (; left--; entry++) {
 #ifdef NONMATCHING
-        /* faster: prefetch two 32-byte land entries ahead in the array */
-        SHZ_PREFETCH(entry + 2);
+        /* faster: prefetch two 32-byte land entries ahead while in bounds */
+        if (left >= 2) {
+            SHZ_PREFETCH(entry + 2);
+        }
 #endif
         if (entry->blocks != 0 && (blocks & entry->blocks) == 0) {
             continue;
@@ -1608,8 +1610,11 @@ void world_list_near(Float x, Float y, Float z, Float radius)
         for (entry = world_near_land, count = world_near_land_count; count > 0;
              entry++, count--) {
 #ifdef NONMATCHING
-            /* faster: prefetch two 32-byte land entries ahead in the array */
-            SHZ_PREFETCH(entry + 2);
+            /* faster: prefetch two 32-byte land entries ahead while in bounds
+             */
+            if (count > 2) {
+                SHZ_PREFETCH(entry + 2);
+            }
 #endif
             if (!(entry->flags & LAND_COLLIDES)) {
                 continue;
@@ -1825,8 +1830,11 @@ added_done:
         }
         for (; count > 0; entry++, count--) {
 #ifdef NONMATCHING
-            /* faster: prefetch two 32-byte land entries ahead in the array */
-            SHZ_PREFETCH(entry + 2);
+            /* faster: prefetch two 32-byte land entries ahead while in bounds
+             */
+            if (count > 2) {
+                SHZ_PREFETCH(entry + 2);
+            }
 #endif
             if (!(entry->flags & LAND_COLLIDES)) {
                 continue;

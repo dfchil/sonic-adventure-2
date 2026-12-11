@@ -503,7 +503,8 @@ Float path_find_nearest(struct path *path, NJS_POINT3 *pos, NJS_POINT3 *nearest,
     }
 #ifdef NONMATCHING
     /* faster: compare squared segment distances via point_segment_distance2
-     * across all segments and take one shz_sqrtf on the winning segment */
+     * across all segments so no square root runs on losing segments (only on
+     * the winning segment, plus along when requested) */
     {
         NJS_LINE segment;
         NJS_POINT3 on;
@@ -551,7 +552,7 @@ Float path_find_nearest(struct path *path, NJS_POINT3 *pos, NJS_POINT3 *nearest,
 
                 up_point++;
                 to = i != 1 ? &up_point->pos
-                            : &((struct path_point *)path->points)->pos;
+                            : &((struct path_up_point *)path->points)->pos;
                 segment.px = from->x;
                 segment.py = from->y;
                 segment.pz = from->z;

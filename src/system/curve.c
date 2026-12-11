@@ -166,34 +166,35 @@ void curve_evaluate(struct curve *curve, Float place)
         const char *k1;
         const char *k2;
         const char *k3;
+        int n = curve->count;
+        int i0;
+        int i1;
+        int i2;
+        int i3;
         int off;
 
+        if (n <= 0) {
+            return;
+        }
         key = (int)place;
         if (place < (Float)key) {
             key--;
         }
         weights = curve_weights[curve->kind][(int)((place - key) * STEPS)];
-        if (key == 0) {
-            k0 = keys_base + ((curve->count - 1) * size);
-            k1 = keys_base;
-            k2 = keys_base + size;
-            k3 = keys_base + (2 * size);
-        } else if (key == curve->count - 2) {
-            k0 = keys_base + ((key - 1) * size);
-            k1 = keys_base + (key * size);
-            k2 = keys_base + ((key + 1) * size);
-            k3 = keys_base;
-        } else if (key == curve->count - 1) {
-            k0 = keys_base + ((key - 1) * size);
-            k1 = keys_base + (key * size);
-            k2 = keys_base;
-            k3 = keys_base + size;
-        } else {
-            k0 = keys_base + ((key - 1) * size);
-            k1 = keys_base + (key * size);
-            k2 = keys_base + ((key + 1) * size);
-            k3 = keys_base + ((key + 2) * size);
+        if (key < 0 || key >= n) {
+            key %= n;
+            if (key < 0) {
+                key += n;
+            }
         }
+        i1 = key;
+        i0 = i1 == 0 ? n - 1 : i1 - 1;
+        i2 = i1 + 1 < n ? i1 + 1 : 0;
+        i3 = i2 + 1 < n ? i2 + 1 : 0;
+        k0 = keys_base + (i0 * size);
+        k1 = keys_base + (i1 * size);
+        k2 = keys_base + (i2 * size);
+        k3 = keys_base + (i3 * size);
         format = curve->format;
         out = curve->out;
         for (i = 0; i < count; format++, i++) {

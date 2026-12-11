@@ -266,7 +266,7 @@ Uint32 texture_anim_blend(NJS_CNK_MODEL *model, struct texture_anim *anim,
     int count = *data++;
     int keys = *data++;
 #ifdef NONMATCHING
-    /* faster: the fixed-point helper owns the loop cursors and weight */
+    /* faster: texture_anim_blend_keys owns the loop cursors and weight */
     Uint32 key;
     Float fraction;
 #else
@@ -337,7 +337,7 @@ static Uint32 texture_anim_blend_lengths(NJS_CNK_MODEL *model,
     int count = *data++;
     int keys = *data++;
 #ifdef NONMATCHING
-    /* faster: the fixed-point helper owns the loop cursors and weight */
+    /* faster: texture_anim_blend_keys owns the loop cursors and weight */
     int j;
     Uint32 key;
     Float sum;

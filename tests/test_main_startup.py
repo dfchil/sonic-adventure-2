@@ -45,13 +45,13 @@ class MainStartup(unittest.TestCase):
                 'game',
                 'int game_data = 7, game_bss;\n'
                 'int _nj_current_matrix_ptr_;\n'
-                'char matrix_stack[64] __attribute__((aligned(32), section(".bss.matrix_stack")));\n')
+                'char matrix_stack[8192] __attribute__((aligned(32), section(".bss.matrix_stack")));\n')
             compile_member(
                 'sdk',
                 'int sdk_data = 11, sdk_bss;\n'
                 'char ovg_libhdl[32] __attribute__((used, section(".resident.libhdl"))) = {1};\n')
             assemble('code',
-                     '.section .text.hot_fn,"ax"\n.global _hot_fn\n_hot_fn:\nrts\nnop\n'
+                     '.section .text.hot.hot_fn,"ax"\n.global _hot_fn\n_hot_fn:\nrts\nnop\n'
                      '.section .text.unlikely.cold_fn,"ax"\n.global _cold_fn\n_cold_fn:\nrts\nnop\n')
             ld = TOOLS / 'sh-elf-ld'
             run(ld, '-EL', '-r', '-T', CONFIG / 'storage.ld', '-o', 'storage.o',
@@ -94,15 +94,20 @@ class MainStartup(unittest.TestCase):
                 self.assertEqual(starts['B32'] & 0x3fff, 0x2000)
                 self.assertEqual(symbols['_matrix_stack'], starts['B32'])
                 for symbol in ('_game_bss', '_sdk_bss'):
-                    self.assertTrue(starts['B32'] + 64 <= symbols[symbol] < ends['B32'], symbol)
+                    self.assertTrue(starts['B32'] + 0x2000 <= symbols[symbol] < ends['B32'], symbol)
                 self.assertEqual((starts['BSG'], ends['BSG'], starts['BSG32'], ends['BSG32']),
                                  (ends['B32'],) * 4)
-                self.assertLess(symbols['_hot_fn'], symbols['_cold_fn'])
                 relative = {n: a - base for n, a in symbols.items() if n.startswith(('__startof_', '__endof_'))}
                 if previous:
                     self.assertEqual(relative, previous)
                 previous = relative
             run(ld, '-EL', '--no-warn-rwx-segments', '-T', CONFIG / 'image.ld', '-o', 'resident.elf', 'layout.o')
+            resident_symbols = {
+                v[0]: int(v[2], 16)
+                for line in run(TOOLS / 'sh-elf-nm', '-P', 'resident.elf').splitlines()
+                if len(v := line.split()) >= 3
+            }
+            self.assertLess(resident_symbols['_hot_fn'], resident_symbols['_cold_fn'])
             run(TOOLS / 'sh-elf-objcopy', '-O', 'binary', '-j', '.resident_header',
                 'resident.elf', 'resident_header.bin')
             header_bytes = (work / 'resident_header.bin').read_bytes()

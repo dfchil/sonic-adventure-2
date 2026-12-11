@@ -247,10 +247,12 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                             const Float *src_n = src + _nj_cnk_shape_n_ini_;
 
                             for (i = 0; i < count; i++) {
-                                SHZ_PREFETCH(p0 + 8);
-                                SHZ_PREFETCH(p1 + 8);
-                                SHZ_PREFETCH(p2 + 8);
-                                SHZ_PREFETCH(p3 + 8);
+                                if (count - i > 2) {
+                                    SHZ_PREFETCH(p0 + 8);
+                                    SHZ_PREFETCH(p1 + 8);
+                                    SHZ_PREFETCH(p2 + 8);
+                                    SHZ_PREFETCH(p3 + 8);
+                                }
                                 shape_eval_spline(pw, p0, p1, p2, p3, points);
                                 p0 += SHAPE_VECTOR;
                                 p1 += SHAPE_VECTOR;
@@ -266,10 +268,12 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                             }
                         } else {
                             for (i = 0; i < count; i++) {
-                                SHZ_PREFETCH(p0 + 8);
-                                SHZ_PREFETCH(p1 + 8);
-                                SHZ_PREFETCH(p2 + 8);
-                                SHZ_PREFETCH(p3 + 8);
+                                if (count - i > 2) {
+                                    SHZ_PREFETCH(p0 + 8);
+                                    SHZ_PREFETCH(p1 + 8);
+                                    SHZ_PREFETCH(p2 + 8);
+                                    SHZ_PREFETCH(p3 + 8);
+                                }
                                 shape_eval_spline(pw, p0, p1, p2, p3, points);
                                 p0 += SHAPE_VECTOR;
                                 p1 += SHAPE_VECTOR;
@@ -285,10 +289,12 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                         const Float *src_n = src + _nj_cnk_shape_n_ini_;
 
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
-                            SHZ_PREFETCH(p2 + 8);
-                            SHZ_PREFETCH(p3 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                                SHZ_PREFETCH(p2 + 8);
+                                SHZ_PREFETCH(p3 + 8);
+                            }
                             shape_eval_spline(pw, p0, p1, p2, p3, points);
                             p0 += SHAPE_VECTOR;
                             p1 += SHAPE_VECTOR;
@@ -301,10 +307,12 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                         }
                     } else {
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
-                            SHZ_PREFETCH(p2 + 8);
-                            SHZ_PREFETCH(p3 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                                SHZ_PREFETCH(p2 + 8);
+                                SHZ_PREFETCH(p3 + 8);
+                            }
                             shape_eval_spline(pw, p0, p1, p2, p3, points);
                             p0 += SHAPE_VECTOR;
                             p1 += SHAPE_VECTOR;
@@ -392,8 +400,10 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                         const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
 
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shz_vec3_deref(points) = shz_vec3_deref(src_v);
                             points += step;
                             src_v += step;
@@ -407,8 +417,10 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                         }
                     } else {
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shz_vec3_deref(points) = shz_vec3_deref(src_v);
                             points += step;
                             src_v += step;
@@ -477,18 +489,22 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                         const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
 
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
-                            SHZ_PREFETCH(p2 + 8);
-                            SHZ_PREFETCH(p3 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                                SHZ_PREFETCH(p2 + 8);
+                                SHZ_PREFETCH(p3 + 8);
+                            }
                             shape_eval_spline(pw, p0, p1, p2, p3, points);
                             p0 += SHAPE_VECTOR;
                             p1 += SHAPE_VECTOR;
                             p2 += SHAPE_VECTOR;
                             p3 += SHAPE_VECTOR;
                             points += step;
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shape_eval_normal(n0, n1, normal_t, normals);
                             n0 += SHAPE_VECTOR;
                             n1 += SHAPE_VECTOR;
@@ -499,18 +515,22 @@ void njCnkSimpleShapeSplinePoint(NJS_CNK_OBJECT *object)
                         }
                     } else {
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
-                            SHZ_PREFETCH(p2 + 8);
-                            SHZ_PREFETCH(p3 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                                SHZ_PREFETCH(p2 + 8);
+                                SHZ_PREFETCH(p3 + 8);
+                            }
                             shape_eval_spline(pw, p0, p1, p2, p3, points);
                             p0 += SHAPE_VECTOR;
                             p1 += SHAPE_VECTOR;
                             p2 += SHAPE_VECTOR;
                             p3 += SHAPE_VECTOR;
                             points += step;
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shape_eval_normal(n0, n1, normal_t, normals);
                             n0 += SHAPE_VECTOR;
                             n1 += SHAPE_VECTOR;
@@ -705,8 +725,10 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                             const Float *src_n = src + _nj_cnk_shape_n_ini_;
 
                             for (i = 0; i < count; i++) {
-                                SHZ_PREFETCH(p0 + 8);
-                                SHZ_PREFETCH(p1 + 8);
+                                if (count - i > 2) {
+                                    SHZ_PREFETCH(p0 + 8);
+                                    SHZ_PREFETCH(p1 + 8);
+                                }
                                 shz_vec3_deref(points) =
                                     shz_vec3_lerp(shz_vec3_deref(p0),
                                                   shz_vec3_deref(p1), point_t);
@@ -722,8 +744,10 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                             }
                         } else {
                             for (i = 0; i < count; i++) {
-                                SHZ_PREFETCH(p0 + 8);
-                                SHZ_PREFETCH(p1 + 8);
+                                if (count - i > 2) {
+                                    SHZ_PREFETCH(p0 + 8);
+                                    SHZ_PREFETCH(p1 + 8);
+                                }
                                 shz_vec3_deref(points) =
                                     shz_vec3_lerp(shz_vec3_deref(p0),
                                                   shz_vec3_deref(p1), point_t);
@@ -739,8 +763,10 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                         const Float *src_n = src + _nj_cnk_shape_n_ini_;
 
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                            }
                             shz_vec3_deref(points) =
                                 shz_vec3_lerp(shz_vec3_deref(p0),
                                               shz_vec3_deref(p1), point_t);
@@ -753,8 +779,10 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                         }
                     } else {
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                            }
                             shz_vec3_deref(points) =
                                 shz_vec3_lerp(shz_vec3_deref(p0),
                                               shz_vec3_deref(p1), point_t);
@@ -838,8 +866,10 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                         const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
 
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shz_vec3_deref(points) = shz_vec3_deref(src_v);
                             points += step;
                             src_v += step;
@@ -853,8 +883,10 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                         }
                     } else {
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shz_vec3_deref(points) = shz_vec3_deref(src_v);
                             points += step;
                             src_v += step;
@@ -921,16 +953,20 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                         const Sint32 *src_c = csrc + _nj_cnk_shape_c_ini_;
 
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                            }
                             shz_vec3_deref(points) =
                                 shz_vec3_lerp(shz_vec3_deref(p0),
                                               shz_vec3_deref(p1), point_t);
                             p0 += SHAPE_VECTOR;
                             p1 += SHAPE_VECTOR;
                             points += step;
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shape_eval_normal(n0, n1, normal_t, normals);
                             n0 += SHAPE_VECTOR;
                             n1 += SHAPE_VECTOR;
@@ -941,16 +977,20 @@ void njCnkSimpleShapeLinearPoint(NJS_CNK_OBJECT *object)
                         }
                     } else {
                         for (i = 0; i < count; i++) {
-                            SHZ_PREFETCH(p0 + 8);
-                            SHZ_PREFETCH(p1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(p0 + 8);
+                                SHZ_PREFETCH(p1 + 8);
+                            }
                             shz_vec3_deref(points) =
                                 shz_vec3_lerp(shz_vec3_deref(p0),
                                               shz_vec3_deref(p1), point_t);
                             p0 += SHAPE_VECTOR;
                             p1 += SHAPE_VECTOR;
                             points += step;
-                            SHZ_PREFETCH(n0 + 8);
-                            SHZ_PREFETCH(n1 + 8);
+                            if (count - i > 2) {
+                                SHZ_PREFETCH(n0 + 8);
+                                SHZ_PREFETCH(n1 + 8);
+                            }
                             shape_eval_normal(n0, n1, normal_t, normals);
                             n0 += SHAPE_VECTOR;
                             n1 += SHAPE_VECTOR;

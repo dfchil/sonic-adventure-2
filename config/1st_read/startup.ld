@@ -88,14 +88,18 @@ SECTIONS
           .bss._nj_cnk_* .bss.nj_lights_*)
         . = ALIGN(4);
         __endof_B = .;
-        /* Place matrix_stack on the odd 8 KiB half of the 16 KiB O-cache
+        /* Place matrix_stack alone on the odd 8 KiB half of the 16 KiB O-cache
            (sets 256..511), disjoint from hot Ninja globals in sets 0..255. */
         . = __startof_$G0 + 0x2000;
         __startof_B32 = .;
-        *(B32 .resident.matrix .bss.matrix_stack .bss.matrix_stack.*)
+        *(.resident.matrix .bss.matrix_stack .bss.matrix_stack.*)
         _resident_matrix_end = .;
+        . = ALIGN(32);
+        *(B32)
         . = ALIGN(4);
-        *(B .bss .bss.* .sbss .sbss.* .gnu.linkonce.b.* .gnu.linkonce.sb.* COMMON BSG BSG32)
+        *(B .bss .bss.* .sbss .sbss.* .gnu.linkonce.b.* .gnu.linkonce.sb.* COMMON BSG)
+        . = ALIGN(32);
+        *(BSG32)
         . = ALIGN(4);
         __endof_B32 = .;
         __startof_BSG = .;
@@ -108,7 +112,7 @@ ASSERT(_START_SYS == __startof_DSGLH && _ovg_libhdl == _START_SYS + 64 &&
        __endof_DSGLH == _ovg_libhdl + 32 && __endof_DSGLE == __startof_DSGLE + 32,
        "Resident library handle must lie between its startup records")
 ASSERT(__startof_D < __startof_D32, "Resident initialized data missing")
-ASSERT(__startof_B < __endof_B32 && _resident_matrix_end > __startof_B32,
-       "Resident BSS or matrix stack missing")
+ASSERT(__startof_B < __endof_B32 && _resident_matrix_end == __startof_B32 + 0x2000,
+       "Resident BSS or 8 KiB matrix stack missing")
 ASSERT(__endof_R32 == __startof_R && __endof_RSG32 == __startof_RSG,
        "Resident initialized data must run in place")

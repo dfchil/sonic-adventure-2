@@ -478,15 +478,13 @@ Uint32 *njCnkEasyTextureNearClip(NJS_CNK_EASY_BUF *v0, NJS_CNK_EASY_BUF *v1,
         /* @hack spelling: the two tests negated and XORed, where
          * (tri[prev].z > CNK_NEAR_Z) != (tri[i].z > CNK_NEAR_Z) would do */
 #ifdef NONMATCHING
-        /* faster: test the exact ooz-derived near-plane side */
+        /* faster: test the exact ooz-derived near-plane side and compute t from
+         * the exact reciprocal depths so endpoints near CNK_NEAR_OOZ never
+         * collapse to 0/0 after approximate 1/ooz reconstruction. tri[].x and
+         * tri[].y already hold dist_x/dist_y */
         if (beyond[prev] != beyond[i]) {
-            /* faster: SH4ZAM's quotient, the dividend times FSRRA of the
-             * divisor's square, 1 over the divisor's magnitude, in place of
-             * FDIV. on an edge that crosses CNK_NEAR_Z the dividend and the
-             * divisor share a sign, so t is the quotient of their
-             * magnitudes. tri[].x and tri[].y already hold dist_x/dist_y */
-            t = shz_divf_fsrra(shz_fabsf(CNK_NEAR_Z - tri[prev].z),
-                               tri[i].z - tri[prev].z);
+            t = (tri[i].ooz * (tri[prev].ooz - CNK_NEAR_OOZ)) /
+                (CNK_NEAR_OOZ * (tri[prev].ooz - tri[i].ooz));
             x = cx + tri[prev].x + ((tri[i].x - tri[prev].x) * t);
             y = cy + tri[prev].y + ((tri[i].y - tri[prev].y) * t);
 #else

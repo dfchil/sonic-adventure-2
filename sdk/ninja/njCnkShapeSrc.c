@@ -167,30 +167,37 @@ void njCnkInterpolatesColor(NJS_COLOR *c1, NJS_COLOR *c2, NJS_COLOR *out,
                             Float rate)
 {
 #ifdef NONMATCHING
-    /* faster: 8-bit fixed-point SWAR lerp (c1 * (256 - w) + c2 * w) >> 8
-     * replaces 8 int<->float conversions per vertex */
-    Sint32 wi = (Sint32)(rate * 256.0F);
-    Uint32 w;
-    Uint32 w1;
-    Uint32 rb;
-    Uint32 ag;
+    /* faster: 8-bit fixed-point SWAR lerp (c1 * (256 - w) + c2 * w) >> 8 for
+     * rates in [0, 1] replaces 8 int<->float conversions per vertex; rates
+     * outside [0, 1] keep the scalar weighted sum */
+    if (rate >= 0.0F && rate <= 1.0F) {
+        Uint32 w = (Uint32)(rate * 256.0F);
+        Uint32 w1 = 256U - w;
+        Uint32 rb = ((((c1->color & 0x00ff00ffU) * w1) +
+                      ((c2->color & 0x00ff00ffU) * w)) >>
+                     8) &
+                    0x00ff00ffU;
+        Uint32 ag = ((((c1->color >> 8) & 0x00ff00ffU) * w1) +
+                     (((c2->color >> 8) & 0x00ff00ffU) * w)) &
+                    0xff00ff00U;
 
-    if (wi < 0) {
-        w = 0U;
-    } else if (wi > 256) {
-        w = 256U;
+        out->color = ag | rb;
     } else {
-        w = (Uint32)wi;
+        Float rest = 1.0F - rate;
+        Uint32 a =
+            (Uint32)(((Float)((c1->color >> ALPHA_SHIFT) & 0xff) * rest) +
+                     ((Float)((c2->color >> ALPHA_SHIFT) & 0xff) * rate));
+        Uint32 r = (Uint32)(((Float)((c1->color >> RED_SHIFT) & 0xff) * rest) +
+                            ((Float)((c2->color >> RED_SHIFT) & 0xff) * rate));
+        Uint32 g =
+            (Uint32)(((Float)((c1->color >> GREEN_SHIFT) & 0xff) * rest) +
+                     ((Float)((c2->color >> GREEN_SHIFT) & 0xff) * rate));
+        Uint32 b = (Uint32)(((Float)((c1->color >> BLUE_SHIFT) & 0xff) * rest) +
+                            ((Float)((c2->color >> BLUE_SHIFT) & 0xff) * rate));
+
+        out->color = ((a & 0xff) << ALPHA_SHIFT) | ((r & 0xff) << RED_SHIFT) |
+                     ((g & 0xff) << GREEN_SHIFT) | ((b & 0xff) << BLUE_SHIFT);
     }
-    w1 = 256U - w;
-    rb =
-        ((((c1->color & 0x00ff00ffU) * w1) + ((c2->color & 0x00ff00ffU) * w)) >>
-         8) &
-        0x00ff00ffU;
-    ag = ((((c1->color >> 8) & 0x00ff00ffU) * w1) +
-          (((c2->color >> 8) & 0x00ff00ffU) * w)) &
-         0xff00ff00U;
-    out->color = ag | rb;
 #else
     Uint32 a;
     Uint32 r;

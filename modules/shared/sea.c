@@ -227,9 +227,7 @@ void sea_draw(void)
                      * divisor is 1 or more, and a vertex's distance from a
                      * wave in the stage keeps it far below 2^64. the swing
                      * only lifts and tints the drawn sea, so FSRRA's error
-                     * of about 2^-20 moves no play. fade keeps its divide:
-                     * its test of 0 decides whether the wave lifts the
-                     * vertex at all */
+                     * of about 2^-20 moves no play */
                     swing = shz_divf_fsrra(njSin(angle) * fade,
                                            1.0F + (dist * sea_wave_falloff));
 #else

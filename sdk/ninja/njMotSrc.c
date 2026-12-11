@@ -730,10 +730,12 @@ static void spline_shape(NJS_OBJECT *object)
                 Float *dst = point_buf;
 
                 for (i = 0; i < nbpoint; i++) {
-                    SHZ_PREFETCH(p0 + 8);
-                    SHZ_PREFETCH(p1 + 8);
-                    SHZ_PREFETCH(p2 + 8);
-                    SHZ_PREFETCH(p3 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                    }
                     shz_vec3_deref(dst) = shz_vec4_dot3(
                         pw, shz_vec4_init(p0[0], p1[0], p2[0], p3[0]),
                         shz_vec4_init(p0[1], p1[1], p2[1], p3[1]),
@@ -773,10 +775,12 @@ static void spline_shape(NJS_OBJECT *object)
                     shz_vec3_t blend;
                     Float length2;
 
-                    SHZ_PREFETCH(n0 + 8);
-                    SHZ_PREFETCH(n1 + 8);
-                    SHZ_PREFETCH(n2 + 8);
-                    SHZ_PREFETCH(n3 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        SHZ_PREFETCH(n2 + 8);
+                        SHZ_PREFETCH(n3 + 8);
+                    }
                     blend = shz_vec4_dot3(
                         nw, shz_vec4_init(n0[0], n1[0], n2[0], n3[0]),
                         shz_vec4_init(n0[1], n1[1], n2[1], n3[1]),
@@ -829,18 +833,22 @@ static void spline_shape(NJS_OBJECT *object)
                     shz_vec3_t blend;
                     Float length2;
 
-                    SHZ_PREFETCH(p0 + 8);
-                    SHZ_PREFETCH(p1 + 8);
-                    SHZ_PREFETCH(p2 + 8);
-                    SHZ_PREFETCH(p3 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                        SHZ_PREFETCH(p2 + 8);
+                        SHZ_PREFETCH(p3 + 8);
+                    }
                     shz_vec3_deref(pdst) = shz_vec4_dot3(
                         pw, shz_vec4_init(p0[0], p1[0], p2[0], p3[0]),
                         shz_vec4_init(p0[1], p1[1], p2[1], p3[1]),
                         shz_vec4_init(p0[2], p1[2], p2[2], p3[2]));
-                    SHZ_PREFETCH(n0 + 8);
-                    SHZ_PREFETCH(n1 + 8);
-                    SHZ_PREFETCH(n2 + 8);
-                    SHZ_PREFETCH(n3 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                        SHZ_PREFETCH(n2 + 8);
+                        SHZ_PREFETCH(n3 + 8);
+                    }
                     blend = shz_vec4_dot3(
                         nw, shz_vec4_init(n0[0], n1[0], n2[0], n3[0]),
                         shz_vec4_init(n0[1], n1[1], n2[1], n3[1]),
@@ -1008,8 +1016,10 @@ static void linear_shape(NJS_OBJECT *object)
                 Float *dst = buf;
 
                 for (i = 0; i < nbpoint; i++) {
-                    SHZ_PREFETCH(p0 + 8);
-                    SHZ_PREFETCH(p1 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                    }
                     shz_vec3_deref(dst) = shz_vec3_lerp(
                         shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
                     p0 += SHAPE_VECTOR;
@@ -1040,8 +1050,10 @@ static void linear_shape(NJS_OBJECT *object)
                     shz_vec3_t blend;
                     Float length2;
 
-                    SHZ_PREFETCH(n0 + 8);
-                    SHZ_PREFETCH(n1 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                    }
                     blend = shz_vec3_lerp(shz_vec3_deref(n0),
                                           shz_vec3_deref(n1), normal_t);
                     length2 = shz_vec3_magnitude_sqr(blend);
@@ -1081,12 +1093,16 @@ static void linear_shape(NJS_OBJECT *object)
                     shz_vec3_t blend;
                     Float length2;
 
-                    SHZ_PREFETCH(p0 + 8);
-                    SHZ_PREFETCH(p1 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(p0 + 8);
+                        SHZ_PREFETCH(p1 + 8);
+                    }
                     shz_vec3_deref(pdst) = shz_vec3_lerp(
                         shz_vec3_deref(p0), shz_vec3_deref(p1), point_t);
-                    SHZ_PREFETCH(n0 + 8);
-                    SHZ_PREFETCH(n1 + 8);
+                    if (nbpoint - i > 2) {
+                        SHZ_PREFETCH(n0 + 8);
+                        SHZ_PREFETCH(n1 + 8);
+                    }
                     blend = shz_vec3_lerp(shz_vec3_deref(n0),
                                           shz_vec3_deref(n1), normal_t);
                     length2 = shz_vec3_magnitude_sqr(blend);
