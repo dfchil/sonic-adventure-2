@@ -126,10 +126,9 @@ other MLT files, a character's, a stage's, the menus', the Chao world's and
 the kart races', are in `SONIC2`, packed as PRS files.
 
 - `make dc-disc` with `AICAFLOW`, `AICAFORGE`, a checkout of
-  [AICAforge](https://github.com/dfchil/AICAforge) with `afx_mlt`
-  (dfchil/AICAforge#19, with lanes and loops), and `DISC_FILES` converts
-  them at build time (`config/images.mk`). It builds `afx_mlt` against
-  `AICAFLOW`'s format, and `tools/sequence_flows.py` converts each event's
+  [AICAforge](https://github.com/dfchil/AICAforge)'s main, and
+  `DISC_FILES` converts them at build time (`config/images.mk`). It builds
+  `afx_mlt` against `AICAFLOW`'s format, and `tools/sequence_flows.py` converts each event's
   MLT with `E_TEST.MLT` beside it, and each packed MLT, unpacked with
   `prskit`, alone: the sequences the game plays of it play from its own
   banks. Each of those sequences that plays a note becomes an AFX flow,
