@@ -671,9 +671,16 @@ static void ring_draw_shadow(struct task *task, Float y)
     njSetTexture(&ring_shadow_texlist);
     njPushMatrixEx();
     njTranslate(NULL, work->pos.x, y + SHADOW_LIFT, work->pos.z);
+#ifdef NONMATCHING
+    /* faster: SH4ZAM's fused turn about z, x and y, in the order of the calls
+     * below, from one batch of FSCAs and three FTRVs */
+    shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
+                             (Uint16)work->ang.y);
+#else
     njRotateZ(NULL, work->ang.z);
     njRotateX(NULL, work->ang.x);
     njRotateY(NULL, work->ang.y);
+#endif
     njScale(NULL, ring_shadow_scale_x, 1.0F, ring_shadow_scale_z);
     njCnkEasyDrawModel(&ring_shadow_model);
     njPopMatrixEx();
@@ -1528,9 +1535,17 @@ static void ring_chain_draw(struct task *task)
                 pos = object->pos;
                 njTranslate(NULL, pos[0], entry->shadow_y + SHADOW_LIFT,
                             pos[2]);
+#ifdef NONMATCHING
+                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
+                 * the calls below, from one batch of FSCAs and three FTRVs */
+                shz_xmtrx_rotate_zxy_u16((Uint16)entry->shadow_ang.z,
+                                         (Uint16)entry->shadow_ang.x,
+                                         (Uint16)entry->shadow_ang.y);
+#else
                 njRotateZ(NULL, entry->shadow_ang.z);
                 njRotateX(NULL, entry->shadow_ang.x);
                 njRotateY(NULL, entry->shadow_ang.y);
+#endif
                 njScale(NULL, ring_shadow_scale_x, 1.0F, ring_shadow_scale_z);
                 njCnkEasyDrawModel(&ring_shadow_model);
                 matrix_load_parent();
@@ -1549,7 +1564,15 @@ static void ring_chain_draw(struct task *task)
                      * would do */
                     depth = view.z;
                     if (depth > BEHIND_DEPTH) {
+#ifdef NONMATCHING
+                        /* faster: njCalcPoint above already transformed
+                         * object->pos by XMTRX into view, so write XMTRX's
+                         * translation column directly instead of a redundant
+                         * second FTRV via njTranslateEx */
+                        shz_xmtrx_set_translation(view.x, view.y, view.z);
+#else
                         njTranslateEx((NJS_VECTOR *)object->pos);
+#endif
                         njRotateY(NULL, object->ang[1]);
                         if (depth < NEAR_DEPTH) {
                             njDirectDrawObject(ring_near_build);
@@ -1621,9 +1644,18 @@ static void ring_chain_draw(struct task *task)
                     entry->shadow_y != -NO_FLOOR) {
                     njTranslate(NULL, object->pos[0],
                                 entry->shadow_y + SHADOW_LIFT, object->pos[2]);
+#ifdef NONMATCHING
+                    /* faster: SH4ZAM's fused turn about z, x and y, in the
+                     * order of the calls below, from one batch of FSCAs and
+                     * three FTRVs */
+                    shz_xmtrx_rotate_zxy_u16((Uint16)entry->shadow_ang.z,
+                                             (Uint16)entry->shadow_ang.x,
+                                             (Uint16)entry->shadow_ang.y);
+#else
                     njRotateZ(NULL, entry->shadow_ang.z);
                     njRotateX(NULL, entry->shadow_ang.x);
                     njRotateY(NULL, entry->shadow_ang.y);
+#endif
                     njDirectDrawObject(build);
                     matrix_load_parent();
                 }

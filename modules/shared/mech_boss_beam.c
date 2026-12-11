@@ -362,9 +362,17 @@ static void charge_step(struct task *task)
 
         njPushMatrix(&_nj_unit_matrix_);
         njTranslateV(NULL, charge->pos);
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused turn about y, z and x, in the order of the
+         * calls below, from one batch of FSCAs and three FTRVs
+         * (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
+                                 (Uint16)work->ang.x);
+#else
         njRotateY(NULL, work->ang.y);
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
+#endif
         njRotateY(NULL, QUARTER_TURN);
         njTranslateV(NULL, &charge->offset);
         njCalcPoint(NULL, &origin, &work->pos);

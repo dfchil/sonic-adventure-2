@@ -534,10 +534,18 @@ static void path_enemy_move(struct task *task, struct task_work *work,
         dir.y = 1.0F;
         dir.z = 0.0F;
         njPushMatrixEx();
+#ifdef NONMATCHING
+        /* faster: SH4ZAM's fused YZX rotation initialization replaces the unit
+         * load and three single turns (test_zam.TurnedUnitMatrices) */
+        shz_xmtrx_init_rotation_yzx_u16((Uint16)PATH_TURN(enemy),
+                                        (Uint16)sample.ang_z,
+                                        (Uint16)sample.ang_x);
+#else
         njUnitMatrix(NULL);
         njRotateY(NULL, PATH_TURN(enemy));
         njRotateZ(NULL, sample.ang_z);
         njRotateX(NULL, sample.ang_x);
+#endif
         njCalcVector(NULL, &dir, &dir);
         if (PATH_INDEX(enemy) == LEVEL_PATH ||
             work->submode == PATH_ENEMY_BOMBKUMI) {
