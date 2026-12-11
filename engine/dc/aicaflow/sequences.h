@@ -23,8 +23,9 @@
  * the sound's slot, playing after the sound itself. the port's pan, pitch and
  * effect level move the flow's lane 0, on which afx_mlt puts every channel,
  * as manatee.drv, the game's sound driver, moves the port's voices: a flow of
- * no lanes keeps its own. a pause mutes the flow, which plays on, and a
- * continue gives its level back.
+ * no lanes keeps its own. a pause pauses the flow's instance, whose notes
+ * go, and a continue resumes it where it stopped, with none of them, as
+ * manatee.drv pauses and continues a port.
  *
  * none of these calls may be made from an interrupt handler */
 #ifndef AICAFLOW_SEQUENCES_H
@@ -49,7 +50,8 @@ int afx_sequences_play(int port, int bank, int number);
 void afx_sequences_stop(int port);
 /* whether the port's flow plays, or waits to start */
 int afx_sequences_playing(int port);
-/* mute the port's flow while paused isn't 0 */
+/* pause the port's flow where paused isn't 0, and resume it where it is 0:
+ * a flow that waits to start waits for the resume. a play ends the pause */
 void afx_sequences_pause(int port, int paused);
 /* the port's volume, as sdMidiSetVol gives it: 0 plays the flow as it was
  * converted, and each step below it 0.375 dB lower */

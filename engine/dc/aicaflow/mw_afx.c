@@ -408,8 +408,8 @@ static void sb_get_ex_prm(void *mwsnd, Sint32 kind, Sint32 *a, Sint32 *b)
 
 /* copy channel ch's nsmpl samples to its ring at ofs. while playing, a
  * range that doesn't start where the channel's last one ended moves the
- * channel's count on to it, so what the ring held between plays too, as the
- * hardware's would */
+ * channel's count on to it, so that what the ring held in between plays
+ * too, as the hardware's would */
 static void sb_trns(void *mwsnd, Sint32 ch, Sint32 ofs, void *src, Sint32 nsmpl)
 {
     struct afx_mw_sb *sb = mwsnd;
@@ -630,15 +630,15 @@ static void start(struct afx_mw_sb *sb)
     set_imask(mask);
 }
 
-/* the main loop's part, once a frame: close the streams of closed buffers,
- * start and stop the streams as the renderer asked, keep their levels, and
- * move staged data on */
 void afx_mw_master(int level)
 {
     master_down =
         level == 0 ? -MW_SB_VOL_MIN : MASTER_STEP * (MASTER_MOST - level);
 }
 
+/* the main loop's part, once a frame: close the streams of closed buffers,
+ * start and stop the streams as the renderer asked, keep their levels, and
+ * move staged data on */
 void afx_mw_server(void)
 {
     Uint32 underruns;
@@ -662,7 +662,7 @@ void afx_mw_server(void)
             memset(sb, 0, sizeof(*sb));
             continue;
         }
-        if (sb->started && !sb->want_play) {
+        if (sb->started && !sb->playing) {
             afx_stream_stop(sb->stream);
             sb->started = FALSE;
         }

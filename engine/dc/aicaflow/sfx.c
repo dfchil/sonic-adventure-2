@@ -1637,6 +1637,7 @@ void afx_sfx_shutdown(void)
         voice_stop(&voices[i]);
     }
     channels_reset();
+    memset(port_effects, 0, sizeof(port_effects));
     mono = 0;
     master_fall = 0;
 }

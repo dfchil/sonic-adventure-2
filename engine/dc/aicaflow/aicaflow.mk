@@ -61,14 +61,25 @@ all: $(OUT)/libaicaflow.a $(RESIDENT)
 $(OUT):
 	mkdir -p $@
 
+# the objects' commands and the checkout they compile, kept as dc.mk keeps a
+# .cmd file: a change to either compiles the objects again, and so does a
+# change to the toolchain, whose stamp make dc keeps (dc.mk's GCC_ID)
+COMMAND := $(OUT)/command.txt
+COMMAND_TEXT = $(SH_ELF) $(FLAGS) $(GAS_CHECKS) $(abspath $(AICAFLOW))
+ifneq ($(file <$(COMMAND)),$(COMMAND_TEXT))
+$(shell mkdir -p $(OUT))
+$(file >$(COMMAND),$(COMMAND_TEXT))
+endif
+REBUILD := $(COMMAND) $(wildcard build/tools/gcc.id)
+
 define compile
-$(OUT)/$(notdir $(1:.c=.o)): $1 $(wildcard $(LAYER)/*.h $(LAYER)/include/*.h $(AF)/*/include/aicaflow/*.h \
+$(OUT)/$(notdir $(1:.c=.o)): $1 $(REBUILD) $(wildcard $(LAYER)/*.h $(LAYER)/include/*.h $(AF)/*/include/aicaflow/*.h \
 		$(AF)/include/aicaflow/*.h $(AF)/sh4/src/*.h $(AF)/host/shim/*.h $(AF)/splash/src/*.h \
 		$(AF)/splash/generated/*.h) | $(OUT)
 	$(SH_ELF)/bin/sh-elf-gcc $$(FLAGS) -frandom-seed=$(notdir $1) -c $$< -o $$@
 endef
 $(foreach source,$(SOURCES) $(RESIDENT_SOURCES),$(eval $(call compile,$(source))))
-$(OUT)/adx_sh4.o: $(ASSEMBLY) | $(OUT)
+$(OUT)/adx_sh4.o: $(ASSEMBLY) $(REBUILD) | $(OUT)
 	$(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
 $(OUT)/aicaflow_sound.o: $(AICAFLOW)/firmware/aicaflow.drv
 ifeq ($(SELFTEST),1)

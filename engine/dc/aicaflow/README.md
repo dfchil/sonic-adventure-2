@@ -33,12 +33,9 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
 
 ## Building
 
-From the tree's root, with a checkout of AICAflow's main from 3f7dda7 on,
-which has the splash's fanfare and close-up on the chip
-(dfchil/AICAflow#47), its "flow" fading in with the chord
-(dfchil/AICAflow#48), `AFX_NO_FILE_IO`, `aicaflow/stream.h`,
-`aicaflow/adx.h` and a splash that gives its sound's bank back after a skip,
-and with SH4ZAM fetched (`make dc-check` fetches it):
+From the tree's root, with a checkout of AICAflow's main from 93121f1
+(dfchil/AICAflow#51) on, and with SH4ZAM fetched (`make dc-check` fetches
+it):
 
 ```sh
 make -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=/path/to/AICAflow
@@ -58,8 +55,8 @@ against a stand-in for the SDK (`test/`) over AICAflow's software sound
 chip, and runs AICAflow's console checks through it, then the effects' and
 a sequence flow's (`test/check_sfx.c`), the DSP effect's
 (`test/check_fx_program.c`) and the splash's (`test/check_splash.c`). The
-effects' and the splash's run in real time, and a loaded PC can fail
-check_sfx's timing.
+splash's runs in real time; the effects' runs on a clock of its own, which
+a busy PC doesn't upset.
 
 ## Sound effects
 
@@ -161,8 +158,13 @@ the kart races', are in `SONIC2`, packed as PRS files.
   controls alone, as on a disc without flow files.
 - A sequence's start on a port plays its flow, and `sdMidiGetStat` reports
   the port playing until the flow ends, as the game waits on it. A stop
-  stops the flow. AICAflow can't resume an instance, so a pause mutes the
-  flow, which plays on, and a continue gives its level back.
+  stops the flow.
+- A pause pauses the flow's instance (`afx_instance_pause`), and a continue
+  rebuilds it where it stopped (`afx_instance_rebuild`), with its next event
+  as long after the continue as it was to come after the pause. The notes
+  the pause stopped don't sound again. manatee.drv does the same: its pause
+  keys the port's voices off and holds its events, and its continue sends
+  the events on. Its voices ring out, where AICAflow's pause cuts them.
 - A sequence that loops forever becomes an AFM song in place of an AFX flow,
   and the flow file holds it as it holds a flow. The driver goes back from
   a sequence's second loop mark to its first while notes still sound, and

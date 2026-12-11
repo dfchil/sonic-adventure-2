@@ -446,7 +446,6 @@ SDE_ERR afx_sdMidiPlay(SDMIDI handle, const Sint8 bank_num,
         return SDE_ERR_HANDLE_ILLEGAL_VALUE;
     }
     port->paused = FALSE;
-    afx_sequences_pause(handle - handles, 0);
     afx_sfx_sequence_start(handle - handles, bank_num, data_num);
     (void)afx_sequences_play(handle - handles, bank_num, data_num);
     return SDE_ERR_NOTHING;
@@ -463,8 +462,7 @@ SDE_ERR afx_sdMidiStop(SDMIDI handle)
     return SDE_ERR_NOTHING;
 }
 
-/* the port's flow is muted, and plays on: AICAflow can't hold a flow and
- * go on from where it stopped */
+/* the port's flow pauses, and its notes go (sequences.h) */
 SDE_ERR afx_sdMidiPause(SDMIDI handle)
 {
     struct port *port = port_of(handle);

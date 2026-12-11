@@ -711,6 +711,36 @@ int main(void)
               (channel_word(channel, AFX_FIELD_DIRECT) & 0x1f) == 0x1f,
           "the pan at the start");
     afx_sequences_pan(FLOW_PORT, 0);
+    /* a pause stops the flow's note and holds its events, longer than the
+     * flow's whole length: the port still plays. a continue goes on where
+     * the flow stopped, without the note, and the flow ends as long after the
+     * continue as it had left at the pause, about FLOW_TICKS +
+     * FLOW_RELEASE_TICKS less the 20 ms it had played */
+    afx_sequences_pause(FLOW_PORT, 1);
+    run(50);
+    check(channel_of(address + SAMPLE_B, 0) < 0 &&
+              afx_sequences_playing(FLOW_PORT),
+          "a pause stops the note");
+    run(FLOW_TICKS + FLOW_RELEASE_TICKS + 100);
+    check(afx_sequences_playing(FLOW_PORT), "the paused flow waits");
+    afx_sequences_pause(FLOW_PORT, 0);
+    run(100);
+    check(afx_sequences_playing(FLOW_PORT) &&
+              channel_of(address + SAMPLE_B, 0) < 0,
+          "a continue goes on, without the note");
+    run(FLOW_TICKS + FLOW_RELEASE_TICKS);
+    check(!afx_sequences_playing(FLOW_PORT), "the continued flow ends");
+    /* a play ends a pause, as sdMidiPlay does */
+    afx_sequences_pause(FLOW_PORT, 1);
+    check(afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER,
+                             SEQUENCE_NUMBER) == 1,
+          "a play while paused");
+    run(20);
+    check(channel_of(address + SAMPLE_B, 0) >= 0, "it plays at once");
+    afx_sequences_stop(FLOW_PORT);
+    run(20);
+    afx_sequences_stop(FLOW_PORT);
+    run(20);
 
     /* a song of a loop: its note, then a loop with nothing in it, which keeps
      * the port playing after the note, until a stop */

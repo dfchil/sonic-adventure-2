@@ -40,6 +40,7 @@ area_bound.$(KINDER_CENSUS) := $(KINDER_LAYOUT)
 $(KINDER_SG): private DC_SH4ZAM_LIB :=
 $(KINDER_SG): private DC_GAS_LIB :=
 $(KINDER_SG): private LIBGCC :=
+$(KINDER_SG): private DC_AICAFLOW_LIB :=
 KINDER_LOCALIZE := --localize-symbol='*.lto_priv.*' --localize-symbol='*.constprop.*' \
 	--localize-symbol='*.part.*' --localize-symbol='*.isra.*' --localize-symbol='*.cold'
 $(KINDER_SG): $(kinder_sg_objects) $(KINDER_SG:.o=.in) $(KINDER_CENSUS).cmd $(LD_ID) $(DC_LINK_RULES)

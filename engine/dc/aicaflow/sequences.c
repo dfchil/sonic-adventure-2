@@ -32,6 +32,8 @@
 #define FLOW_ALIGN 32
 /* how long a start may wait for AICAflow's channels or queue */
 #define START_WAIT_MS 1000
+/* a lane value no lane has, so that the next frame sends the lane again */
+#define LANE_UNSENT 1000
 /* the total level's steps, 0.375 dB each: FALL_HALVES of them halve the
  * gain, and FALL_MOST silences it */
 #define FALL_HALVES 16
@@ -71,7 +73,11 @@ struct port {
     afx_instance_t instance; /* its instance, or 0 while it waits */
     uint32_t wanted; /* when it began to wait, in milliseconds */
     int volume;
-    int paused;
+    int paused; /* sdMidiPause's, until sdMidiContinue or a play */
+    /* whether AICAflow has been asked to pause the instance, which then
+     * waits for a rebuild, and AICAflow's timer tick at that */
+    int held;
+    uint32_t held_tick;
     int gain; /* the gain last sent, or -1 */
     /* the lane's pan and pitch that the port's pan and pitch give, the
      * port's effect level, and the lane's pan, pitch and send the instance
@@ -127,10 +133,9 @@ static int volume_fall(int volume)
 /* send the port's gain where it changed */
 static void port_gain(struct port *port)
 {
-    int fall = master_fall + volume_fall(port->volume);
-    int gain = port->paused ? 0 : gain_of(fall);
+    int gain = gain_of(master_fall + volume_fall(port->volume));
 
-    if (port->instance != 0 && gain != port->gain &&
+    if (port->instance != 0 && !port->held && gain != port->gain &&
         afx_instance_gain(port->instance, (uint8_t)gain) == 0) {
         port->gain = gain;
     }
@@ -168,15 +173,16 @@ static int lane_send(int level)
            SEND_FULL;
 }
 
-/* send one of the port's lane values where it changed. a flow of no lanes
- * refuses it for good, and keeps the middle and its own pitch */
+/* send one of the port's lane values where it changed, but to an instance
+ * that AICAflow holds paused. a flow of no lanes refuses it for good, and
+ * keeps the middle and its own pitch */
 static void port_lane(const struct port *port, uint32_t modifier, int value,
                       int *sent)
 {
     uint8_t values[32] = {0};
     int result;
 
-    if (port->instance == 0 || value == *sent) {
+    if (port->instance == 0 || port->held || value == *sent) {
         return;
     }
     values[0] = (uint8_t)value;
@@ -222,6 +228,48 @@ static void port_start(struct port *port)
     }
 }
 
+/* have AICAflow pause the port's instance, as manatee.drv pauses a port: the
+ * instance's notes go, and its events wait */
+static void port_hold(struct port *port)
+{
+    if (port->instance != 0 && !port->held &&
+        afx_instance_pause(port->instance) == 0) {
+        port->held = 1;
+        port->held_tick = afx_status_timer_ticks();
+    }
+}
+
+/* resume the port's paused instance where it stopped, as manatee.drv
+ * continues a port: from the place its status names, with its next event as
+ * long after the resume as it was to come after the pause, and with none of
+ * the notes the pause stopped. until AICAflow reports the pause, which may
+ * come after the instance's first report, the next frame tries again; an
+ * instance that ends first is port_ended's. after the resume, the next frame
+ * sends the port's gain and lanes again */
+static void port_resume(struct port *port)
+{
+    afx_instance_status_t status;
+    int32_t left;
+
+    if (afx_instance_status(port->instance, &status) != 0 ||
+        status.state != AFX_PAUSED) {
+        return;
+    }
+    left = (int32_t)(status.next_deadline - port->held_tick);
+    if (left < 0) {
+        left = 0;
+    }
+    if (afx_instance_rebuild(port->instance, NULL, 0, status.position, 0,
+                             afx_status_timer_ticks() + (uint32_t)left,
+                             true) == 0) {
+        port->held = 0;
+        port->gain = -1;
+        port->pan_sent = LANE_UNSENT;
+        port->pitch_sent = LANE_UNSENT;
+        port->send_sent = LANE_UNSENT;
+    }
+}
+
 /* whether the port's instance is gone: ended, stopped or recycled */
 static int port_ended(const struct port *port)
 {
@@ -243,6 +291,7 @@ void afx_sequences_stop(int number)
         (void)afx_instance_stop(port->instance);
         port->instance = 0;
     }
+    port->held = 0;
     port->flow = AFX_ASSET_INVALID;
 }
 
@@ -416,10 +465,11 @@ int afx_sequences_play(int number, int bank, int sequence)
         return 0;
     }
     afx_sequences_stop(number);
+    port = &ports[number];
+    port->paused = 0;
     if (flow == NULL) {
         return 0;
     }
-    port = &ports[number];
     port->flow = flow->asset;
     port->wanted = now_ms();
     port_start(port);
@@ -436,9 +486,19 @@ int afx_sequences_playing(int number)
 
 void afx_sequences_pause(int number, int paused)
 {
-    if (number >= 0 && number < SFX_PORTS) {
-        ports[number].paused = paused != 0;
-        port_gain(&ports[number]);
+    struct port *port;
+
+    if (number < 0 || number >= SFX_PORTS) {
+        return;
+    }
+    port = &ports[number];
+    port->paused = paused != 0;
+    if (port->paused) {
+        port_hold(port);
+    } else if (port->held) {
+        port_resume(port);
+    } else if (port->instance == 0) {
+        port->wanted = now_ms(); /* a waiting flow waits anew */
     }
 }
 
@@ -495,10 +555,17 @@ void afx_sequences_frame(void)
             continue;
         }
         if (port->instance == 0) {
-            port_start(port);
+            if (!port->paused) {
+                port_start(port);
+            }
         } else if (port_ended(port)) {
             port->instance = 0;
+            port->held = 0;
             port->flow = AFX_ASSET_INVALID;
+        } else if (port->paused) {
+            port_hold(port);
+        } else if (port->held) {
+            port_resume(port);
         } else {
             port_gain(port);
             port_lanes(port);

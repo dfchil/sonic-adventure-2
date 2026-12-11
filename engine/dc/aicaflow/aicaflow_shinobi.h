@@ -6,7 +6,8 @@
 /* take the sound chip's DMA channel. call it before afx_init(), with
  * Shinobi's hardware and heap up and its sound library down: AICAflow
  * replaces that library's ARM7 driver, and the library holds the channel.
- * it returns 0, or -1 where the channel is open already */
+ * it returns 0, or -1 where Shinobi refuses the channel. a second call
+ * returns 0 */
 int afx_shinobi_init(void);
 /* give the channel back. call it after afx_shutdown() */
 void afx_shinobi_exit(void);
