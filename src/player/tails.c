@@ -903,7 +903,13 @@ static void tails_choose_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         } else if (record->ball->up.y < PLAYER_SLIDE_STEEP &&
+#ifdef NONMATCHING
+                   /* faster: compare squared magnitude without FSQRT */
+                   njScalor2(&record->spd) > record->consts.slide_speed *
+                                                 record->consts.slide_speed) {
+#else
                    njScalor(&record->spd) > record->consts.slide_speed) {
+#endif
             work->mode = PLAYER_MODE_SLIDE;
             if (player_turn_along_slope(work, motion, record) < 0.0F) {
                 record->anim.next = ANIM_SLIDE_BACK;
@@ -979,7 +985,13 @@ static void tails_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_LAND_STILL;
                 } else {
                     record->anim.next = ANIM_LAND;
@@ -1046,7 +1058,13 @@ static void tails_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_LAND_STILL;
                 } else {
                     record->anim.next = ANIM_LAND;
@@ -1073,7 +1091,13 @@ static void tails_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_LAND_STILL;
                 } else {
                     record->anim.next = ANIM_LAND;
@@ -1269,7 +1293,13 @@ static void tails_choose_mode(struct task_work *work,
             record->anim.next = ANIM_WALK;
             break;
         }
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&motion->spd) <
+                record->consts.slide_speed * record->consts.slide_speed ||
+#else
         if (njScalor(&motion->spd) < record->consts.slide_speed ||
+#endif
             record->ball->up.y > PLAYER_SLIDE_LEVEL) {
             work->mode = PLAYER_MODE_STAND;
             record->mode_steps = 0;
@@ -1521,7 +1551,13 @@ static void tails_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_HOLD_STAND;
                 } else {
                     record->anim.next = ANIM_HOLD_LAND_FAST;
@@ -1554,7 +1590,13 @@ static void tails_choose_mode(struct task_work *work,
             } else if (player_test_stand(work, motion, record)) {
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                if (njScalor2(&motion->spd) <
+                    PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     record->anim.next = ANIM_HOLD_STAND;
                 } else {
                     record->anim.next = ANIM_HOLD_LAND_FAST;
@@ -1662,12 +1704,24 @@ static void tails_choose_mode(struct task_work *work,
                 work->ang.x = motion->aim_x;
                 work->ang.z = motion->aim_z;
                 if (work->flags & PLAYER_WORK_HOLDING) {
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                    if (njScalor2(&motion->spd) <
+                        PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                     if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                         record->anim.next = ANIM_HOLD_STAND;
                     } else {
                         record->anim.next = ANIM_HOLD_LAND_FAST;
                     }
+#ifdef NONMATCHING
+                    /* faster: compare squared magnitude without FSQRT */
+                } else if (njScalor2(&motion->spd) <
+                           PLAYER_LAND_SLOW * PLAYER_LAND_SLOW) {
+#else
                 } else if (njScalor(&motion->spd) < PLAYER_LAND_SLOW) {
+#endif
                     player_stand_anim(work, motion, record);
                 } else {
                     record->anim.next = ANIM_LAND;
@@ -1919,17 +1973,17 @@ void tails_place_shapes(struct task_work *work, struct player *record,
         njUnitMatrix(NULL);
         njTranslateEx(&work->pos);
 #ifdef NONMATCHING
-        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-         * calls below, from one batch of FSCAs and three FTRVs
-         * (test_zam.TurnedUnitMatrices) */
+        /* faster: SH4ZAM's fused turn about z, x and y, with the two
+         * consecutive y rotations combined into one, from one batch of FSCAs
+         * and three FTRVs (test_zam.TurnedUnitMatrices) */
         shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                 (Uint16)(HALF_TURN - work->ang.y));
+                                 (Uint16)(HALF_TURN - work->ang.y + spin));
 #else
         njRotateZ(NULL, work->ang.z);
         njRotateX(NULL, work->ang.x);
         njRotateY(NULL, HALF_TURN - work->ang.y);
-#endif
         njRotateY(NULL, spin);
+#endif
         offset.x = 0.0F;
         offset.y = TIP_HEIGHT;
         offset.z = TIP_REACH;
@@ -2068,8 +2122,22 @@ void tails_draw(struct task *task)
         tails->by_character.tails.unk_310 = 1.0F;
     }
     tails_drawn = record;
+#ifdef NONMATCHING
+    /* faster: the view matrix in XMTRX is rigid, so invert it in place via
+     * SH4ZAM when a stack slot is free; fall back to in-memory inversion if
+     * the matrix stack is full so a failed push never pops the caller */
+    if (njPushMatrixEx()) {
+        shz_xmtrx_invert_rigid();
+        njGetMatrix(&tails_view_to_world);
+        njPopMatrixEx();
+    } else {
+        njGetMatrix(&tails_view_to_world);
+        njInvertMatrix(&tails_view_to_world);
+    }
+#else
     njGetMatrix(&tails_view_to_world);
     njInvertMatrix(&tails_view_to_world);
+#endif
     njCnkSetMotionCallback(tails_motion_callback);
     anim = record->anim.current;
     if (!(work->timer & PLAYER_TIMER_HIDDEN)) {
@@ -2298,7 +2366,12 @@ void tails_move_tail_jiggles(struct task_work *work, struct player *record,
                  work->mode == PLAYER_MODE_TEETER ||
                  work->mode == PLAYER_MODE_PICK_UP ||
                  work->mode == PLAYER_MODE_LET_GO) &&
+#ifdef NONMATCHING
+                /* faster: compare squared magnitude without FSQRT */
+                njScalor2(&moved) < STILL_MOVE * STILL_MOVE) {
+#else
                 njScalor(&moved) < STILL_MOVE) {
+#endif
                 tails->by_character.tails.tail_a->force = moved;
                 tails->by_character.tails.tail_a->turn = turn;
                 if (tails->by_character.tails.tail_a->phase-- <= 0) {
@@ -2427,7 +2500,12 @@ void tails_free_move(struct task_work *work, struct player *record)
         if (stick_x > PAD_DEAD_ZONE || stick_x < -PAD_DEAD_ZONE ||
             stick_y > PAD_DEAD_ZONE || stick_y < -PAD_DEAD_ZONE) {
             if (stick_y != 0.0F) {
+#ifdef NONMATCHING
+                /* faster: sign of non-zero stick_y without FSQRT and FDIV */
+                sign = stick_y < 0.0F ? -1.0F : 1.0F;
+#else
                 sign = stick_y / njSqrt(stick_y * stick_y);
+#endif
             } else {
                 sign = 0.0F;
             }
@@ -3142,7 +3220,12 @@ static void tails_place_held(struct task_work *work, struct player *record)
         dir.x = record->unk_284.x + record->unk_290.x;
         dir.y = record->unk_284.y + record->unk_290.y;
         dir.z = record->unk_284.z + record->unk_290.z;
+#ifdef NONMATCHING
+        /* faster: compare squared magnitude without FSQRT */
+        if (njScalor2(&dir) == 0.0F) {
+#else
         if (njScalor(&dir) == 0.0F) {
+#endif
             dir.x = dir.y = dir.z = 0.0F;
         } else {
             njUnitVector(&dir);
