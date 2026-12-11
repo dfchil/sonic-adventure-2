@@ -230,8 +230,7 @@ endif
 
 # Translate SHC route defines to GCC -D flags. GCC_TARGET already defines DREAMCAST.
 gcc_defines = $(addprefix -D,$(filter-out DREAMCAST,$(subst $(comma), ,$(patsubst -define=%,%,$(filter -define=%,$1)))))
-# Honor SHC's -optimize=0 except for draw routines in GCC_DRAWN.
-gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) $(if $(filter -optimize=0,$2),$(if $(filter $(GCC_DRAWN),$1),,-O0)) \
+gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) \
 	$(call gcc_link_time,$1) $(call gcc_defines,$2) \
 	-frandom-seed=$1
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in

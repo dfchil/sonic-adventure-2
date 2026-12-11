@@ -336,10 +336,10 @@ def link_image(image, terminal, resident, output, toolchain, chao=None):
         names.write_text(''.join(f'{n} = 0x{v:08x};\n' for n, v in bound.items()))
         linked = temporary / 'image.elf'
         ld = toolchain / 'bin/sh-elf-ld'
-        cmd = [ld, '-EL', '--no-undefined', '--fatal-warnings', '-z', 'max-page-size=4096',
-               '--defsym', f'overlay_base={base:#x}']
+        cmd = [ld, '-EL', '--no-undefined', '--fatal-warnings', '--no-warn-rwx-segments',
+               '-z', 'max-page-size=4096', '--defsym', f'overlay_base={base:#x}']
         if image == 'chao':
-            cmd.extend(['--no-warn-rwx-segments', '--defsym', f'chao_model_base={MODELS.base:#x}',
+            cmd.extend(['--defsym', f'chao_model_base={MODELS.base:#x}',
                         '--defsym', f'chao_motion_base={MOTIONS.base:#x}'])
         cmd.extend(['-T', names, '-T', script, '-e', hex(base), '-o', linked, terminal])
         run(cmd, check=True)

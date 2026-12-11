@@ -51,8 +51,8 @@ AS = '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done\ncp
 SHCKIT = '#!/bin/sh\n[ "$1" = translate ] && [ "$2" = -o ] && cp "$4" "$3"\n'
 AR = '#!/bin/sh\nshift\nout=$1\nshift\nprintf "%s\\n" "$@" > "$out"\n'
 # objcopy copies its input to its output, the last two of its arguments,
-# and removes no section
-OBJCOPY = '#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\ncp "$1" "$2"\n'
+# and treats a single-file in-place invocation (e.g. --localize-symbol) as a no-op
+OBJCOPY = '#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\ncase $1 in -*) exit 0;; esac\ncp "$1" "$2"\n'
 # a census that writes the NAME of each line of the link that reads U NAME,
 # the stood-in sources' way to leave NAME undefined
 CENSUS = ('import sys\nfrom pathlib import Path\n'
@@ -387,8 +387,8 @@ class Compile(unittest.TestCase):
             self.assertIn(f'-frandom-seed={source}', words)
             self.assertIn('-flto', words)
             self.assertEqual(words[-1], source)
-        # main.c's route takes -optimize=0, and GCC -O0 after the level
-        self.assertEqual([word for word in main if word.startswith('-O')], ['-Os', '-O0'])
+        # SHC's -optimize=0 does not force GCC to -O0 unless GCC_NOOPT names the source
+        self.assertEqual([word for word in main if word.startswith('-O')], ['-Os'])
         self.assertEqual([word for word in shared if word.startswith('-O')], ['-Os'])
         self.assertIn('build/shckit translate -o build/dc/modules/stg13/b.s modules/stg13/b.src', output)
         self.assertEqual(built['build/dc/modules/stg13/b.o'][1:],
@@ -410,19 +410,19 @@ class Compile(unittest.TestCase):
                     self.assertEqual({path for path, words in regions.items() if words}, set())
                     self.assertEqual(built['build/dc/src/main.o'].count('-DDREAMCAST'), 1)
 
-    def test_compiles_a_drawing_source_of_an_unoptimized_route_at_its_level(self):
-        # main.c's route takes -optimize=0, and GCC_DRAWN keeps GCC's -O0 from a source that only draws, so that
-        # SH4ZAM's inline routines compile into it optimized
+    def test_compiles_a_noopt_source_at_o0(self):
+        # GCC_NOOPT pins sources that must remain unoptimized (such as rfiber.c's
+        # non-volatile setjmp locals) to -O0 while other -optimize=0 routes stay at -Os
         files = {'config/compilers.mk': COMPILERS + MOVED,
-                 'config/gcc.mk': NEEDS['config/gcc.mk'] + 'GCC_DRAWN := src/main.c\n'}
+                 'config/gcc.mk': NEEDS['config/gcc.mk'] + 'GCC_NOOPT := src/main.c\n'}
         with stood_in(files) as root:
             status, output = make(root, '-n', 'dc', SH_ELF)
         self.assertEqual(status, 0, output)
         self.assertEqual([word for word in commands(output)['build/dc/src/main.o'] if word.startswith('-O')],
-                         ['-Os'])
+                         ['-O0'])
         # the tree's own list names sources the tree holds
-        drawn = re.search(r'^GCC_DRAWN := (.*)$', (ROOT / 'config/gcc.mk').read_text(), re.M).group(1).split()
-        self.assertEqual([name for name in drawn if not (ROOT / name).is_file()], [])
+        noopt = re.search(r'^GCC_NOOPT := (.*)$', (ROOT / 'config/gcc.mk').read_text(), re.M).group(1).split()
+        self.assertEqual([name for name in noopt if not (ROOT / name).is_file()], [])
 
     def test_compiles_each_hot_source_at_o2(self):
         hot = {'config/1st_read/splits.txt': ('file 1ST_READ.BIN\nP 0x8c010000 0x8c010200\n'
@@ -523,7 +523,7 @@ class Compile(unittest.TestCase):
         # a route's flags reach its sources' objects, a .src file's its object, the warnings every C object, and
         # each reaches the censuses of the images that place what it rebuilds
         edits = [
-            ("a route's flags", replace('config/compilers.mk', '-cpu=sh4 -speed', '-cpu=sh4 -optimize=0'), (),
+            ("a route's flags", replace('config/compilers.mk', '-cpu=sh4 -speed', '-cpu=sh4 -define=EXTRA'), (),
              {'src/main.o', 'modules/shared/a.o', 'census/1st_read.o', 'census/stg13.o'}),
             ('a .src file', append('modules/stg13/b.src', '; more\n'), (), {'modules/stg13/b.o', 'census/stg13.o'}),
             ('the warnings', replace('config/gcc.mk', '-Wno-switch ', ''), (),
@@ -566,20 +566,20 @@ def link_time(words):
 
 class Floats(unittest.TestCase):
     def test_compiles_game_c_data_and_each_images_link_under_game_floats_and_sh4zam_under_its_own(self):
-        # game C's objects, a data source's, which stays out of the link-time compile, and the code that compile
-        # writes for each image take one set of float flags: -ffast-math -ffp-contract=fast -mno-ieee. SH4ZAM's
-        # archive takes -ffast-math alone, and none of game C's
+        # game C's objects, a data source's, which stays out of the link-time compile, the code that compile writes
+        # for each image, and SH4ZAM's archive all take -ffast-math -ffp-contract=fast -mno-ieee. SH4ZAM's archive
+        # also places each function and datum in its own section
         with stood_in({'config/data_sources.txt': 'modules/shared/a.c\n'}) as root:
             status, output = make(root, '-n', 'dc', SH_ELF)
         self.assertEqual(status, 0, output)
         built = commands(output)
-        for target in ('modules/shared/a.o', 'src/main.o', 'census/1st_read.o', 'census/stg13.o'):
+        for target in ('modules/shared/a.o', 'src/main.o', 'census/1st_read.o', 'census/stg13.o', 'sh4zam/sh4/a.o'):
             self.assertEqual([word for word in built[f'build/dc/{target}'] if FLOAT_FLAG.match(word)], GAME_FLOATS,
                              target)
         self.assertEqual((link_time(built['build/dc/src/main.o']), link_time(built['build/dc/modules/shared/a.o'])),
                          (True, False))
-        self.assertEqual([word for word in built['build/dc/sh4zam/sh4/a.o'] if FLOAT_FLAG.match(word)],
-                         ['-ffast-math'])
+        self.assertIn('-ffunction-sections', built['build/dc/sh4zam/sh4/a.o'])
+        self.assertIn('-fdata-sections', built['build/dc/sh4zam/sh4/a.o'])
 
     def test_compiles_a_source_gcc_unfused_names_with_no_contraction_outside_the_link_time_compile(self):
         # a producer whose products must round apart turns fast-math and contraction off after game C's set, and
@@ -654,7 +654,7 @@ class Census(unittest.TestCase):
                                                        'build/dc/census/stg13.o', '@build/dc/census/stg13.in',
                                                        'build/dc/sh4zam/libsh4zam.a', 'build/dc/engine/dc/libdivide.a',
                                                        'sh-elf/lib/gcc/sh-elf/*/libgcc.a'])
-        self.assertIn('-flto-partition=1to1', link)
+        self.assertIn('-flto-partition=balanced', link)
 
 
     def test_assembles_and_archives_the_wrappers_again_once_their_command_changes_and_on_no_other_edit(self):
