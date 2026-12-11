@@ -230,8 +230,7 @@ endif
 
 # Translate SHC route defines to GCC -D flags. GCC_TARGET already defines DREAMCAST.
 gcc_defines = $(addprefix -D,$(filter-out DREAMCAST,$(subst $(comma), ,$(patsubst -define=%,%,$(filter -define=%,$1)))))
-# Honor SHC's -optimize=0 except for draw routines in GCC_DRAWN.
-gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) $(if $(filter -optimize=0,$2),$(if $(filter $(GCC_DRAWN),$1),,-O0)) \
+gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) \
 	$(call gcc_link_time,$1) $(call gcc_defines,$2) \
 	-frandom-seed=$1
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in
@@ -251,7 +250,7 @@ gcc_quiet = > $@.log 2>&1 || (cat $@.log; false)
 # and finds its quoted includes in the source's directory. GCC searches the
 # root last, so that a non-matching side names a header of engine/ by its
 # path from the root, as "engine/dc/turn.h" (ENGINE.md#kernels)
-gcc = $(call compile,$(call gcc_flags,$<,$2) $(if $3,-iquote $(<D)) $(addprefix -I,$(subst $(comma), ,$1) .),$(call \
+gcc = $(call compile,$(call gcc_flags,$<,$2) $(if $3,-iquote $(<D)) $4 $(addprefix -I,$(subst $(comma), ,$1) .),$(call \
 	unit,$(or $3,$<)))
 # $(call unit,C) is what GCC reads to compile C. For a body source it is
 # the source's polygon list declarations, dc_lists, with C included ahead
@@ -305,7 +304,7 @@ $(call dc_compile_at,$2,$(filter $3,$(DC_INLINE_OBJ)),$($1.sources)): $2/%.o: \
 		%.c build/dc/%.cmd $$(SPLIT_NEEDS) $$(GCC_ID) | $$(FETCHED)
 	@$$(call status,gcc,$$< (split))
 	$$(Q)$$(split)
-	$$(Q)$$(call gcc,$$($1.includes)$$(dc_body_search),$$($1.flags),$$(@:.o=.c))
+	$$(Q)lto_extra=; if [ -s $$(@:.o=_inline.s) ]; then lto_extra="-fno-lto -ffunction-sections -fdata-sections"; fi; $$(call gcc,$$($1.includes)$$(dc_body_search),$$($1.flags),$$(@:.o=.c),$$$$lto_extra)
 endef
 $(foreach r,$(ROUTES),$(eval $(call dc_route,$r,build/dc,%)))
 ifneq ($(DC_BODY_OBJ),)

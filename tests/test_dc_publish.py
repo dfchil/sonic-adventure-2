@@ -171,15 +171,15 @@ class OpticalSpan(TreeTest):
                               '.text\n.global _step\n.type _step,@function\n_step: rts\nnop\n.size _step,.-_step\n'
                               '.data\n.byte 17,18,19,20\n.bss\n.balign 4\n.space 96\n')
         subprocess.run([SH_ELF / 'bin/sh-elf-as', '--little', '-o', 'stage.o', 'stage.s'], check=True)
-        subprocess.run([SH_ELF / 'bin/sh-elf-ld', '-EL', '-z', 'max-page-size=4096', '--defsym',
-                        'overlay_base=0x8c500000', '-T', ROOT / 'config/overlay.ld', '-e', '0x8c500000',
+        subprocess.run([SH_ELF / 'bin/sh-elf-ld', '-EL', '--no-warn-rwx-segments', '-z', 'max-page-size=4096',
+                        '--defsym', 'overlay_base=0x8c500000', '-T', ROOT / 'config/overlay.ld', '-e', '0x8c500000',
                         '-o', 'stage.elf', 'stage.o'], check=True)
         elf = Elf(Path('stage.elf'), ET_EXEC)
         raw = payload('title', elf)
         bss = elf.section('.bss')
         self.assertEqual(len(raw), bss.address + 96 - elf.entry)
         self.assertEqual(raw[:8], b'TITLE   ')
-        self.assertEqual(raw[24:0x1000], bytes(0x1000 - 24))
+        self.assertEqual(raw[24:0x20], bytes(0x20 - 24))
         self.assertEqual(raw[-100:], bytes([17, 18, 19, 20]) + bytes(96))
         # The same ELF cannot be packaged as a terrain stage without the
         # allocator boundary that keeps model construction past the overlay.

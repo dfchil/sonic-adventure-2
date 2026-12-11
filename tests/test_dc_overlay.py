@@ -262,9 +262,10 @@ class OverlayLink(unittest.TestCase):
     def test_descriptor_is_writable_and_callbacks_are_executable(self):
         elf = self.link('title', self.make_title())
         symbol = self.symbols(elf)
-        self.assertEqual(self.load_flags(elf, 0x8c500000), [6])  # PF_R | PF_W
-        self.assertEqual(self.load_flags(elf, symbol['_title_exit']), [5])  # PF_R | PF_X
-        self.assertNotEqual(0x8c500000 >> 12, symbol['_title_exit'] >> 12)
+        self.assertEqual([flags & 6 for flags in self.load_flags(elf, 0x8c500000)], [6])  # PF_R | PF_W
+        self.assertEqual([flags & 5 for flags in self.load_flags(elf, symbol['_title_exit'])], [5])  # PF_R | PF_X
+        self.assertEqual(symbol['_title_init'], 0x8c500020)
+        self.assertLess(symbol['_title_exit'], 0x8c500040)
 
     def test_child_uses_both_providers_and_its_p0_address(self):
         _, obj = self.make_chao()

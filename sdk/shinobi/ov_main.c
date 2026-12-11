@@ -39,6 +39,11 @@ Sint32 ovSearchLibByUuid(UUID *lid);
 /* the overlay library's own handle, which the module's records hold after
  * the start record */
 #pragma section LH
+#ifdef NONMATCHING
+/* GCC ignores #pragma section LH and balanced LTO can rename .data.ovg_libhdl,
+ * so keep the handle in its own section for the resident header layout */
+__attribute__((used, section(".resident.libhdl")))
+#endif
 /* NOLINTNEXTLINE(misc-use-internal-linkage) */
 OVS_LIB_OBJ ovg_libhdl = {NULL, OVD_VERSION_NO, OVD_REVISION_NO, 0, 0,
                           0,    OVD_LID};

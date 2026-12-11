@@ -40,9 +40,12 @@ area_bound.$(KINDER_CENSUS) := $(KINDER_LAYOUT)
 $(KINDER_SG): private DC_SH4ZAM_LIB :=
 $(KINDER_SG): private DC_DIVIDE_LIB :=
 $(KINDER_SG): private LIBGCC :=
+KINDER_LOCALIZE := --localize-symbol='*.lto_priv.*' --localize-symbol='*.constprop.*' \
+	--localize-symbol='*.part.*' --localize-symbol='*.isra.*' --localize-symbol='*.cold'
 $(KINDER_SG): $(kinder_sg_objects) $(KINDER_SG:.o=.in) $(KINDER_CENSUS).cmd $(LD_ID) $(DC_LINK_RULES)
 	@$(call status,lto,$@)
 	$(Q)$(dc_census)
+	$(Q)$(SH_ELF)/bin/sh-elf-objcopy -w $(KINDER_LOCALIZE) $@
 $(KINDER_LAYOUT): private DC_RELOCATABLE += -Xlinker -T -Xlinker $(KINDER_BSS)
 $(KINDER_LAYOUT): $(KINDER_CENSUS).o $(KINDER_SG) $(KINDER_LAYOUT:.o=.in) $(KINDER_LAYOUT:.o=.cmd) $(KINDER_BSS) \
 		$(DC_LINK_RULES)
