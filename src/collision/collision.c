@@ -770,10 +770,84 @@ static void shape_get_standing_center(NJS_POINT3 *pos,
     }
 }
 
+#ifdef NONMATCHING
+/* faster: XMTRX-free vector rotations via SH4ZAM for shape center/up helpers
+ * and 2-vector Y rotations */
+static __inline__ shz_vec3_t col_rot_y(shz_vec3_t v, Angle ang)
+{
+    return shz_vec3_rotate_y_u16(v, (Uint16)ang);
+}
+
+static __inline__ shz_vec3_t col_rot_z(shz_vec3_t v, Angle ang)
+{
+    return shz_vec3_rotate_z_u16(v, (Uint16)ang);
+}
+
+static __inline__ shz_vec3_t col_rot_yzx(shz_vec3_t v, Angle y, Angle z,
+                                         Angle x)
+{
+    return shz_vec3_rotate_yzx_u16(v, (Uint16)y, (Uint16)z, (Uint16)x);
+}
+
+static __inline__ shz_vec3_t col_rot_zxy(shz_vec3_t v, Angle z, Angle x,
+                                         Angle y)
+{
+    return shz_vec3_rotate_zxy_u16(v, (Uint16)z, (Uint16)x, (Uint16)y);
+}
+
+static __inline__ void col_rot_y_pair(Angle ang, const NJS_VECTOR *a,
+                                      NJS_VECTOR *a_out, const NJS_VECTOR *b,
+                                      NJS_VECTOR *b_out)
+{
+    shz_sincos_t sc = shz_sincosu16((Uint16)ang);
+    Float ax = a->x;
+    Float az = a->z;
+    Float bx = b->x;
+    Float bz = b->z;
+
+    a_out->x = (ax * sc.cos) + (az * sc.sin);
+    a_out->y = a->y;
+    a_out->z = (az * sc.cos) - (ax * sc.sin);
+    b_out->x = (bx * sc.cos) + (bz * sc.sin);
+    b_out->y = b->y;
+    b_out->z = (bz * sc.cos) - (bx * sc.sin);
+}
+
+static __inline__ void shape_center_fast(struct task_work *work,
+                                         const struct collision_shape *shape,
+                                         NJS_POINT3 *pos)
+{
+    shz_vec3_t c = shz_vec3_deref(&shape->center);
+
+    if (shape->flags & SHAPE_IN_WORLD) {
+        shz_vec3_deref(pos) = c;
+        return;
+    }
+    if (c.x == 0.0F && c.y == 0.0F && c.z == 0.0F) {
+        shz_vec3_deref(pos) = shz_vec3_deref(&work->pos);
+        return;
+    }
+    if (!(shape->flags & SHAPE_UNTURNED)) {
+        if (shape->flags & SHAPE_TURN_YZX) {
+            c = col_rot_yzx(c, work->ang.y, work->ang.z, work->ang.x);
+        } else {
+            c = col_rot_zxy(c, work->ang.z, work->ang.x, work->ang.y);
+        }
+    }
+    shz_vec3_deref(pos) = shz_vec3_add(shz_vec3_deref(&work->pos), c);
+}
+#endif
+
 void collision_get_shape_center(struct task_work *work,
                                 const struct collision_shape *shape,
                                 NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* faster: XMTRX-free rotation via shz_vec3_rotate_{yzx,zxy}_u16 with
+     * zero-center early return */
+    shape_center_fast(work, shape, pos);
+    return;
+#endif
     if (shape->flags & SHAPE_IN_WORLD) {
         /* @hack spelling: the copy through stepped pointers, where three
          * assignments would do */
@@ -791,17 +865,9 @@ void collision_get_shape_center(struct task_work *work,
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
         } else {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
         njCalcPoint(NULL, (NJS_POINT3 *)&shape->center, pos);
         njPopMatrixEx();
@@ -840,6 +906,11 @@ static void shape_get_check_center(struct task_work *work,
                                    struct collision_shape *shape,
                                    NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* faster: XMTRX-free rotation via shz_vec3_rotate_{yzx,zxy}_u16 with
+     * zero-center early return; leaves XMTRX untouched */
+    shape_center_fast(work, shape, pos);
+#else
     if (shape->flags & SHAPE_IN_WORLD) {
         /* @hack spelling: as in collision_get_shape_center */
         Float *from = &shape->center.x;
@@ -856,17 +927,9 @@ static void shape_get_check_center(struct task_work *work,
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
         } else {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
         njCalcPoint(NULL, &shape->center, pos);
         matrix_load_parent();
@@ -892,6 +955,7 @@ static void shape_get_check_center(struct task_work *work,
         *--part = y;
         *--part = x;
     }
+#endif
 }
 
 /* collision_get_shape_center's result, from a copy of its own. the tests
@@ -900,6 +964,12 @@ static void shape_get_check_center(struct task_work *work,
 static void shape_get_center(struct task_work *work,
                              struct collision_shape *shape, NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* faster: XMTRX-free rotation via shz_vec3_rotate_{yzx,zxy}_u16 with
+     * zero-center early return */
+    shape_center_fast(work, shape, pos);
+    return;
+#endif
     if (shape->flags & SHAPE_IN_WORLD) {
         pos->x = shape->center.x;
         pos->y = shape->center.y;
@@ -912,17 +982,9 @@ static void shape_get_center(struct task_work *work,
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
         } else {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
         njCalcPoint(NULL, &shape->center, pos);
         njPopMatrixEx();
@@ -955,6 +1017,12 @@ static void shape_get_center(struct task_work *work,
 static void shape_get_box_center(struct task_work *work,
                                  struct collision_shape *shape, NJS_POINT3 *pos)
 {
+#ifdef NONMATCHING
+    /* faster: XMTRX-free rotation via shz_vec3_rotate_{yzx,zxy}_u16 with
+     * zero-center early return */
+    shape_center_fast(work, shape, pos);
+    return;
+#endif
     if (shape->flags & SHAPE_IN_WORLD) {
         pos->x = shape->center.x;
         pos->y = shape->center.y;
@@ -968,18 +1036,9 @@ static void shape_get_box_center(struct task_work *work,
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
             } else {
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
-                 * the calls below, from one batch of FSCAs and three FTRVs
-                 * (test_zam.TurnedUnitMatrices) */
-                shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z,
-                                         (Uint16)work->ang.x,
-                                         (Uint16)work->ang.y);
-#else
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
                 njRotateY(NULL, work->ang.y);
-#endif
             }
         }
         njCalcPoint(NULL, &shape->center, pos);
@@ -1008,6 +1067,29 @@ static void shape_get_axis_box_center(struct task_work *work,
 static void shape_get_up(struct task_work *work, struct collision_shape *shape,
                          NJS_VECTOR *up)
 {
+#ifdef NONMATCHING
+    /* faster: XMTRX-free rotation of (0, 1, 0) via
+     * shz_vec3_rotate_{yzx,zxy}_u16 */
+    {
+        shz_vec3_t v = shz_vec3_init(0.0F, 1.0F, 0.0F);
+        Bool turn_work = !(shape->flags & SHAPE_IN_WORLD) &&
+                         !(shape->flags & SHAPE_UNTURNED);
+
+        if (shape->flags & SHAPE_TURN_YZX) {
+            v = col_rot_yzx(v, shape->ang.y, shape->ang.z, shape->ang.x);
+            if (turn_work) {
+                v = col_rot_yzx(v, work->ang.y, work->ang.z, work->ang.x);
+            }
+        } else {
+            v = col_rot_zxy(v, shape->ang.z, shape->ang.x, shape->ang.y);
+            if (turn_work) {
+                v = col_rot_zxy(v, work->ang.z, work->ang.x, work->ang.y);
+            }
+        }
+        shz_vec3_deref(up) = v;
+        return;
+    }
+#endif
     NJS_VECTOR y_axis;
 
     y_axis.x = 0.0F;
@@ -1028,29 +1110,13 @@ static void shape_get_up(struct task_work *work, struct collision_shape *shape,
     } else {
         if (!(shape->flags & SHAPE_IN_WORLD) &&
             !(shape->flags & SHAPE_UNTURNED)) {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
-#ifdef NONMATCHING
-        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-         * calls below, from one batch of FSCAs and three FTRVs
-         * (test_zam.TurnedUnitMatrices) */
-        shz_xmtrx_rotate_zxy_u16((Uint16)shape->ang.z, (Uint16)shape->ang.x,
-                                 (Uint16)shape->ang.y);
-#else
         njRotateZ(NULL, shape->ang.z);
         njRotateX(NULL, shape->ang.x);
         njRotateY(NULL, shape->ang.y);
-#endif
     }
     njCalcVector(NULL, &y_axis, up);
     njPopMatrixEx();
@@ -1409,12 +1475,23 @@ static Float collide_standing_box(struct task *task,
         last.x -= other_center.x;
         last.y = last.y + height - other_center.y;
         last.z -= other_center.z;
+#ifdef NONMATCHING
+        /* faster: rotate offset and last with one shz_sincosu16 instead of
+         * XMTRX push/rotate/pop */
+        col_rot_y_pair(-other_work->ang.y - other_shape->ang.y, &offset, &local,
+                       &last, &last_local);
+        goto local_ready;
+#endif
         njPushMatrix(&_nj_unit_matrix_);
         njRotateY(NULL, -other_work->ang.y - other_shape->ang.y);
         njCalcVector(NULL, &offset, &local);
         njCalcVector(NULL, &last, &last_local);
         njPopMatrixEx();
     }
+#ifdef NONMATCHING
+    /* join after skipping the matching XMTRX transform above */
+local_ready:
+#endif
     if (bottom < other_top && (LAND_LEVEL(bottom, top) > other_top ||
                                (last_local.y > height + other_y - LAND_SLACK &&
                                 local.y - last_local.y < 0.0F))) {
@@ -1545,9 +1622,23 @@ static Float collide_standing_box(struct task *task,
         } else {
             if (move.x >= 0.0F) {
                 edge = -radius - other_x;
-                if (last_local.x <= edge && edge <= local.x) {
+                if (
+#ifdef NONMATCHING
+                    /* guard move.x > 0 to avoid 0/0 when moving parallel to X
+                     * along the edge */
+                    move.x > 0.0F &&
+#endif
+                    last_local.x <= edge && edge <= local.x) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once instead of
+                     * dividing by move.x for both z and y */
+                    Float t = (edge - last_local.x) / move.x;
+
+                    cross = (move.z * t) + last_local.z;
+#else
                     cross = ((move.z / move.x) * (edge - last_local.x)) +
                             last_local.z;
+#endif
                     if (-reach_z <= cross && cross <= reach_z) {
                         /* @hack redundant: a square of cross that never
                          * runs */
@@ -1556,9 +1647,14 @@ static Float collide_standing_box(struct task *task,
                         }
                         push.x = edge + CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.x) * (edge - last_local.x)) +
                                 last_local.y;
+#endif
                             push.z = cross;
                         } else {
                             push.y = local.y;
@@ -1577,14 +1673,26 @@ static Float collide_standing_box(struct task *task,
             } else {
                 edge = reach_x;
                 if (last_local.x >= edge && local.x <= edge) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once */
+                    Float t = (edge - last_local.x) / move.x;
+
+                    cross = (move.z * t) + last_local.z;
+#else
                     cross = ((move.z / move.x) * (edge - last_local.x)) +
                             last_local.z;
+#endif
                     if (cross >= -reach_z && cross <= reach_z) {
                         push.x = edge - CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.x) * (edge - last_local.x)) +
                                 last_local.y;
+#endif
                             push.z = cross;
                         } else {
                             push.y = local.y;
@@ -1603,15 +1711,33 @@ static Float collide_standing_box(struct task *task,
             }
             if (move.z >= 0.0F) {
                 edge = -radius - other_z;
-                if (last_local.z <= edge && edge <= local.z) {
+                if (
+#ifdef NONMATCHING
+                    /* guard move.z > 0 to avoid 0/0 when moving parallel to Z
+                     * along the edge */
+                    move.z > 0.0F &&
+#endif
+                    last_local.z <= edge && edge <= local.z) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once */
+                    Float t = (edge - last_local.z) / move.z;
+
+                    cross = (move.x * t) + last_local.x;
+#else
                     cross = ((move.x / move.z) * (edge - last_local.z)) +
                             last_local.x;
+#endif
                     if (cross >= -reach_x && cross <= reach_x) {
                         push.z = edge + CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.z) * (edge - last_local.z)) +
                                 last_local.y;
+#endif
                             push.x = cross;
                         } else {
                             push.y = local.y;
@@ -1630,14 +1756,26 @@ static Float collide_standing_box(struct task *task,
             } else {
                 edge = reach_z;
                 if (last_local.z >= edge && local.z <= edge) {
+#ifdef NONMATCHING
+                    /* faster: compute the crossing fraction once */
+                    Float t = (edge - last_local.z) / move.z;
+
+                    cross = (move.x * t) + last_local.x;
+#else
                     cross = ((move.x / move.z) * (edge - last_local.z)) +
                             last_local.x;
+#endif
                     if (cross >= -reach_x && cross <= reach_x) {
                         push.z = edge - CLEARANCE_FINE;
                         if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                            /* faster: reuse crossing fraction t */
+                            push.y = (move.y * t) + last_local.y;
+#else
                             push.y =
                                 ((move.y / move.z) * (edge - last_local.z)) +
                                 last_local.y;
+#endif
                             push.x = cross;
                         } else {
                             push.y = local.y;
@@ -1657,11 +1795,22 @@ static Float collide_standing_box(struct task *task,
         }
         if (hit) {
             if (try_push(collision, shape, other_collision, other_shape)) {
+#ifdef NONMATCHING
+                /* faster: rotate push and normal with one shz_sincosu16
+                 * instead of XMTRX push/rotate/pop */
+                col_rot_y_pair(other_work->ang.y + other_shape->ang.y, &push,
+                               &local, &normal, &collision->normal);
+                goto push_ready;
+#endif
                 njPushMatrix(&_nj_unit_matrix_);
                 njRotateY(NULL, other_work->ang.y + other_shape->ang.y);
                 njCalcVector(NULL, &push, &local);
                 njCalcVector(NULL, &normal, &collision->normal);
                 njPopMatrixEx();
+#ifdef NONMATCHING
+                /* join after skipping the matching XMTRX transform above */
+            push_ready:
+#endif
                 work->pos.x = local.x + other_center.x;
                 work->pos.y = local.y + other_center.y - height;
                 work->pos.z = local.z + other_center.z;
@@ -1801,9 +1950,22 @@ static Float collide_standing_cylinder2(struct task *task,
                     collision->flags |= COLLISION_ON_TOP;
                     other_collision->flags |= COLLISION_UNDER;
                 }
+#ifdef NONMATCHING
+                /* faster: compute shz_sqrtf(distance2) once instead of three
+                 * separate njSqrt calls */
+                {
+                    Float push_dist =
+                        height + other_height - shz_sqrtf(distance2);
+
+                    away.x *= push_dist;
+                    away.y *= push_dist;
+                    away.z *= push_dist;
+                }
+#else
                 away.x *= height + other_height - njSqrt(distance2);
                 away.y *= height + other_height - njSqrt(distance2);
                 away.z *= height + other_height - njSqrt(distance2);
+#endif
                 mark_standing(task, shape, other, other_shape);
                 if (try_push(collision, shape, other_collision, other_shape)) {
                     njAddVector(&work->pos, &away);
@@ -1954,6 +2116,165 @@ static void collide_standing_box2(struct task *task,
         box_y = other_shape->radius;
         angle.z = tilt - (HALF_TURN + QUARTER_TURN);
     }
+#ifdef NONMATCHING
+    /* faster: hoist loop-invariant Z-rotation corners, tan(angle.z), and
+     * sincos(angle.z) / sincos(-angle.y) out of the sweep loop, and replace
+     * XMTRX push/rotate/pop + njScalor/njUnitVector with direct SH4ZAM math */
+    {
+        shz_sincos_t sc_y = shz_sincosu16((Uint16)(-angle.y));
+        shz_sincos_t sc_z = shz_sincosu16((Uint16)angle.z);
+        Float hx = box_x + overhang;
+        Float tan_z = shz_divf(sc_z.sin, sc_z.cos);
+
+        (void)point;
+        left.x = (-hx * sc_z.cos) - (box_y * sc_z.sin);
+        left.y = (-hx * sc_z.sin) + (box_y * sc_z.cos);
+        left.z = 0.0F;
+        right.x = (hx * sc_z.cos) - (box_y * sc_z.sin);
+        right.y = (hx * sc_z.sin) + (box_y * sc_z.cos);
+        right.z = 0.0F;
+        while (count > 0) {
+            Float dx;
+            Float dz;
+
+            count--;
+            if (count > 0) {
+                position.x += step.x;
+                position.y += step.y;
+                position.z += step.z;
+            } else {
+                position.x = work->pos.x;
+                position.y = work->pos.y + height;
+                position.z = work->pos.z;
+            }
+            dx = position.x - center.x;
+            dz = position.z - center.z;
+            local.x = (dx * sc_y.cos) + (dz * sc_y.sin);
+            local.y = position.y - center.y;
+            local.z = (dz * sc_y.cos) - (dx * sc_y.sin);
+            if (local.z > -radius - box_z && local.z < radius + box_z) {
+                top = local.y + height;
+                bottom = local.y - height;
+                upper_face = (tan_z * (local.x - left.x)) + left.y;
+                lower_face = (tan_z * (local.x + left.x)) - left.y;
+                if (-overhang - box_z < local.z && local.z < overhang + box_z) {
+                    if (left.x < local.x && local.x < right.x) {
+                        if (upper_face - SURFACE_REACH < bottom &&
+                            bottom <= upper_face) {
+                            keep_touch(task, shape, other, other_shape);
+                            hurt_shapes(task, shape, other, other_shape);
+                            other_work->flags |= WORK_UNDER;
+                            collision->flags |= COLLISION_ON_TOP;
+                            other_collision->flags |= COLLISION_UNDER;
+                            if (try_push(collision, shape, other_collision,
+                                         other_shape)) {
+                                work->pos.y +=
+                                    upper_face - bottom - CLEARANCE_FINE;
+                                work->ang.x = 0;
+                                work->ang.z = 0;
+                                work->flags &= ~PLAYER_WORK_UNK_8;
+                                if (collision->kind == COLLISION_PLAYER &&
+                                    collision_next_object(task)) {
+                                    work->flags |= WORK_ON_TOP;
+                                }
+                            }
+                            mark_standing(task, shape, other, other_shape);
+                            player_set_past(player_slot_of(collision->owner), 0,
+                                            &work->pos, NULL);
+                            break;
+                        }
+                    }
+                }
+                if (-right.x < local.x && local.x < -left.x &&
+                    lower_face <= top && top <= lower_face + SURFACE_REACH) {
+                    keep_touch(task, shape, other, other_shape);
+                    hurt_shapes(task, shape, other, other_shape);
+                    other_work->flags |= WORK_ON_TOP;
+                    collision->flags |= COLLISION_UNDER;
+                    other_collision->flags |= COLLISION_ON_TOP;
+                    if (try_push(collision, shape, other_collision,
+                                 other_shape)) {
+                        if (!(work->flags & PLAYER_WORK_ON_GROUND)) {
+                            work->pos.y += lower_face - local.y - height;
+                        }
+                        work->flags &= ~PLAYER_WORK_UNK_8;
+                        if (collision->kind == COLLISION_PLAYER &&
+                            collision_next_object(task)) {
+                            work->flags |= WORK_UNDER;
+                        }
+                    }
+                    player_set_past(player_slot_of(collision->owner), 0,
+                                    &work->pos, NULL);
+                    break;
+                }
+                turned.x = (local.x * sc_z.cos) + (local.y * sc_z.sin);
+                turned.y = (local.y * sc_z.cos) - (local.x * sc_z.sin);
+                turned.z = local.z;
+                if (turned.x > -radius - box_x && turned.x < radius + box_x &&
+                    turned.y < radius + box_y - BOX2_TRIM_TOP &&
+                    turned.y > BOX2_TRIM_BOTTOM - radius - box_y) {
+                    keep_touch(task, shape, other, other_shape);
+                    hurt_shapes(task, shape, other, other_shape);
+                    collision->flags |= COLLISION_SIDE;
+                    other_collision->flags |= COLLISION_SIDE;
+                    if (try_push(collision, shape, other_collision,
+                                 other_shape)) {
+                        shz_vec3_t loc_v;
+                        Float mag_sq;
+
+                        along = (radius + box_x) * turned.z;
+                        across = (radius + box_z) * turned.x;
+                        side1 = along - across;
+                        side2 = along + across;
+                        if (side1 > 0.0F) {
+                            if (side2 > 0.0F) {
+                                correction.x = 0.0F;
+                                correction.y = 0.0F;
+                                correction.z =
+                                    ((radius + box_z) * BOX2_SIDE_SHARE) -
+                                    turned.z;
+                            } else {
+                                correction.x =
+                                    ((-radius - box_x) * BOX2_SIDE_SHARE) -
+                                    turned.x;
+                                correction.y = 0.0F;
+                                correction.z = 0.0F;
+                            }
+                        } else if (side2 < 0.0F) {
+                            correction.x = 0.0F;
+                            correction.y = 0.0F;
+                            correction.z =
+                                ((-radius - box_z) * BOX2_SIDE_SHARE) -
+                                turned.z;
+                        } else {
+                            correction.x =
+                                ((radius + box_x) * BOX2_SIDE_SHARE) - turned.x;
+                            correction.y = 0.0F;
+                            correction.z = 0.0F;
+                        }
+                        loc_v = col_rot_z(
+                            col_rot_y(shz_vec3_deref(&correction), angle.y),
+                            angle.z);
+                        work->pos.x += loc_v.x * BOX2_PUSH_SHARE;
+                        if (!(work->flags & PLAYER_WORK_ON_GROUND)) {
+                            work->pos.y += loc_v.y * BOX2_PUSH_SHARE;
+                        }
+                        work->pos.z += loc_v.z * BOX2_PUSH_SHARE;
+                        mag_sq = shz_vec3_magnitude_sqr(loc_v);
+                        if (mag_sq > 0.0F) {
+                            shz_vec3_deref(&collision->normal) = shz_vec3_scale(
+                                loc_v, shz_inv_sqrtf_fsrra(mag_sq));
+                        }
+                    }
+                    player_set_past(player_slot_of(collision->owner), 0,
+                                    &work->pos, NULL);
+                    break;
+                }
+            }
+        }
+        return;
+    }
+#endif
     while (count > 0) {
         count--;
         if (count > 0) {
@@ -2030,15 +2351,10 @@ static void collide_standing_box2(struct task *task,
                                 NULL);
                 break;
             }
-#ifdef NONMATCHING
-            /* the kernel turns by SH4ZAM in place of the matrix calls below */
-            zam_vec3_turn_z(-angle.z, &local.x, &turned.x);
-#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, -angle.z);
             njCalcVector(NULL, &local, &turned);
             njPopMatrix(1);
-#endif
             if (turned.x > -radius - box_x && turned.x < radius + box_x &&
                 turned.y < radius + box_y - BOX2_TRIM_TOP &&
                 turned.y > BOX2_TRIM_BOTTOM - radius - box_y) {
@@ -2460,9 +2776,23 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
             } else {
                 if (last.x >= 0.0F) {
                     edge = -radius - other_x;
-                    if (last_local.x <= edge && edge <= local.x) {
+                    if (
+#ifdef NONMATCHING
+                        /* guard last.x > 0 to avoid 0/0 when moving parallel to
+                         * X along the edge */
+                        last.x > 0.0F &&
+#endif
+                        last_local.x <= edge && edge <= local.x) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once instead
+                         * of dividing by last.x for both z and y */
+                        Float t = (edge - last_local.x) / last.x;
+
+                        cross = (last.z * t) + last_local.z;
+#else
                         cross = ((last.z / last.x) * (edge - last_local.x)) +
                                 last_local.z;
+#endif
                         if (cross >= low_z && cross <= reach_z) {
                             /* @hack redundant: a read of low_z that never
                              * runs */
@@ -2472,10 +2802,15 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                             }
                             push.x = edge - local.x + CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y = last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.x) *
                                           (edge - last_local.x)) -
                                          local.y;
+#endif
                                 push.z = cross - local.z;
                             }
                             keep_touch(task, shape, other, other_shape);
@@ -2491,15 +2826,27 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                 } else {
                     edge = reach_x;
                     if (last_local.x >= edge && local.x <= edge) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once */
+                        Float t = (edge - last_local.x) / last.x;
+
+                        cross = (last.z * t) + last_local.z;
+#else
                         cross = ((last.z / last.x) * (edge - last_local.x)) +
                                 last_local.z;
+#endif
                         if (cross >= low_z && cross <= reach_z) {
                             push.x = edge - local.x - CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y = last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.x) *
                                           (edge - last_local.x)) -
                                          local.y;
+#endif
                                 push.z = cross - local.z;
                             }
                             keep_touch(task, shape, other, other_shape);
@@ -2515,16 +2862,34 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                 }
                 if (last.z >= 0.0F) {
                     edge = -radius - other_z;
-                    if (last_local.z <= edge && edge <= local.z) {
+                    if (
+#ifdef NONMATCHING
+                        /* guard last.z > 0 to avoid 0/0 when moving parallel to
+                         * Z along the edge */
+                        last.z > 0.0F &&
+#endif
+                        last_local.z <= edge && edge <= local.z) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once */
+                        Float t = (edge - last_local.z) / last.z;
+
+                        cross = (last.x * t) + last_local.x;
+#else
                         cross = ((last.x / last.z) * (edge - last_local.z)) +
                                 last_local.x;
+#endif
                         if (cross >= low_x && cross <= reach_x) {
                             push.z = edge - local.z + CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y = last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.z) *
                                           (edge - last_local.z)) -
                                          local.y;
+#endif
                                 push.x = cross - local.x;
                             }
                             keep_touch(task, shape, other, other_shape);
@@ -2545,15 +2910,27 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                         }
                     }
                     if (last_local.z >= edge && local.z <= edge) {
+#ifdef NONMATCHING
+                        /* faster: compute the crossing fraction once */
+                        Float t = (edge - last_local.z) / last.z;
+
+                        cross = (last.x * t) + last_local.x;
+#else
                         cross = ((last.x / last.z) * (edge - last_local.z)) +
                                 last_local.x;
+#endif
                         if (cross >= low_x && cross <= reach_x) {
                             push.z = edge - local.z - CLEARANCE_FINE;
                             if (other_shape->flags & SHAPE_NO_SLIDE) {
+#ifdef NONMATCHING
+                                /* faster: reuse crossing fraction t */
+                                push.y = last_local.y + (last.y * t) - local.y;
+#else
                                 push.y = last_local.y +
                                          ((last.y / last.z) *
                                           (edge - last_local.z)) -
                                          local.y;
+#endif
                                 push.x = cross - local.x;
                             }
                             keep_touch(task, shape, other, other_shape);
@@ -3136,11 +3513,22 @@ static Float collide_sphere_box(struct task *task,
             }
         }
         if (hit && try_push(collision, shape, other_collision, other_shape)) {
+#ifdef NONMATCHING
+            /* faster: rotate push and normal with one shz_sincosu16 instead of
+             * XMTRX push/rotate/pop */
+            col_rot_y_pair(other_work->ang.y + other_shape->ang.y, &push,
+                           &local, &normal, &collision->normal);
+            goto push_ready;
+#endif
             njPushMatrix(&_nj_unit_matrix_);
             njRotateY(NULL, other_work->ang.y + other_shape->ang.y);
             njCalcVector(NULL, &push, &local);
             njCalcVector(NULL, &normal, &collision->normal);
             njPopMatrixEx();
+#ifdef NONMATCHING
+            /* join after skipping the matching XMTRX transform above */
+        push_ready:
+#endif
             work->pos.x = offset.x + local.x + other_center.x;
             work->pos.z = offset.z + local.z + other_center.z;
         }
@@ -3576,11 +3964,22 @@ static Float collide_cylinder_box(struct task *task,
             }
         }
         if (hit && try_push(collision, shape, other_collision, other_shape)) {
+#ifdef NONMATCHING
+            /* faster: rotate push and normal with one shz_sincosu16 instead of
+             * XMTRX push/rotate/pop */
+            col_rot_y_pair(other_work->ang.y + other_shape->ang.y, &push,
+                           &local, &normal, &collision->normal);
+            goto push_ready;
+#endif
             njPushMatrix(&_nj_unit_matrix_);
             njRotateY(NULL, other_work->ang.y + other_shape->ang.y);
             njCalcVector(NULL, &push, &local);
             njCalcVector(NULL, &normal, &collision->normal);
             njPopMatrixEx();
+#ifdef NONMATCHING
+            /* join after skipping the matching XMTRX transform above */
+        push_ready:
+#endif
             work->pos.x = local.x + other_center.x;
             work->pos.z = local.z + other_center.z;
         }
@@ -3644,6 +4043,21 @@ static void collide_swept_sphere(struct task *task,
     to_start.y = start.y - nearest.y;
     to_start.z = start.z - nearest.z;
     if (distance < radius + other_radius) {
+#ifdef NONMATCHING
+        /* faster: compare squared distances via SH4ZAM FIPR instead of
+         * njDistanceP2P's FSQRT */
+        Float sum = radius + other_radius;
+        Float sum2 = sum * sum;
+
+        if (njInnerProduct(&to_pos, &to_start) < 0.0F ||
+            shz_vec3_distance_sqr(shz_vec3_deref(&pos),
+                                  shz_vec3_deref(&other_center)) < sum2 ||
+            shz_vec3_distance_sqr(shz_vec3_deref(&start),
+                                  shz_vec3_deref(&other_center)) < sum2) {
+            keep_touch(task, shape, other, other_shape);
+            hurt_shapes(task, shape, other, other_shape);
+        }
+#else
         if (njInnerProduct(&to_pos, &to_start) < 0.0F) {
             keep_touch(task, shape, other, other_shape);
             hurt_shapes(task, shape, other, other_shape);
@@ -3655,6 +4069,7 @@ static void collide_swept_sphere(struct task *task,
             keep_touch(task, shape, other, other_shape);
             hurt_shapes(task, shape, other, other_shape);
         }
+#endif
     }
 }
 
@@ -3792,8 +4207,98 @@ static void collide_shapes(struct task *task, struct collision_shape *shape,
 /* where the two records reach each other, test each shape of task's against
  * each of other's. a pair passes over where either shape is SHAPE_OFF or
  * ignores the other's kind */
+#ifdef NONMATCHING
+/* faster: test shapes between two records whose broadphase spheres already
+ * overlap, with (shape->flags & SHAPE_OFF) hoisted out of the inner loop */
+static void collide_records_shapes(struct task *task, struct task *other)
+{
+    struct collision_work *collision = task->work->collision;
+    struct collision_work *other_collision = other->work->collision;
+    struct collision_shape *shape = collision->shapes;
+    struct collision_shape *end = shape + collision->count;
+    struct collision_shape *other_first = other_collision->shapes;
+    struct collision_shape *other_end = other_first + other_collision->count;
+
+    for (; shape < end; ++shape) {
+        struct collision_shape *other_shape;
+
+        if ((shape->flags & SHAPE_OFF) != 0) {
+            continue;
+        }
+        for (other_shape = other_first; other_shape < other_end;
+             ++other_shape) {
+            if ((other_shape->flags & SHAPE_OFF) != 0) {
+                continue;
+            }
+            if (shapes_ignore(task, shape, other, other_shape) != FALSE) {
+                continue;
+            }
+            collide_shapes(task, shape, other, other_shape);
+        }
+    }
+}
+
+/* faster: broadphase sweep of one outer task against a list of candidates with
+ * outer work/pos/radius hoisted and no near_add call */
+static void collide_list_plain(struct task *task, struct task **other,
+                               struct task **other_end)
+{
+    struct task_work *work = task->work;
+    Float radius = work->collision->radius;
+    shz_vec3_t pos = shz_vec3_deref(&work->pos);
+
+    for (; other < other_end; other++) {
+        struct task *other_task = *other;
+        struct task_work *other_work = other_task->work;
+        Float sum = radius + other_work->collision->radius;
+        Float distance2 =
+            shz_vec3_distance_sqr(pos, shz_vec3_deref(&other_work->pos));
+
+        if (distance2 < (sum * sum)) {
+            collide_records_shapes(task, other_task);
+            pos = shz_vec3_deref(&work->pos);
+        }
+    }
+}
+
+/* faster: broadphase sweep for a player task that also feeds near_add only when
+ * the target is within NEAR_REACH2 and flagged COLLISION_TARGET */
+static void collide_list_player(struct task *task, struct task **other,
+                                struct task **other_end)
+{
+    struct task_work *work = task->work;
+    Float radius = work->collision->radius;
+    shz_vec3_t pos = shz_vec3_deref(&work->pos);
+
+    for (; other < other_end; other++) {
+        struct task *other_task = *other;
+        struct task_work *other_work = other_task->work;
+        struct collision_work *other_col = other_work->collision;
+        Float sum = radius + other_col->radius;
+        Float distance2 =
+            shz_vec3_distance_sqr(pos, shz_vec3_deref(&other_work->pos));
+
+        if (distance2 < NEAR_REACH2 && (other_col->flags & COLLISION_TARGET)) {
+            near_add(work, other_work, distance2);
+        }
+        if (distance2 < (sum * sum)) {
+            collide_records_shapes(task, other_task);
+            pos = shz_vec3_deref(&work->pos);
+        }
+    }
+}
+#endif
+
 static void collide_records(struct task *task, struct task *other)
 {
+#ifdef NONMATCHING
+    /* faster: hoist (shape->flags & SHAPE_OFF) out of the inner other_shape
+     * loop */
+    if (list_near_and_test_reach(task, other) == FALSE) {
+        return;
+    }
+    collide_records_shapes(task, other);
+#else
     struct collision_work *collision = task->work->collision;
     struct collision_work *other_collision = other->work->collision;
     /* @hack redundant: register on shape, other_shape and off */
@@ -3850,12 +4355,48 @@ static void collide_records(struct task *task, struct task *other)
             /* NOLINTNEXTLINE(readability-redundant-casting) */
         } while (shape < *(struct collision_shape **)&end);
     }
+#endif
 }
 
 /* the walks of the lists, one for each kind that comes first in a pair */
 
 static void collide_players(void)
 {
+#ifdef NONMATCHING
+    /* faster: hoist outer player work/pos/radius across inner lists and gate
+     * near_add on NEAR_REACH2 + COLLISION_TARGET */
+    struct task **entry;
+    struct task **end;
+
+    if (collision_player_count > 1) {
+        end = &collision_players[collision_player_count - 1];
+        for (entry = collision_players; entry < end; entry++) {
+            collide_list_player(*entry, entry + 1,
+                                &collision_players[collision_player_count]);
+        }
+    }
+    end = &collision_players[collision_player_count];
+    for (entry = collision_players; entry < end; entry++) {
+        collide_list_player(*entry, collision_items,
+                            &collision_items[collision_item_count]);
+        collide_list_player(*entry, collision_enemies,
+                            &collision_enemies[collision_enemy_count]);
+        collide_list_player(*entry, collision_objects,
+                            &collision_objects[collision_object_count]);
+        collide_list_player(
+            *entry, collision_mutual_objects,
+            &collision_mutual_objects[collision_mutual_object_count]);
+        collide_list_player(*entry, collision_pickups,
+                            &collision_pickups[collision_pickup_count]);
+        collide_list_player(
+            *entry, collision_pickup_targets,
+            &collision_pickup_targets[collision_pickup_target_count]);
+        collide_list_player(*entry, collision_walls,
+                            &collision_walls[collision_wall_count]);
+        collide_list_player(*entry, collision_unk_9s,
+                            &collision_unk_9s[collision_unk_9_count]);
+    }
+#else
     /* @hack redundant: register on the four pointers */
     register struct task **entry;
     register struct task **other;
@@ -3904,10 +4445,33 @@ static void collide_players(void)
             collide_records(*entry, *other);
         }
     }
+#endif
 }
 
 static void collide_attacks(void)
 {
+#ifdef NONMATCHING
+    /* faster: hoist outer fields and skip near_add (attacks are never
+     * COLLISION_PLAYER) */
+    struct task **entry;
+    struct task **end = &collision_attacks[collision_attack_count];
+
+    for (entry = collision_attacks; entry < end; entry++) {
+        collide_list_plain(*entry, collision_players,
+                           &collision_players[collision_player_count]);
+        collide_list_plain(*entry, collision_items,
+                           &collision_items[collision_item_count]);
+        collide_list_plain(*entry, collision_enemies,
+                           &collision_enemies[collision_enemy_count]);
+        collide_list_plain(*entry, collision_objects,
+                           &collision_objects[collision_object_count]);
+        collide_list_plain(
+            *entry, collision_mutual_objects,
+            &collision_mutual_objects[collision_mutual_object_count]);
+        collide_list_plain(*entry, collision_unk_9s,
+                           &collision_unk_9s[collision_unk_9_count]);
+    }
+#else
     /* @hack redundant: as in collide_players */
     register struct task **entry;
     register struct task **other;
@@ -3941,10 +4505,42 @@ static void collide_attacks(void)
             collide_records(*entry, *other);
         }
     }
+#endif
 }
 
 static void collide_unk_9s(void)
 {
+#ifdef NONMATCHING
+    /* faster: hoist outer fields and skip near_add (unk_9s are never
+     * COLLISION_PLAYER) */
+    struct task **entry;
+    struct task **end;
+
+    if (collision_unk_9_count > 1) {
+        end = &collision_unk_9s[collision_unk_9_count - 1];
+        for (entry = collision_unk_9s; entry < end; entry++) {
+            collide_list_plain(*entry, entry + 1,
+                               &collision_unk_9s[collision_unk_9_count]);
+        }
+    }
+    end = &collision_unk_9s[collision_unk_9_count];
+    for (entry = collision_unk_9s; entry < end; entry++) {
+        collide_list_plain(*entry, collision_items,
+                           &collision_items[collision_item_count]);
+        collide_list_plain(*entry, collision_enemies,
+                           &collision_enemies[collision_enemy_count]);
+        collide_list_plain(*entry, collision_objects,
+                           &collision_objects[collision_object_count]);
+        collide_list_plain(
+            *entry, collision_mutual_objects,
+            &collision_mutual_objects[collision_mutual_object_count]);
+        collide_list_plain(*entry, collision_pickups,
+                           &collision_pickups[collision_pickup_count]);
+        collide_list_plain(
+            *entry, collision_pickup_targets,
+            &collision_pickup_targets[collision_pickup_target_count]);
+    }
+#else
     /* @hack redundant: as in collide_players */
     register struct task **entry;
     register struct task **other;
@@ -3989,10 +4585,33 @@ static void collide_unk_9s(void)
         for (other = collision_walls; other < other_end; other++) {
         }
     }
+#endif
 }
 
 static void collide_enemies(void)
 {
+#ifdef NONMATCHING
+    /* faster: hoist outer fields and skip near_add (enemies are never
+     * COLLISION_PLAYER) */
+    struct task **entry;
+    struct task **end;
+
+    if (collision_enemy_count > 1) {
+        end = &collision_enemies[collision_enemy_count - 1];
+        for (entry = collision_enemies; entry < end; entry++) {
+            collide_list_plain(*entry, entry + 1,
+                               &collision_enemies[collision_enemy_count]);
+        }
+    }
+    end = &collision_enemies[collision_enemy_count];
+    for (entry = collision_enemies; entry < end; entry++) {
+        collide_list_plain(*entry, collision_objects,
+                           &collision_objects[collision_object_count]);
+        collide_list_plain(
+            *entry, collision_mutual_objects,
+            &collision_mutual_objects[collision_mutual_object_count]);
+    }
+#else
     /* @hack redundant: as in collide_players */
     register struct task **entry;
     register struct task **other;
@@ -4021,10 +4640,23 @@ static void collide_enemies(void)
         for (other = collision_walls; other < other_end; other++) {
         }
     }
+#endif
 }
 
 static void collide_objects(void)
 {
+#ifdef NONMATCHING
+    /* faster: hoist outer fields and skip near_add (objects are never
+     * COLLISION_PLAYER) */
+    struct task **entry;
+    struct task **end = &collision_objects[collision_object_count];
+
+    for (entry = collision_objects; entry < end; entry++) {
+        collide_list_plain(
+            *entry, collision_mutual_objects,
+            &collision_mutual_objects[collision_mutual_object_count]);
+    }
+#else
     /* @hack redundant: as in collide_players */
     register struct task **entry;
     register struct task **other;
@@ -4038,10 +4670,26 @@ static void collide_objects(void)
             collide_records(*entry, *other);
         }
     }
+#endif
 }
 
 static void collide_mutual_objects(void)
 {
+#ifdef NONMATCHING
+    /* faster: hoist outer fields and skip near_add (mutual objects are never
+     * COLLISION_PLAYER) */
+    if (collision_mutual_object_count > 1) {
+        struct task **entry;
+        struct task **end =
+            &collision_mutual_objects[collision_mutual_object_count - 1];
+
+        for (entry = collision_mutual_objects; entry < end; entry++) {
+            collide_list_plain(
+                *entry, entry + 1,
+                &collision_mutual_objects[collision_mutual_object_count]);
+        }
+    }
+#else
     /* @hack redundant: as in collide_players */
     register struct task **entry;
     register struct task **other;
@@ -4055,6 +4703,7 @@ static void collide_mutual_objects(void)
             collide_records(*entry, *other);
         }
     }
+#endif
 }
 
 static void collision_empty_lists(void)
@@ -5034,6 +5683,12 @@ int collision_get_guard(struct task *task, int index)
     return (shape->levels & SHAPE_GUARD) >> SHAPE_GUARD_SHIFT;
 }
 
+#ifdef NONMATCHING
+/* faster: compare squared distances via SH4ZAM FIPR across all 14
+ * collision_nearest_* helpers instead of calling njDistanceP2P (FSQRT) */
+#define NEAREST_REACH2 (NEAREST_REACH * NEAREST_REACH)
+#endif
+
 struct task *collision_nearest(struct task *task)
 {
     struct collision_work *collision = task->work->collision;
@@ -5046,6 +5701,26 @@ struct task *collision_nearest(struct task *task)
 
     end = collision->hits + COLLISION_HITS;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                return nearest;
+            }
+            distance = shz_vec3_distance_sqr(
+                origin, shz_vec3_deref(&hit->task->work->pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
@@ -5057,6 +5732,7 @@ struct task *collision_nearest(struct task *task)
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_player(struct task *task)
@@ -5074,6 +5750,30 @@ struct task *collision_nearest_player(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            if (hit_work->collision->kind != COLLISION_PLAYER) {
+                continue;
+            }
+            distance =
+                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5090,6 +5790,7 @@ struct task *collision_nearest_player(struct task *task)
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_item_or_enemy(struct task *task)
@@ -5108,6 +5809,31 @@ struct task *collision_nearest_item_or_enemy(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                return nearest;
+            }
+            hit_work = hit->task->work;
+            kind = hit_work->collision->kind;
+            if (kind != COLLISION_ITEM && kind != COLLISION_ENEMY) {
+                continue;
+            }
+            distance =
+                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
@@ -5125,6 +5851,7 @@ struct task *collision_nearest_item_or_enemy(struct task *task)
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_object(struct task *task)
@@ -5143,6 +5870,31 @@ struct task *collision_nearest_object(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                return nearest;
+            }
+            hit_work = hit->task->work;
+            kind = hit_work->collision->kind;
+            if (kind != COLLISION_OBJECT && kind != COLLISION_OBJECT_MUTUAL) {
+                continue;
+            }
+            distance =
+                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
@@ -5160,6 +5912,7 @@ struct task *collision_nearest_object(struct task *task)
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_pickup(struct task *task)
@@ -5178,6 +5931,31 @@ struct task *collision_nearest_pickup(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                return nearest;
+            }
+            hit_work = hit->task->work;
+            kind = hit_work->collision->kind;
+            if (kind != COLLISION_PICKUP && kind != COLLISION_PICKUP_TARGET) {
+                continue;
+            }
+            distance =
+                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
@@ -5195,6 +5973,7 @@ struct task *collision_nearest_pickup(struct task *task)
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_unk_9(struct task *task)
@@ -5212,6 +5991,30 @@ struct task *collision_nearest_unk_9(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            if (hit_work->collision->kind != COLLISION_UNK_9) {
+                continue;
+            }
+            distance =
+                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5228,6 +6031,7 @@ struct task *collision_nearest_unk_9(struct task *task)
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_with_id(struct task *task, Sint16 id)
@@ -5245,6 +6049,30 @@ struct task *collision_nearest_with_id(struct task *task, Sint16 id)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            if ((Uint8)hit_work->collision->shapes[hit->hit_shape].id != id) {
+                continue;
+            }
+            distance =
+                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5261,6 +6089,7 @@ struct task *collision_nearest_with_id(struct task *task, Sint16 id)
         }
     }
     return nearest;
+#endif
 }
 
 /* the direction of (dx, dz) across x and z, as an angle about y */
@@ -5284,6 +6113,32 @@ struct task *collision_nearest_within(struct task *task, Angle ang, Angle range)
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_pos = &hit->task->work->pos;
+            dx = hit_pos->x - origin.x;
+            dz = hit_pos->z - origin.z;
+            bearing = BEARING(dx, dz);
+            if (range < angle_distance(ang, bearing)) {
+                continue;
+            }
+            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5302,6 +6157,7 @@ struct task *collision_nearest_within(struct task *task, Angle ang, Angle range)
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_player_within(struct task *task, Angle ang,
@@ -5324,6 +6180,36 @@ struct task *collision_nearest_player_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            if (hit_work->collision->kind != COLLISION_PLAYER) {
+                continue;
+            }
+            hit_pos = &hit_work->pos;
+            dx = hit_pos->x - origin.x;
+            dz = hit_pos->z - origin.z;
+            bearing = BEARING(dx, dz);
+            if (range < angle_distance(ang, bearing)) {
+                continue;
+            }
+            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5346,6 +6232,7 @@ struct task *collision_nearest_player_within(struct task *task, Angle ang,
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_item_or_enemy_within(struct task *task,
@@ -5369,6 +6256,37 @@ struct task *collision_nearest_item_or_enemy_within(struct task *task,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            kind = hit_work->collision->kind;
+            if (kind != COLLISION_ITEM && kind != COLLISION_ENEMY) {
+                continue;
+            }
+            hit_pos = &hit_work->pos;
+            dx = hit_pos->x - origin.x;
+            dz = hit_pos->z - origin.z;
+            bearing = BEARING(dx, dz);
+            if (range < angle_distance(ang, bearing)) {
+                continue;
+            }
+            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5392,6 +6310,7 @@ struct task *collision_nearest_item_or_enemy_within(struct task *task,
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_object_within(struct task *task, Angle ang,
@@ -5415,6 +6334,37 @@ struct task *collision_nearest_object_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            kind = hit_work->collision->kind;
+            if (kind != COLLISION_OBJECT && kind != COLLISION_OBJECT_MUTUAL) {
+                continue;
+            }
+            hit_pos = &hit_work->pos;
+            dx = hit_pos->x - origin.x;
+            dz = hit_pos->z - origin.z;
+            bearing = BEARING(dx, dz);
+            if (range < angle_distance(ang, bearing)) {
+                continue;
+            }
+            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5438,6 +6388,7 @@ struct task *collision_nearest_object_within(struct task *task, Angle ang,
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_pickup_within(struct task *task, Angle ang,
@@ -5461,6 +6412,37 @@ struct task *collision_nearest_pickup_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            kind = hit_work->collision->kind;
+            if (kind != COLLISION_PICKUP && kind != COLLISION_PICKUP_TARGET) {
+                continue;
+            }
+            hit_pos = &hit_work->pos;
+            dx = hit_pos->x - origin.x;
+            dz = hit_pos->z - origin.z;
+            bearing = BEARING(dx, dz);
+            if (range < angle_distance(ang, bearing)) {
+                continue;
+            }
+            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5484,6 +6466,7 @@ struct task *collision_nearest_pickup_within(struct task *task, Angle ang,
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_unk_9_within(struct task *task, Angle ang,
@@ -5506,6 +6489,36 @@ struct task *collision_nearest_unk_9_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            if (hit_work->collision->kind != COLLISION_UNK_9) {
+                continue;
+            }
+            hit_pos = &hit_work->pos;
+            dx = hit_pos->x - origin.x;
+            dz = hit_pos->z - origin.z;
+            bearing = BEARING(dx, dz);
+            if (range < angle_distance(ang, bearing)) {
+                continue;
+            }
+            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5528,6 +6541,7 @@ struct task *collision_nearest_unk_9_within(struct task *task, Angle ang,
         }
     }
     return nearest;
+#endif
 }
 
 struct task *collision_nearest_with_id_within(struct task *task, Angle ang,
@@ -5550,6 +6564,36 @@ struct task *collision_nearest_with_id_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
+#ifdef NONMATCHING
+    /* faster: squared distance avoids FSQRT per hit */
+    {
+        shz_vec3_t origin = shz_vec3_deref(pos);
+
+        least = NEAREST_REACH2;
+        for (hit = collision->hits; hit < end; hit++) {
+            if (!hit->task) {
+                break;
+            }
+            hit_work = hit->task->work;
+            if ((Uint8)hit_work->collision->shapes[hit->hit_shape].id != id) {
+                continue;
+            }
+            hit_pos = &hit_work->pos;
+            dx = hit_pos->x - origin.x;
+            dz = hit_pos->z - origin.z;
+            bearing = BEARING(dx, dz);
+            if (range < angle_distance(ang, bearing)) {
+                continue;
+            }
+            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
+            if (distance < least) {
+                nearest = hit->task;
+                least = distance;
+            }
+        }
+        return nearest;
+    }
+#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5572,6 +6616,7 @@ struct task *collision_nearest_with_id_within(struct task *task, Angle ang,
         }
     }
     return nearest;
+#endif
 }
 
 int collision_get_kind(struct task *task)

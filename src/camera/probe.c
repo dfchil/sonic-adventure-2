@@ -428,6 +428,112 @@ static void face_draw(NJS_POINT3 *corners, NJS_VECTOR *offset, int layer)
     njDrawPolygon3DEx(vertices, 3, FALSE);
 }
 
+#ifdef NONMATCHING
+/* faster: test 2D triangle containment and edge-parallelism by cross-products
+ * instead of 3 FDIV slope computations per triangle */
+static Bool triangle_holds_2d(Float ax, Float ay, Float bx, Float by, Float cx,
+                              Float cy, Float px, Float py, Bool check_parallel)
+{
+    Float fx[3];
+    Float fy[3];
+    Float tx[3];
+    Float ty[3];
+    int first = -1;
+    int second = -1;
+    int i;
+
+    if (ax <= bx) {
+        fx[0] = ax;
+        fy[0] = ay;
+        tx[0] = bx;
+        ty[0] = by;
+    } else {
+        fx[0] = bx;
+        fy[0] = by;
+        tx[0] = ax;
+        ty[0] = ay;
+    }
+    if (bx <= cx) {
+        fx[1] = bx;
+        fy[1] = by;
+        tx[1] = cx;
+        ty[1] = cy;
+    } else {
+        fx[1] = cx;
+        fy[1] = cy;
+        tx[1] = bx;
+        ty[1] = by;
+    }
+    if (cx <= ax) {
+        fx[2] = cx;
+        fy[2] = cy;
+        tx[2] = ax;
+        ty[2] = ay;
+    } else {
+        fx[2] = ax;
+        fy[2] = ay;
+        tx[2] = cx;
+        ty[2] = cy;
+    }
+    if (check_parallel) {
+        Float dx0 = tx[0] - fx[0];
+        Float dy0 = ty[0] - fy[0];
+        Float dx1 = tx[1] - fx[1];
+        Float dy1 = ty[1] - fy[1];
+        Float dx2 = tx[2] - fx[2];
+        Float dy2 = ty[2] - fy[2];
+
+        edges_parallel =
+            (dx0 == 0.0F && dx1 == 0.0F && dx2 == 0.0F) ||
+            (dx0 != 0.0F && dx1 != 0.0F && dx2 != 0.0F &&
+             njAbs((dy0 * dx1) - (dy1 * dx0)) < SLOPE_SLACK * (dx0 * dx1) &&
+             njAbs((dy1 * dx2) - (dy2 * dx1)) < SLOPE_SLACK * (dx1 * dx2) &&
+             njAbs((dy0 * dx2) - (dy2 * dx0)) < SLOPE_SLACK * (dx0 * dx2));
+    }
+    for (i = 0; i < 3; i++) {
+        if (fx[i] <= px && tx[i] > px) {
+            if (first < 0) {
+                first = i;
+            } else {
+                second = i;
+                break;
+            }
+        }
+    }
+    if (second < 0) {
+        return FALSE;
+    }
+    {
+        Float s0 = ((py - fy[first]) * (tx[first] - fx[first])) -
+                   ((ty[first] - fy[first]) * (px - fx[first]));
+        Float s1 = ((py - fy[second]) * (tx[second] - fx[second])) -
+                   ((ty[second] - fy[second]) * (px - fx[second]));
+
+        return (s0 >= 0.0F) != (s1 >= 0.0F);
+    }
+}
+
+static Bool triangle_holds_xz(Float *p0, Float *p1, Float *p2,
+                              const Float *point)
+{
+    return triangle_holds_2d(p0[0], p0[2], p1[0], p1[2], p2[0], p2[2], point[0],
+                             point[2], TRUE);
+}
+
+static Bool triangle_holds_xy(Float *p0, Float *p1, Float *p2,
+                              const Float *point)
+{
+    return triangle_holds_2d(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], point[0],
+                             point[1], FALSE);
+}
+
+static Bool triangle_holds_zy(Float *p0, Float *p1, Float *p2,
+                              const Float *point)
+{
+    return triangle_holds_2d(p0[2], p0[1], p1[2], p1[1], p2[2], p2[1], point[2],
+                             point[1], FALSE);
+}
+#else
 /* set edge to the edge from p0 to p1 as seen along y. p0 and p1 each point to a
  * point's x, which its y and z follow. the triangle tests hold the points so */
 static void edge_set_xz(struct edge *edge, const Float *p0, const Float *p1)
@@ -632,6 +738,7 @@ static Bool triangle_holds_zy(Float *p0, Float *p1, Float *p2,
     }
     return FALSE;
 }
+#endif
 
 Bool camera_probe_on_triangle(NJS_POINT3 *corners, NJS_POINT3 *point,
                               NJS_LINE *line)

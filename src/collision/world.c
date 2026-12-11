@@ -28,7 +28,10 @@
 #include "system/util.h"
 
 #ifdef NONMATCHING
-/* port_wide, which grows this side's clip under 16:9 */
+/* port_wide, which grows this side's clip under 16:9, and njDirectClip /
+ * direct_clip for pre-transform terrain frustum culling */
+#include <nj_direct_draw.h>
+
 #include "engine/dc/port.h"
 #endif
 
@@ -160,6 +163,40 @@ static Float block_grid_x = 0.0F;
 static Float block_grid_z = 0.0F;
 static Float block_grid_cell_x = 50.0F;
 static Float block_grid_cell_z = 50.0F;
+#ifdef NONMATCHING
+/* faster: world_list_near and world_collect_near_players rotate centers via
+ * SH4ZAM vector helpers and never touch XMTRX, so omit their outer matrix
+ * push/pop pairs */
+#define WORLD_NEAR_PUSH() ((void)0)
+#define WORLD_NEAR_POP() ((void)0)
+#else
+#define WORLD_NEAR_PUSH() njPushMatrixEx()
+#define WORLD_NEAR_POP() njPopMatrixEx()
+#endif
+
+#ifdef NONMATCHING
+/* faster: batched direct draw entry points from njDirectClipLit.c, and direct
+ * SH4ZAM vector rotation for world_list_near / world_collect_near_players */
+void njDirectDrawBegin(void);
+void njDirectDrawObjectBatched(NJS_DIRECT_HEAD *model);
+void njDirectDrawEnd(void);
+
+static shz_vec3_t world_rotate_center(const NJS_OBJECT *object)
+{
+    shz_vec3_t v =
+        shz_vec3_init(object->model->center.x, object->model->center.y,
+                      object->model->center.z);
+
+    if (object->evalflags & NJD_EVAL_ZXY_ANG) {
+        return shz_vec3_rotate_yxz_u16(v, (Uint16)object->ang[1],
+                                       (Uint16)object->ang[0],
+                                       (Uint16)object->ang[2]);
+    }
+    return shz_vec3_rotate_zyx_u16(v, (Uint16)object->ang[2],
+                                   (Uint16)object->ang[1],
+                                   (Uint16)object->ang[0]);
+}
+#endif
 static Sint32 block_grid_columns = 0;
 static Sint32 block_grid_rows = 0;
 /* the POOL_OBJECTS objects world_pool_alloc lends */
@@ -918,6 +955,129 @@ static void world_land_draw_entries(void)
     njSetDirectClip();
     light_apply(LIGHT_LAND);
     drawn = world_drawn;
+#ifdef NONMATCHING
+    /* faster: frustum-cull each entry before translating or rotating it, skip
+     * zero transforms and unchanged matrix_load_parent calls, prefetch the
+     * next entry, and batch njGetkmPointer / njSetkmPointer / QACR writes
+     * across built direct-draw models */
+    {
+        Bool batch_open = FALSE;
+        Bool dirty;
+
+        if (world_land->flags & LAND_AT_ORIGIN) {
+            for (left = world_drawn_count; left > 0; drawn++, left--) {
+                if (left > 1) {
+                    SHZ_PREFETCH(drawn[1]);
+                }
+                entry = *drawn;
+                if (njDirectClip((Float *)&entry->center,
+                                 (Float *)&direct_clip) == 0) {
+                    continue;
+                }
+                object = entry->object;
+                dirty = FALSE;
+                if (object->pos[0] != 0.0F || object->pos[1] != 0.0F ||
+                    object->pos[2] != 0.0F) {
+                    njTranslateEx((NJS_VECTOR *)object->pos);
+                    dirty = TRUE;
+                }
+                if (((object->ang[0] | object->ang[1] | object->ang[2]) &
+                     0xffff) != 0) {
+                    if (((object->ang[0] | object->ang[2]) & 0xffff) == 0) {
+                        njRotateY(NULL, object->ang[1]);
+                    } else {
+                        njRotateEx(object->ang, 0);
+                    }
+                    dirty = TRUE;
+                }
+                if (game_state.builds_drawn == 1 &&
+                    (entry->flags & LAND_BUILT)) {
+                    if (!batch_open) {
+                        njDirectDrawBegin();
+                        batch_open = TRUE;
+                    }
+                    njDirectDrawObjectBatched(entry->built);
+                } else {
+                    if (batch_open) {
+                        njDirectDrawEnd();
+                        batch_open = FALSE;
+                    }
+                    if (entry->flags & LAND_NO_FOG) {
+                        njFogDisable();
+                    }
+                    if (entry->flags & LAND_SIMPLE) {
+                        njCnkSimpleDrawModel((NJS_CNK_MODEL *)object->model);
+                    } else {
+                        njCnkEasyDrawModel((NJS_CNK_MODEL *)object->model);
+                    }
+                    if (entry->flags & LAND_NO_FOG) {
+                        njFogEnable();
+                    }
+                }
+                if (dirty) {
+                    matrix_load_parent();
+                }
+            }
+        } else {
+            for (left = world_drawn_count; left > 0; drawn++, left--) {
+                if (left > 1) {
+                    SHZ_PREFETCH(drawn[1]);
+                }
+                entry = *drawn;
+                if (game_state.builds_drawn == 1 &&
+                    (entry->flags & LAND_BUILT)) {
+                    if (!batch_open) {
+                        njDirectDrawBegin();
+                        batch_open = TRUE;
+                    }
+                    njDirectDrawObjectBatched(entry->built);
+                } else {
+                    if (njDirectClip((Float *)&entry->center,
+                                     (Float *)&direct_clip) == 0) {
+                        continue;
+                    }
+                    if (batch_open) {
+                        njDirectDrawEnd();
+                        batch_open = FALSE;
+                    }
+                    object = entry->object;
+                    dirty = FALSE;
+                    if (object->pos[0] != 0.0F || object->pos[1] != 0.0F ||
+                        object->pos[2] != 0.0F) {
+                        njTranslateEx((NJS_VECTOR *)object->pos);
+                        dirty = TRUE;
+                    }
+                    if (((object->ang[0] | object->ang[1] | object->ang[2]) &
+                         0xffff) != 0) {
+                        if (((object->ang[0] | object->ang[2]) & 0xffff) == 0) {
+                            njRotateY(NULL, object->ang[1]);
+                        } else {
+                            njRotateEx(object->ang, 0);
+                        }
+                        dirty = TRUE;
+                    }
+                    if (entry->flags & LAND_NO_FOG) {
+                        njFogDisable();
+                    }
+                    if (entry->flags & LAND_SIMPLE) {
+                        njCnkSimpleDrawModel((NJS_CNK_MODEL *)object->model);
+                    } else {
+                        njCnkEasyDrawModel((NJS_CNK_MODEL *)object->model);
+                    }
+                    if (entry->flags & LAND_NO_FOG) {
+                        njFogEnable();
+                    }
+                    if (dirty) {
+                        matrix_load_parent();
+                    }
+                }
+            }
+        }
+        if (batch_open) {
+            njDirectDrawEnd();
+        }
+    }
+#else
     if (world_land->flags & LAND_AT_ORIGIN) {
         for (left = world_drawn_count; left > 0; drawn++, left--) {
             entry = *drawn;
@@ -970,6 +1130,7 @@ static void world_land_draw_entries(void)
             }
         }
     }
+#endif
     njPopMatrixEx();
     draw_control_clear(DRAW_CONTROL_SHADOW);
 }
@@ -1202,17 +1363,27 @@ static void world_land_list_drawn(void)
      * x's statement, then y's, would do */
     offset.x = offset.y = 0.0F;
 #ifdef NONMATCHING
-    /* the port's 16:9 grows the clip, so that the sphere below reaches as
-     * far along the view's side edges as it does at 4:3. an edge leaves the
-     * sphere at the clip times the cosine of its angle from the view's
-     * middle */
+    /* faster: cache the 16:9 clip scale factor by screen width and distance so
+     * steady frames skip two FSQRTs and an FDIV while still widening the
+     * sphere to reach as far along the 16:9 side edges as at 4:3 */
     if (port_wide) {
-        Float half = _nj_screen_.w * 0.5F;
+        static Float wide_clip_w = 0.0F;
+        static Float wide_clip_dist = 0.0F;
+        static Float wide_clip_scale = 1.0F;
+        Float w = _nj_screen_.w;
         Float dist = _nj_screen_.dist;
-        Float scale_x = dist * WIDE_ASPECT;
 
-        clip *= dist * njSqrt((scale_x * scale_x) + (half * half)) /
-                (scale_x * njSqrt((dist * dist) + (half * half)));
+        if (w != wide_clip_w || dist != wide_clip_dist) {
+            Float half = w * 0.5F;
+            Float scale_x = dist * WIDE_ASPECT;
+
+            wide_clip_w = w;
+            wide_clip_dist = dist;
+            wide_clip_scale = dist *
+                              njSqrt((scale_x * scale_x) + (half * half)) /
+                              (scale_x * njSqrt((dist * dist) + (half * half)));
+        }
+        clip *= wide_clip_scale;
     }
 #endif
     /* @hack spelling: clip halved after offset.z takes its negated half, not
@@ -1220,11 +1391,26 @@ static void world_land_list_drawn(void)
     offset.z = -(clip * 0.5F);
     clip *= 0.5F;
     njPushMatrix(&_nj_unit_matrix_);
+#ifdef NONMATCHING
+    /* faster: rotate (0, 0, offset.z) with two FSCAs and four multiplies in
+     * place of two XMTRX rotations and an FTRV */
+    {
+        struct camera_place *view = camera_views[camera_current_index];
+        shz_sincos_t rot_x = shz_sincosu16((Uint16)view->ang.x);
+        shz_sincos_t rot_y = shz_sincosu16((Uint16)view->ang.y);
+        Float xz = offset.z * rot_x.cos;
+
+        offset.x = xz * rot_y.sin;
+        offset.y = -(offset.z * rot_x.sin);
+        offset.z = xz * rot_y.cos;
+    }
+#else
     /* @hack spelling: the camera read again for each turn and for camera,
      * not read once into camera ahead of the turns */
     njRotateY(NULL, camera_views[camera_current_index]->ang.y);
     njRotateX(NULL, camera_views[camera_current_index]->ang.x);
     njCalcPoint(NULL, &offset, &offset);
+#endif
     njPopMatrixEx();
     camera = camera_views[camera_current_index];
     x = camera->pos.x;
@@ -1246,6 +1432,12 @@ static void world_land_list_drawn(void)
     /* @hack spelling: left-- as the loop's test, where left > 0 with left--
      * in the step would do */
     for (; left--; entry++) {
+#ifdef NONMATCHING
+        /* faster: prefetch two 32-byte land entries ahead while in bounds */
+        if (left >= 2) {
+            SHZ_PREFETCH(entry + 2);
+        }
+#endif
         if (entry->blocks != 0 && (blocks & entry->blocks) == 0) {
             continue;
         }
@@ -1261,6 +1453,25 @@ static void world_land_list_drawn(void)
         } else {
             reach += _nj_far_clip_;
         }
+#ifdef NONMATCHING
+        /* faster: test |delta| on all three axes so entries with negative
+         * deltas reject early instead of falling through to the square sum */
+        delta = px - entry->center.x;
+        if (shz_fabsf(delta) > reach) {
+            continue;
+        }
+        distance = delta * delta;
+        delta = py - entry->center.y;
+        if (shz_fabsf(delta) > reach) {
+            continue;
+        }
+        distance += delta * delta;
+        delta = pz - entry->center.z;
+        if (shz_fabsf(delta) > reach) {
+            continue;
+        }
+        distance += delta * delta;
+#else
         delta = px - entry->center.x;
         if (delta > reach) {
             continue;
@@ -1276,6 +1487,7 @@ static void world_land_list_drawn(void)
             continue;
         }
         distance += delta * delta;
+#endif
         /* @hack spelling: reach squared in place, where distance > reach *
          * reach would do */
         reach *= reach;
@@ -1311,7 +1523,7 @@ void world_list_near(Float x, Float y, Float z, Float radius)
     Sint16 count;
 
     world_count = 0;
-    njPushMatrixEx();
+    WORLD_NEAR_PUSH();
     for (added = &world_near_added[world_near_added_count - 1];
          added >= world_near_added; added--) {
         object = added->object;
@@ -1324,18 +1536,19 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             dy = y - object->pos[1] - object->model->center.y;
             dz = z - object->pos[2] - object->model->center.z;
         } else {
-            njUnitMatrix(NULL);
 #ifdef NONMATCHING
-            /* faster: the fused turns of njRotateZXY and njRotateXYZ by SH4ZAM,
-             * in the orders y, x, z and z, y, x of the calls below */
-            if (object->evalflags & NJD_EVAL_ZXY_ANG) {
-                njRotateZXY(NULL, object->ang[0], object->ang[1],
-                            object->ang[2]);
-            } else {
-                njRotateXYZ(NULL, object->ang[0], object->ang[1],
-                            object->ang[2]);
-            }
+            /* faster: rotate the model's center directly via SH4ZAM vector
+             * rotations without resetting or multiplying XMTRX */
+            shz_vec3_t rotated = world_rotate_center(object);
+
+            center.x = rotated.x;
+            center.y = rotated.y;
+            center.z = rotated.z;
+            dx = x - object->pos[0] - center.x;
+            dy = y - object->pos[1] - center.y;
+            dz = z - object->pos[2] - center.z;
 #else
+            njUnitMatrix(NULL);
             if (object->evalflags & NJD_EVAL_ZXY_ANG) {
                 njRotateY(NULL, object->ang[1]);
                 njRotateX(NULL, object->ang[0]);
@@ -1345,11 +1558,11 @@ void world_list_near(Float x, Float y, Float z, Float radius)
                 njRotateY(NULL, object->ang[1]);
                 njRotateX(NULL, object->ang[0]);
             }
-#endif
             njCalcPoint(NULL, &object->model->center, &center);
             dx = x - object->pos[0] - center.x;
             dy = y - object->pos[1] - center.y;
             dz = z - object->pos[2] - center.z;
+#endif
         }
         /* @hack spelling: distance, a local for the sum the test reads once,
          * where the sum in the test would do */
@@ -1385,17 +1598,24 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             world_count++;
             out++;
             if (world_count >= WORLD_OBJECTS) {
-                njPopMatrixEx();
+                WORLD_NEAR_POP();
                 return;
             }
         }
     }
-    njPopMatrixEx();
+    WORLD_NEAR_POP();
     /* @hack spelling: world_land_enabled compared with TRUE, where
      * world_land_enabled alone would do */
     if (world_land_enabled == TRUE && world_land != NULL) {
         for (entry = world_near_land, count = world_near_land_count; count > 0;
              entry++, count--) {
+#ifdef NONMATCHING
+            /* faster: prefetch two 32-byte land entries ahead while in bounds
+             */
+            if (count > 2) {
+                SHZ_PREFETCH(entry + 2);
+            }
+#endif
             if (!(entry->flags & LAND_COLLIDES)) {
                 continue;
             }
@@ -1409,9 +1629,12 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             dx = dx - x;
             dz -= z;
 #ifdef NONMATCHING
-            /* faster: SH4ZAM's length in place of the shipped sum and root */
+            /* faster: compare squared distance against (entry->radius +
+             * radius)^2 to avoid an FSQRT on every land entry */
             dy = (entry->flags & WORLD_FLAT) ? 0.0F : dy - y;
-            distance = shz_vec3_magnitude(shz_vec3_init(dx, dy, dz)) - radius;
+            distance = shz_vec3_magnitude_sqr(shz_vec3_init(dx, dy, dz));
+            reach = entry->radius + radius;
+            if (reach > 0.0F && distance < reach * reach) {
 #else
             /* @hack spelling: each difference squared in place, where the
              * squares taken in njSqrt's argument would do */
@@ -1426,9 +1649,9 @@ void world_list_near(Float x, Float y, Float z, Float radius)
             /* @hack spelling: distance and reach, locals for the two sides
              * of the test, where both in the test would do */
             distance = njSqrt(dx + dy + dz) - radius;
-#endif
             reach = entry->radius;
             if (distance < reach) {
+#endif
                 out->flags = entry->flags;
                 out->owner = NULL;
                 out->object = entry->object;
@@ -1498,7 +1721,7 @@ void world_collect_near_players(void)
     world_count = 0;
     world_near_added_count = 0;
     near_added = world_near_added;
-    njPushMatrixEx();
+    WORLD_NEAR_PUSH();
     for (added = &world_added[world_added_count - 1]; added >= world_added;
          added--) {
         owner = added->owner;
@@ -1510,19 +1733,16 @@ void world_collect_near_players(void)
                 object_pos = object->pos;
                 model_center = &object->model->center.x;
             } else {
-                njUnitMatrix(NULL);
 #ifdef NONMATCHING
-                /* faster: the fused turns of njRotateZXY and njRotateXYZ by
-                 * SH4ZAM, in the orders y, x, z and z, y, x of the calls below
-                 */
-                if (object->evalflags & NJD_EVAL_ZXY_ANG) {
-                    njRotateZXY(NULL, object->ang[0], object->ang[1],
-                                object->ang[2]);
-                } else {
-                    njRotateXYZ(NULL, object->ang[0], object->ang[1],
-                                object->ang[2]);
-                }
+                /* faster: rotate the model's center directly via SH4ZAM vector
+                 * rotations without resetting or multiplying XMTRX */
+                shz_vec3_t rotated = world_rotate_center(object);
+
+                center.x = rotated.x;
+                center.y = rotated.y;
+                center.z = rotated.z;
 #else
+                njUnitMatrix(NULL);
                 if (object->evalflags & NJD_EVAL_ZXY_ANG) {
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
@@ -1532,8 +1752,8 @@ void world_collect_near_players(void)
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
                 }
-#endif
                 njCalcPoint(NULL, &object->model->center, &center);
+#endif
                 object_pos = object->pos;
                 model_center = &center.x;
             }
@@ -1585,7 +1805,7 @@ void world_collect_near_players(void)
                         goto added_done;
                     }
                     if (world_count >= WORLD_OBJECTS) {
-                        njPopMatrixEx();
+                        WORLD_NEAR_POP();
                         return;
                     }
                     break;
@@ -1594,7 +1814,7 @@ void world_collect_near_players(void)
         }
     }
 added_done:
-    njPopMatrixEx();
+    WORLD_NEAR_POP();
     world_near_land_count = 0;
     near_land = world_near_land;
     /* @hack spelling: world_land_enabled compared with TRUE, where
@@ -1609,6 +1829,13 @@ added_done:
             count = world_land->count;
         }
         for (; count > 0; entry++, count--) {
+#ifdef NONMATCHING
+            /* faster: prefetch two 32-byte land entries ahead while in bounds
+             */
+            if (count > 2) {
+                SHZ_PREFETCH(entry + 2);
+            }
+#endif
             if (!(entry->flags & LAND_COLLIDES)) {
                 continue;
             }
@@ -1634,13 +1861,14 @@ added_done:
                 dy -= *coord++;
                 dz -= *coord;
 #ifdef NONMATCHING
-                /* faster: SH4ZAM's length in place of the shipped sum and root
-                 */
+                /* faster: compare squared distance against (entry->radius +
+                 * radius)^2 to avoid an FSQRT on every land entry */
                 if (entry->flags & WORLD_FLAT) {
                     dy = 0.0F;
                 }
-                distance =
-                    shz_vec3_magnitude(shz_vec3_init(dx, dy, dz)) - radius;
+                distance = shz_vec3_magnitude_sqr(shz_vec3_init(dx, dy, dz));
+                reach = entry->radius + radius;
+                if (reach > 0.0F && distance < reach * reach) {
 #else
                 /* @hack spelling: each difference squared in place, where
                  * the squares taken in njSqrt's argument would do */
@@ -1653,9 +1881,9 @@ added_done:
                 /* @hack spelling: distance and reach, locals for the two
                  * sides of the test, where both in the test would do */
                 distance = njSqrt(dx + dy + dz) - radius;
-#endif
                 reach = entry->radius;
                 if (distance < reach) {
+#endif
                     *near_land = *entry;
                     near_land++;
                     world_near_land_count++;
