@@ -156,6 +156,113 @@ void curve_evaluate(struct curve *curve, Float place)
     unused = 0;
     count = curve_layout(curve->format, offsets);
     size = offsets[count];
+#ifdef NONMATCHING
+    /* faster: integer floor directly (avoids floorf's 2^23 guard and float-int
+     * roundtrip) and hoist the four wrapped key base pointers out of the field
+     * loop */
+    {
+        const char *keys_base = (const char *)curve->keys;
+        const char *k0;
+        const char *k1;
+        const char *k2;
+        const char *k3;
+        int off;
+
+        key = (int)place;
+        if (place < (Float)key) {
+            key--;
+        }
+        weights = curve_weights[curve->kind][(int)((place - key) * STEPS)];
+        if (key == 0) {
+            k0 = keys_base + ((curve->count - 1) * size);
+            k1 = keys_base;
+            k2 = keys_base + size;
+            k3 = keys_base + (2 * size);
+        } else if (key == curve->count - 2) {
+            k0 = keys_base + ((key - 1) * size);
+            k1 = keys_base + (key * size);
+            k2 = keys_base + ((key + 1) * size);
+            k3 = keys_base;
+        } else if (key == curve->count - 1) {
+            k0 = keys_base + ((key - 1) * size);
+            k1 = keys_base + (key * size);
+            k2 = keys_base;
+            k3 = keys_base + size;
+        } else {
+            k0 = keys_base + ((key - 1) * size);
+            k1 = keys_base + (key * size);
+            k2 = keys_base + ((key + 1) * size);
+            k3 = keys_base + ((key + 2) * size);
+        }
+        format = curve->format;
+        out = curve->out;
+        for (i = 0; i < count; format++, i++) {
+            off = offsets[i];
+            switch (*format) {
+            case 'c':
+                *(Uint8 *)(out + off) =
+                    (Uint8)((weights[0] * *(const Uint8 *)(k0 + off)) +
+                            (weights[1] * *(const Uint8 *)(k1 + off)) +
+                            (weights[2] * *(const Uint8 *)(k2 + off)) +
+                            (weights[3] * *(const Uint8 *)(k3 + off)));
+                break;
+            case 'C':
+                *(Sint8 *)(out + off) =
+                    (Sint8)((weights[0] * *(const Sint8 *)(k0 + off)) +
+                            (weights[1] * *(const Sint8 *)(k1 + off)) +
+                            (weights[2] * *(const Sint8 *)(k2 + off)) +
+                            (weights[3] * *(const Sint8 *)(k3 + off)));
+                break;
+            case 's':
+                *(Uint16 *)(out + off) =
+                    (Uint16)((weights[0] * *(const Uint16 *)(k0 + off)) +
+                             (weights[1] * *(const Uint16 *)(k1 + off)) +
+                             (weights[2] * *(const Uint16 *)(k2 + off)) +
+                             (weights[3] * *(const Uint16 *)(k3 + off)));
+                break;
+            case 'S':
+                *(Sint16 *)(out + off) =
+                    (Sint16)((weights[0] * *(const Sint16 *)(k0 + off)) +
+                             (weights[1] * *(const Sint16 *)(k1 + off)) +
+                             (weights[2] * *(const Sint16 *)(k2 + off)) +
+                             (weights[3] * *(const Sint16 *)(k3 + off)));
+                break;
+            case 'l':
+                *(Uint32 *)(out + off) =
+                    (Uint32)((weights[0] * *(const Uint32 *)(k0 + off)) +
+                             (weights[1] * *(const Uint32 *)(k1 + off)) +
+                             (weights[2] * *(const Uint32 *)(k2 + off)) +
+                             (weights[3] * *(const Uint32 *)(k3 + off)));
+                break;
+            case 'L':
+            case 'A':
+            case 'a':
+                *(Sint32 *)(out + off) =
+                    (Sint32)((weights[0] * *(const Sint32 *)(k0 + off)) +
+                             (weights[1] * *(const Sint32 *)(k1 + off)) +
+                             (weights[2] * *(const Sint32 *)(k2 + off)) +
+                             (weights[3] * *(const Sint32 *)(k3 + off)));
+                break;
+            case 'I':
+            case 'i':
+                *(Int *)(out + off) =
+                    (Int)((weights[0] * *(const Int *)(k0 + off)) +
+                          (weights[1] * *(const Int *)(k1 + off)) +
+                          (weights[2] * *(const Int *)(k2 + off)) +
+                          (weights[3] * *(const Int *)(k3 + off)));
+                break;
+            case 'F':
+            case 'f':
+                *(Float *)(out + off) =
+                    (weights[0] * *(const Float *)(k0 + off)) +
+                    (weights[1] * *(const Float *)(k1 + off)) +
+                    (weights[2] * *(const Float *)(k2 + off)) +
+                    (weights[3] * *(const Float *)(k3 + off));
+                break;
+            }
+        }
+    }
+#else
     key = (int)floorf(place);
     weights = curve_weights[curve->kind][(int)((place - key) * STEPS)];
     format = curve->format;
@@ -203,4 +310,5 @@ void curve_evaluate(struct curve *curve, Float place)
             break;
         }
     }
+#endif
 }

@@ -5,12 +5,15 @@
 #include "system/matrix.h"
 
 #ifdef NONMATCHING
+/* faster: emit out-of-line SH4ZAM symbols matching src/system/matrix.h */
 /* clang-format on */
+#undef matrix_multiply_before
 void matrix_multiply_before(const NJS_MATRIX *matrix)
 {
     shz_xmtrx_apply_4x4((const shz_mat4x4_t *)matrix);
 }
 
+#undef matrix_set
 void matrix_set(const NJS_MATRIX *matrix)
 {
     shz_xmtrx_load_4x4((const shz_mat4x4_t *)matrix);
@@ -25,6 +28,7 @@ void matrix_get(NJS_MATRIX *matrix)
     shz_xmtrx_store_4x4((shz_mat4x4_t *)matrix);
 }
 
+#undef matrix_multiply_after
 void matrix_multiply_after(const NJS_MATRIX *matrix)
 {
     shz_xmtrx_apply_reverse_4x4((const shz_mat4x4_t *)matrix);
