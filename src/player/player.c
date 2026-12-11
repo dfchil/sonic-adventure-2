@@ -1430,7 +1430,13 @@ int player_stick_into_offer(struct task_work *work, struct player *record)
 int player_move_into_offer(struct task_work *work, struct player_motion *motion,
                            struct player *record)
 {
+#ifdef NONMATCHING
+    /* inlined njInnerProduct exposes -Werror=uninitialized on dir, which no
+     * retail path initializes */
+    NJS_VECTOR dir = {0.0F, 0.0F, 0.0F};
+#else
     NJS_VECTOR dir;
+#endif
     NJS_VECTOR back;
     Angle turn;
 
