@@ -164,9 +164,9 @@ class Decode(unittest.TestCase):
                 states = [[rolled.randrange(0x10000) for _ in range(2)] for _ in range(channels)]
                 k0, k1 = rolled.choice(COEFFICIENTS)
                 said = f'{decoder} at {level}, case {case} of seed {seed}'
-                # the stereo decoder takes whole pairs alone, and passes a block that lacks its pair
+                # the stereo decoder takes whole pairs alone, and counts no block that lacks its pair
                 whole = count - count % channels
-                expected = ended if ended < whole else count
+                expected = ended if ended < whole else whole
                 # the stereo port has the mono routine decode a left block whose right block ends the data
                 reached = {names[ROUTINES[decoder]]}
                 if channels == 2 and ended < whole and ended % 2:

@@ -121,7 +121,8 @@ static Sint32 decode_ste(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
     dlyl[1] = (Sint32)st[1] >> ADX_FRAC_BITS;
     dlyr[0] = (Sint32)st[2] >> ADX_FRAC_BITS;
     dlyr[1] = (Sint32)st[3] >> ADX_FRAC_BITS;
-    return nblk;
+    /* as the C, the pairs' blocks, and no odd last block */
+    return npairs * 2;
 }
 #endif
 
@@ -129,6 +130,12 @@ Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
                            Sint16 k0, Sint16 k1)
 {
 #ifdef NONMATCHING
+#ifdef ADX_ASSEMBLY
+    /* this side decodes in assembly where obuf starts on a longword */
+    if (((Uint32)obuf & 3) == 0) {
+        return decode_mono(ibuf, nblk, obuf, dly, k0, k1);
+    }
+#endif
     /* faster: index the 64-byte AdxQtblFloat[16] (two cache lines) instead of
      * the 2 KB AdxQtblFloat0/AdxQtblFloat1 tables, with __restrict pointers so
      * GCC keeps coefficients and pointers in registers across sample stores */
@@ -194,12 +201,6 @@ Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
     register float step;
     register float x;
 
-#ifdef ADX_ASSEMBLY
-    /* this side decodes in assembly where obuf starts on a longword */
-    if (((Uint32)obuf & 3) == 0) {
-        return decode_mono(ibuf, nblk, obuf, dly, k0, k1);
-    }
-#endif
     in = (Uint8 *)ibuf;
     newer = (float)(dly[0] << ADX_FRAC_BITS);
     older = (float)(dly[1] << ADX_FRAC_BITS);
@@ -241,6 +242,13 @@ Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
                           Sint16 *obufr, Sint16 *dlyr, Sint16 k0, Sint16 k1)
 {
 #ifdef NONMATCHING
+#ifdef ADX_ASSEMBLY
+    /* this side decodes in assembly where both outputs start on a cache
+     * line */
+    if ((((Uint32)obufl | (Uint32)obufr) & (CACHE_LINE - 1)) == 0) {
+        return decode_ste(ibuf, nblk, obufl, dlyl, obufr, dlyr, k0, k1);
+    }
+#endif
     /* faster: index the 64-byte AdxQtblFloat[16] (two cache lines) instead of
      * the 2 KB AdxQtblFloat0/AdxQtblFloat1 tables, with __restrict pointers so
      * GCC keeps coefficients and pointers in registers across sample stores */
@@ -340,13 +348,6 @@ Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
      * the shift would do */
     register Sint32 sample;
 
-#ifdef ADX_ASSEMBLY
-    /* this side decodes in assembly where both outputs start on a cache
-     * line */
-    if ((((Uint32)obufl | (Uint32)obufr) & (CACHE_LINE - 1)) == 0) {
-        return decode_ste(ibuf, nblk, obufl, dlyl, obufr, dlyr, k0, k1);
-    }
-#endif
     in = (Uint8 *)ibuf;
     newer_l = (float)(dlyl[0] << ADX_FRAC_BITS);
     older_l = (float)(dlyl[1] << ADX_FRAC_BITS);
