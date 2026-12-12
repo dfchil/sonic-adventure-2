@@ -110,7 +110,7 @@ The times page displays active modes, frame time (color-coded by peak against av
 
 The tasks page times [tasks](src/system/task.c) with Shinobi's free-running timer. For the half-second sample it lists the four costliest draws and three costliest steps, with task names (or function addresses for unnamed tasks) and mean milliseconds per frame. Tasks sharing a name string share a line; both cameras in split screen and both pictures of a split frame add their draws. Each table holds 64 entries and rolls overflow into `OTHER`. Timing every task adds per-call overhead that can prevent frames from splitting while the page is visible. Level 6 tasks (such as fog) step inside Ninja's end-of-render callback, so their time can be billed to whichever task they interrupted.
 
-The sound page of AICAflow builds ([AICAflow](engine/dc/aicaflow/README.md)) shows the share of CRI's ADX server passes that ran in Kamui's waits rather than the vertical-blank interrupt (`ADX IDLE`) over the half second; since boot, the streams' underruns, skips and refused calls (`UND`, `SKP`, `REF`); and AICAflow's start-up time with its bank uploads and failures (`AFX`, `BANKS`, `FAIL`).
+The sound page of AICAflow builds ([AICAflow](engine/dc/aicaflow/README.md)) shows, since boot, the streams' underruns, skips and refused calls (`UND`, `SKP`, `REF`), and AICAflow's start-up time with its bank uploads and failures (`AFX`, `BANKS`, `FAIL`).
 
 ## Crash screen
 

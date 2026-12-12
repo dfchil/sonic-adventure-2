@@ -153,8 +153,6 @@
 #define RELEASE_MOST_MS 8000
 /* how long a voice may wait for AICAflow to take its start */
 #define START_WAIT_MS 100
-/* how long a detach waits for AICAflow to give its voices' channels back */
-#define DETACH_WAIT_MS 100
 /* a bank's identity: AICAforge's FNV-1a of its bytes, from two seeds */
 #define IDENTITY_SEED 2166136261U
 #define IDENTITY_SEED_HIGH (IDENTITY_SEED ^ 0x9e3779b9U)
@@ -927,11 +925,17 @@ void afx_sfx_master(int level)
     }
 }
 
+/* whether AICAflow refused a call for now, its queue full */
+static int busy(int result)
+{
+    return result == -AFX_IPC_FULL || result == -AFX_BUSY;
+}
+
 /* what a call of AICAflow for a voice came to: the voice goes on, its
  * instance has ended, or AICAflow's queue is full */
 static int voice_result(struct voice *voice, int result)
 {
-    if (result == -AFX_IPC_FULL || result == -AFX_BUSY) {
+    if (busy(result)) {
         return BLOCKED;
     }
     if (result != 0) {
@@ -1018,20 +1022,26 @@ static int voice_start(struct voice *voice, uint32_t now)
             }
         }
     }
-    if (result == -AFX_IPC_FULL || result == -AFX_BUSY) {
-        if (!passed(now, voice->born + START_WAIT_MS)) {
+    if (result != 0) {
+        if (busy(result) && !passed(now, voice->born + START_WAIT_MS)) {
             return BLOCKED;
         }
-    }
-    if (result != 0) {
         afx_sfx_counts.dropped++;
         voice_free(voice);
-        return result == -AFX_IPC_FULL || result == -AFX_BUSY ? BLOCKED : GO_ON;
+        return busy(result) ? BLOCKED : GO_ON;
     }
     voice->instance = instance;
     voice->state = VOICE_ON;
     voice->send |= SEND_ALL;
-    return voice_patch(voice);
+    result = voice_patch(voice);
+    /* the flow starts a tick after its activation, unpatched where the queue
+     * took no patch: stop it, and start again the next frame */
+    if (result == BLOCKED && voice->state == VOICE_ON) {
+        (void)afx_instance_stop(instance);
+        voice->instance = 0;
+        voice->state = VOICE_START;
+    }
+    return result;
 }
 
 void afx_sfx_frame(void)
@@ -1045,8 +1055,7 @@ void afx_sfx_frame(void)
     for (i = 0; i < VOICES; i++) {
         struct voice *voice = &voices[i];
 
-        if (voice->state != VOICE_FREE && voice->state != VOICE_START &&
-            voice->end != 0 && passed(now, voice->end)) {
+        if (voice->end != 0 && passed(now, voice->end)) {
             voice_stop(voice);
         }
     }
@@ -1063,9 +1072,6 @@ void afx_sfx_frame(void)
         count += voices[i].state != VOICE_FREE;
     }
     afx_sfx_counts.voices = count;
-    if (count > afx_sfx_counts.voices_most) {
-        afx_sfx_counts.voices_most = count;
-    }
 }
 
 /* the splits of the program bank's layers, all together, or -1 where its
@@ -1219,16 +1225,14 @@ static void programs_free(struct programs *programs)
 {
     uint32_t i;
 
-    for (i = 0; programs->splits != NULL && i < programs->split_count; i++) {
+    for (i = 0; i < programs->split_count; i++) {
         const struct split *split = &programs->splits[i];
 
         if (!(split->flags & SPLIT_OWNS_FLOW)) {
             continue;
         }
         /* a flow an instance still holds goes once AICAflow recycles it */
-        if (afx_asset_free(split->flow) != 0) {
-            (void)afx_asset_release(split->flow);
-        }
+        (void)afx_asset_release(split->flow);
         afx_sfx_counts.flows--;
     }
     free(programs->layers);
@@ -1378,9 +1382,6 @@ int afx_sfx_programs_attach(int number, const void *data, uint32_t size,
 void afx_sfx_programs_detach(int number)
 {
     struct programs *programs;
-    afx_instance_t stopped[VOICES];
-    int count = 0;
-    uint32_t began;
     uint32_t i;
 
     programs = programs_find(number);
@@ -1393,31 +1394,11 @@ void afx_sfx_programs_detach(int number)
         struct voice *voice = &voices[i];
 
         if (voice->state != VOICE_FREE && voice->programs == programs) {
-            if (voice->instance != 0) {
-                stopped[count++] = voice->instance;
-            }
             voice_stop(voice);
         }
     }
-    /* AICAflow keeps a flow while an instance of it lives */
-    began = now_ms();
-    for (;;) {
-        int alive = 0;
-        int k;
-
-        for (k = 0; k < count; k++) {
-            afx_instance_status_t status;
-
-            if (afx_instance_status(stopped[k], &status) !=
-                -AFX_STALE_GENERATION) {
-                alive++;
-            }
-        }
-        if (alive == 0 || passed(now_ms(), began + DETACH_WAIT_MS)) {
-            break;
-        }
-        afx_shinobi_poll();
-    }
+    /* each flow goes once AICAflow recycles its instances, and the sound
+     * memory's bank with the last (aicaflow_sound.c waits for that) */
     programs_free(programs);
 }
 

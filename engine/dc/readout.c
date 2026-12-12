@@ -10,11 +10,7 @@
 
 #include "engine/dc/port.h"
 #ifdef AICAFLOW_SOUND
-/* afx_mw_counts, and the counts of ADX's server passes in the main loop's
- * waits and in the blank's interrupt, for the sound page of dc.mk's
- * AICAFLOW builds */
-#include <cri_adxt.h>
-
+/* afx_mw_counts, for the sound page of dc.mk's AICAFLOW builds */
 #include "engine/dc/aicaflow/aicaflow_sound.h"
 #endif
 #include "system/frame.h"
@@ -36,8 +32,8 @@
 #define TASK_STEPS 3
 #define TASK_NAME_CHARS 18
 #define TASKS_LINES (1 + TASK_DRAWS + TASK_STEPS)
-/* the sound page: the rate, ADX's server, the streams, and AICAflow */
-#define SOUND_LINES 4
+/* the sound page: the rate, the streams, and AICAflow */
+#define SOUND_LINES 3
 /* each of the tasks page's two tables holds TASK_ROWS rows. a task finds its
  * row within TASK_PROBES rows on from its key's slot, or sums into OTHER */
 #define TASK_ROWS 64
@@ -113,10 +109,6 @@ static struct task_table task_draws;
 static struct task_table task_steps;
 int readout_timing;
 #ifdef AICAFLOW_SOUND
-/* ADX's server passes in the main loop's waits and in the blank's interrupt
- * as the half second started */
-static Uint32 idle_seen;
-static Uint32 blank_seen;
 static char sound_lines[SOUND_LINES][LINE_CHARS + 1];
 #endif
 
@@ -257,23 +249,17 @@ static void tasks_write(void)
 }
 
 #ifdef AICAFLOW_SOUND
-/* write the sound page's lines: the rate, the percent of ADX's server passes
- * that ran in a wait of the main loop's rather than in the blank's
- * interrupt, the streams' underruns, skips and refused calls, and
- * AICAflow's start-up and the banks it uploaded and failed, since boot */
+/* write the sound page's lines: the rate, the streams' underruns, skips and
+ * refused calls, and AICAflow's start-up and the banks it uploaded and
+ * failed, since boot */
 static void sound_write(void)
 {
-    Uint32 idle = adxt_idle_passes - idle_seen;
-    Uint32 passes = idle + adxt_blank_passes - blank_seen;
-
     strcpy(sound_lines[0], fps_line);
-    sprintf(sound_lines[1], "ADX IDLE %u%%",
-            (unsigned)(passes == 0 ? 0 : idle * 100 / passes));
-    sprintf(sound_lines[2], "UND %u SKP %u REF %u",
+    sprintf(sound_lines[1], "UND %u SKP %u REF %u",
             (unsigned)at_most(afx_mw_counts.underruns, 999),
             (unsigned)at_most(afx_mw_counts.skips, 999),
             (unsigned)at_most(afx_mw_counts.refused, 999));
-    sprintf(sound_lines[3], "AFX %u MS BANKS %u FAIL %u",
+    sprintf(sound_lines[2], "AFX %u MS BANKS %u FAIL %u",
             (unsigned)at_most(afx_mw_counts.init_ms, 9999),
             (unsigned)at_most(afx_mw_counts.uploads, 999),
             (unsigned)at_most(afx_mw_counts.upload_failures, 999));
@@ -340,10 +326,6 @@ static void sample_start(Uint32 blank)
     memset(&task_steps, 0, sizeof(task_steps));
     sample.started = TRUE;
     sample.blank = blank;
-#ifdef AICAFLOW_SOUND
-    idle_seen = adxt_idle_passes;
-    blank_seen = adxt_blank_passes;
-#endif
 }
 
 void readout_frame(int late, int pictures)

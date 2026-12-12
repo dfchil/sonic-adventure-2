@@ -199,15 +199,14 @@ DC_DIVIDE_LIB := build/dc/engine/dc/libdivide.a
 # sound library (engine/dc/aicaflow/aicaflow_sound.h), and ADX's blocks decode
 # in AICAflow's assembly (sdk/sofdec/adx_dcd3.c). Without AICAFLOW, no link
 # takes the library.
-# DC_AICAFLOW_RESIDENT is what the main executable links whole, as it does
-# its sources' objects: the sound of AICAflow's splash, which ends the logos
-# (engine/dc/aicaflow/splash.h), and the game's effect programs, which the
-# splash puts back (engine/dc/aicaflow/fx_program.h). An overlay takes what
-# it calls of the library, AICAflow's state among it, so the splash's
-# overlay calls these in the main executable, on the AICAflow and the state
-# the main executable holds. The
-# splash's picture draws with SH4ZAM's trigonometry, so the library waits for
-# SH4ZAM's files, as the game's C does
+# DC_AICAFLOW_RESIDENT is what the main executable links whole: the sound of
+# AICAflow's splash, which ends the logos (engine/dc/aicaflow/splash.h), and
+# the game's effect programs, which the splash puts back
+# (engine/dc/aicaflow/fx_program.h). An overlay would link its own copy of
+# what it calls of the library, AICAflow's state among it, so the splash's
+# overlay calls these in the main executable. The splash's picture draws
+# with SH4ZAM's trigonometry, so the library waits for SH4ZAM's files, as
+# the game's C does
 ifneq ($(AICAFLOW),)
 DC_AICAFLOW_LIB := build/aicaflow/libaicaflow.a
 DC_AICAFLOW_RESIDENT := build/aicaflow/splash_audio.o build/aicaflow/fx_program.o
@@ -217,7 +216,7 @@ $(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT) &: FORCE | $(FETCHED)
 FORCE:
 .PHONY: FORCE
 endif
-# AICAFORGE converts the event sequences for AICAflow's driver alone
+# AICAFORGE converts the sequences for AICAflow's driver alone
 # (config/images.mk)
 ifneq ($(and $(AICAFORGE),$(if $(AICAFLOW),,1)),)
 $(error AICAFORGE converts the sequences to AICAflow's flows, and takes AICAFLOW)

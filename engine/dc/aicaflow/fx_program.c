@@ -2,6 +2,7 @@
  * says */
 #include <engine/dc/aicaflow/fx_program.h>
 
+#include <aicaflow/codec.h>
 #include <aicaflow/dsp.h>
 #include <aicaflow/host.h>
 #include <aicaflow/result.h>
@@ -51,22 +52,8 @@ static uint32_t output_count;
 /* the program and output set, or -1 */
 static int set_program = -1;
 static int set_output = -1;
-/* the scene installed: the program set, with its output's returns */
-static afx_dsp_program_t scene;
 /* the master volume's steps below full, by which each return's level falls */
 static int master_fall;
-
-static uint32_t read32(const uint8_t *at)
-{
-    return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 |
-           (uint32_t)at[3] << 24;
-}
-
-/* the register word at: a register's 16 bits, in the low half of a word */
-static uint16_t read_register(const uint8_t *at)
-{
-    return (uint16_t)read32(at);
-}
 
 /* the count of entries in the bank of type, size bytes at bank, each
  * entry_bytes long, and no more than most. 0, or -1 where the bank isn't
@@ -77,17 +64,17 @@ static int bank_count(const uint8_t *bank, uint32_t size, const char *type,
     uint32_t i;
 
     if (bank == NULL || size < BANK_OFFSETS_AT || memcmp(bank, type, 4) != 0 ||
-        read32(bank + BANK_VERSION_AT) != BANK_VERSION) {
+        afx_read32(bank + BANK_VERSION_AT) != BANK_VERSION) {
         return -1;
     }
-    *count = read32(bank + BANK_COUNT_AT);
+    *count = afx_read32(bank + BANK_COUNT_AT);
     if (*count > most || (size - BANK_OFFSETS_AT) / 4 < *count) {
         return -1;
     }
     for (i = 0; i < *count; i++) {
-        uint32_t at = read32(bank + BANK_OFFSETS_AT + 4 * i);
+        uint32_t at = afx_read32(bank + BANK_OFFSETS_AT + 4 * i);
 
-        if (at > size || size - at < entry_bytes) {
+        if (!afx_range(at, entry_bytes, size)) {
             return -1;
         }
     }
@@ -99,10 +86,10 @@ static int bank_count(const uint8_t *bank, uint32_t size, const char *type,
  * that holds no field is set, which the builder would drop */
 static int step_read(const uint8_t *at, afx_dsp_step_t *step)
 {
-    const uint16_t w0 = read_register(at);
-    const uint16_t w1 = read_register(at + 4);
-    const uint16_t w2 = read_register(at + 8);
-    const uint16_t w3 = read_register(at + 12);
+    const uint16_t w0 = afx_read16(at);
+    const uint16_t w1 = afx_read16(at + 4);
+    const uint16_t w2 = afx_read16(at + 8);
+    const uint16_t w3 = afx_read16(at + 12);
 
     if ((w0 & STEP_SPARE0) || (w1 & STEP_SPARE1) || (w3 & STEP_SPARE3)) {
         return -1;
@@ -141,7 +128,7 @@ static int step_read(const uint8_t *at, afx_dsp_step_t *step)
  * on an even step */
 static int program_read(const uint8_t *at, struct program *program)
 {
-    const uint32_t rbl = read32(at + PROGRAM_RBL);
+    const uint32_t rbl = afx_read32(at + PROGRAM_RBL);
     afx_dsp_step_t step;
     uint32_t i;
 
@@ -152,14 +139,14 @@ static int program_read(const uint8_t *at, struct program *program)
     for (i = 0; i < AFX_DSP_COEFFICIENTS; i++) {
         if (afx_dsp_program_coefficient(
                 &program->dsp, (uint8_t)i,
-                (int16_t)read_register(at + PROGRAM_COEF + 4 * i)) != AFX_OK) {
+                (int16_t)afx_read16(at + PROGRAM_COEF + 4 * i)) != AFX_OK) {
             return -1;
         }
     }
     for (i = 0; i < AFX_DSP_ADDRESSES; i++) {
-        if (afx_dsp_program_address(
-                &program->dsp, (uint8_t)i,
-                read_register(at + PROGRAM_MADRS + 4 * i)) != AFX_OK) {
+        if (afx_dsp_program_address(&program->dsp, (uint8_t)i,
+                                    afx_read16(at + PROGRAM_MADRS + 4 * i)) !=
+            AFX_OK) {
             return -1;
         }
     }
@@ -184,7 +171,7 @@ int afx_fx_programs_attach(const void *data, uint32_t size)
         return -1;
     }
     for (i = 0; i < count; i++) {
-        if (program_read(bank + read32(bank + BANK_OFFSETS_AT + 4 * i),
+        if (program_read(bank + afx_read32(bank + BANK_OFFSETS_AT + 4 * i),
                          &programs[i]) != 0) {
             return -1;
         }
@@ -205,7 +192,7 @@ int afx_fx_outputs_attach(const void *data, uint32_t size)
         return -1;
     }
     for (i = 0; i < count; i++) {
-        const uint8_t *at = bank + read32(bank + BANK_OFFSETS_AT + 4 * i);
+        const uint8_t *at = bank + afx_read32(bank + BANK_OFFSETS_AT + 4 * i);
 
         /* EFREG0 and EFREG1: a program AICAflow takes writes no other */
         for (r = 0; r < 2; r++) {
@@ -236,20 +223,20 @@ static uint16_t return_word(uint16_t word)
  * is off */
 static int install(void)
 {
-    const struct program *program;
+    struct program *program;
 
     if (set_program < 0 || (uint32_t)set_program >= program_count ||
         set_output < 0 || (uint32_t)set_output >= output_count) {
         (void)afx_dsp_scene_disable();
         return -1;
     }
+    /* the program takes the output's returns in its own last two words */
     program = &programs[set_program];
-    scene = program->dsp;
-    if (afx_dsp_program_returns(&scene, return_word(outputs[set_output][0]),
-                                return_word(outputs[set_output][1])) !=
-            AFX_OK ||
-        afx_dsp_scene_program_ring(&scene, sizeof(scene), program->rbl) !=
-            AFX_OK) {
+    if (afx_dsp_program_returns(
+            &program->dsp, return_word(outputs[set_output][0]),
+            return_word(outputs[set_output][1])) != AFX_OK ||
+        afx_dsp_scene_program_ring(&program->dsp, sizeof(program->dsp),
+                                   program->rbl) != AFX_OK) {
         (void)afx_dsp_scene_disable();
         return -1;
     }

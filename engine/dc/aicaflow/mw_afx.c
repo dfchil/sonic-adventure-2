@@ -49,9 +49,6 @@
 /* the master volume's step, in tenths of a decibel, and its most */
 #define MASTER_STEP 30
 #define MASTER_MOST 15
-/* AICAflow's pans run from 0 to 31, with 16 in the centre */
-#define PAN_CENTRE 16
-#define PAN_RIGHT 31
 
 struct afx_mw_sb {
     /* the renderer reaches the calls through the first member, as through
@@ -64,34 +61,33 @@ struct afx_mw_sb {
     volatile Bool closed;
     Sint32 max_chan;
     Sint32 num_chan;
-    Sint32 bits;
     Sint32 sfreq;
     Sint32 vol;
+    /* kept for the renderer to read back. the streams play at their own
+     * pitch, with their flows' pans: left and right, or a mono one in the
+     * centre, as the renderer sets them */
     Sint32 pan[MW_SB_CHAN_MAX];
     Sint32 pitch_notes;
     Sint32 pitch_cents;
-    Sint32 fx_ch;
-    Sint32 fx_lvl;
-    Sint32 drct_lvl;
     /* each channel's ring, from syMalloc */
     Sint16 *ring[MW_SB_CHAN_MAX];
     /* where each channel's last write ended, from 1 to RING_SAMPLES, or 0
      * before any: the next play's data runs from 0 to there */
     Sint32 end[MW_SB_CHAN_MAX];
     /* while playing: the samples from the play's start that each channel
-     * has, and that have gone to the stream */
-    Sint32 written[MW_SB_CHAN_MAX];
-    Sint32 sent;
+     * has, and that have gone to the stream. they wrap after 2^32, which the
+     * ring's power of two divides */
+    Uint32 written[MW_SB_CHAN_MAX];
+    Uint32 sent;
     afx_stream_t *stream;
     /* the open stream's channels and rate */
     Sint32 stream_chan;
     Sint32 stream_rate;
     /* the stream's underruns counted so far */
     Uint32 underruns_seen;
-    /* the levels last given the stream: its volume less the master
-     * volume's fall, and its pans */
+    /* the level last given the stream: its volume less the master
+     * volume's fall */
     Sint32 stream_vol;
-    Sint32 stream_pan[MW_SB_CHAN_MAX];
     /* the renderer's play switch */
     volatile Bool want_play;
     /* TRUE while the stream plays for the renderer: get_play_pos reads it */
@@ -127,17 +123,17 @@ static Sint32 held(void)
 /* send what every channel has, past what has gone, to the stream */
 static void send(struct afx_mw_sb *sb)
 {
-    Sint32 ready = sb->written[0];
+    Uint32 ready = sb->written[0];
     Sint32 i;
 
     for (i = 1; i < sb->num_chan; i++) {
-        if (sb->written[i] < ready) {
+        if ((Sint32)(sb->written[i] - ready) < 0) {
             ready = sb->written[i];
         }
     }
-    while (sb->sent < ready) {
-        Sint32 at = ring_index(sb->sent);
-        Sint32 count = ready - sb->sent;
+    while ((Sint32)(ready - sb->sent) > 0) {
+        Sint32 at = ring_index((Sint32)sb->sent);
+        Sint32 count = (Sint32)(ready - sb->sent);
         const void *data[MW_SB_CHAN_MAX];
         int taken;
         Sint32 mask;
@@ -157,11 +153,11 @@ static void send(struct afx_mw_sb *sb)
             }
             return;
         }
-        sb->sent += taken;
+        sb->sent += (Uint32)taken;
     }
 }
 
-static void sb_init(void *obj)
+static void sb_nothing(void *obj)
 {
     (void)obj;
 }
@@ -200,8 +196,6 @@ static struct mw_sb *sb_open_port(Sint32 nch)
         sb->used = TRUE;
         sb->max_chan = nch;
         sb->num_chan = nch;
-        sb->bits = 16;
-        sb->fx_lvl = MW_SB_FX_LVL_OPEN;
         if (nch == 2) {
             sb->pan[0] = -MW_SB_PAN_MAX;
             sb->pan[1] = MW_SB_PAN_MAX;
@@ -289,12 +283,14 @@ static Sint32 sb_get_sfreq(void *mwsnd)
 /* the renderer gives 16 bits only, which is all this plays */
 static void sb_set_bit_per_smpl(void *mwsnd, Sint32 bits)
 {
-    ((struct afx_mw_sb *)mwsnd)->bits = bits;
+    (void)mwsnd;
+    (void)bits;
 }
 
 static Sint32 sb_get_bit_per_smpl(void *mwsnd)
 {
-    return ((struct afx_mw_sb *)mwsnd)->bits;
+    (void)mwsnd;
+    return 16;
 }
 
 /* a volume from MW_SB_VOL_MIN to 0, in tenths of a decibel, as AICAflow's
@@ -326,16 +322,6 @@ static uint8_t gain_of(Sint32 vol)
     return (uint8_t)(high - (high - low) * rest / GAIN_STEP);
 }
 
-static uint8_t pan_of(Sint32 pan)
-{
-    Sint32 value = pan + PAN_CENTRE;
-
-    if (value < 0) {
-        return 0;
-    }
-    return (uint8_t)(value > PAN_RIGHT ? PAN_RIGHT : value);
-}
-
 static void sb_set_vol(void *mwsnd, Sint32 vol)
 {
     ((struct afx_mw_sb *)mwsnd)->vol = vol;
@@ -361,21 +347,15 @@ static Sint32 sb_get_pan(void *mwsnd, Sint32 ch)
     return ((struct afx_mw_sb *)mwsnd)->pan[ch];
 }
 
-/* the effect send, the pitch and the direct level are kept but not played:
- * the streams play dry, at their own pitch. the other kinds keep nothing, as
- * mw_sdsb.c's */
+/* the pitch is kept for mw_rna.c to read back. the streams play dry, and
+ * the other kinds read 0, so mw_rna.c's stream header query finds none */
 static void sb_set_ex_prm(void *mwsnd, Sint32 kind, Sint32 a, Sint32 b)
 {
     struct afx_mw_sb *sb = mwsnd;
 
-    if (kind == MW_SB_EX_PRM_FX) {
-        sb->fx_ch = a;
-        sb->fx_lvl = b;
-    } else if (kind == MW_SB_EX_PRM_PITCH) {
+    if (kind == MW_SB_EX_PRM_PITCH) {
         sb->pitch_notes = a;
         sb->pitch_cents = b;
-    } else if (kind == MW_SB_EX_PRM_DRCT_LVL) {
-        sb->drct_lvl = a;
     }
 }
 
@@ -383,17 +363,8 @@ static void sb_get_ex_prm(void *mwsnd, Sint32 kind, Sint32 *a, Sint32 *b)
 {
     struct afx_mw_sb *sb = mwsnd;
 
-    *a = 0;
-    *b = 0;
-    if (kind == MW_SB_EX_PRM_FX) {
-        *a = sb->fx_ch;
-        *b = sb->fx_lvl;
-    } else if (kind == MW_SB_EX_PRM_PITCH) {
-        *a = sb->pitch_notes;
-        *b = sb->pitch_cents;
-    } else if (kind == MW_SB_EX_PRM_DRCT_LVL) {
-        *a = sb->drct_lvl;
-    }
+    *a = kind == MW_SB_EX_PRM_PITCH ? sb->pitch_notes : 0;
+    *b = kind == MW_SB_EX_PRM_PITCH ? sb->pitch_cents : 0;
 }
 
 /* copy channel ch's nsmpl samples to its ring at ofs. while playing, a
@@ -414,7 +385,7 @@ static void sb_trns(void *mwsnd, Sint32 ch, Sint32 ofs, void *src, Sint32 nsmpl)
     if (!sb->live) {
         return;
     }
-    expected = ring_index(sb->written[ch]);
+    expected = ring_index((Sint32)sb->written[ch]);
     if (ofs != expected) {
         afx_mw_counts.skips++;
         sb->written[ch] += ring_index(ofs - expected);
@@ -423,11 +394,6 @@ static void sb_trns(void *mwsnd, Sint32 ch, Sint32 ofs, void *src, Sint32 nsmpl)
     if (ch == sb->num_chan - 1) {
         send(sb);
     }
-}
-
-static void sb_stop_trns(void *mwsnd)
-{
-    (void)mwsnd;
 }
 
 /* a copy to main memory ends at once */
@@ -516,13 +482,13 @@ static const struct mw_sb_vtbl sb_vtbl = {{NULL, NULL, NULL},
                                           sb_set_ex_prm,
                                           sb_get_ex_prm,
                                           sb_trns,
-                                          sb_stop_trns,
+                                          sb_nothing,
                                           sb_get_trns_stat,
                                           sb_adjst_buf_pause,
                                           sb_adjst_buf_dscrd};
 
 static struct mw_sblib_vtbl sblib_vtbl = {
-    {NULL, NULL, NULL}, sb_init, sb_finish, sb_open_port};
+    {NULL, NULL, NULL}, sb_nothing, sb_finish, sb_open_port};
 
 struct mw_sblib_vtbl *afx_mw_sound_library(void)
 {
@@ -542,7 +508,6 @@ static void close_stream(struct afx_mw_sb *sb)
 static Bool open_stream(struct afx_mw_sb *sb)
 {
     afx_stream_config_t config;
-    Sint32 i;
 
     if (sb->stream != NULL && sb->stream_chan == sb->num_chan &&
         sb->stream_rate == sb->sfreq) {
@@ -562,30 +527,22 @@ static Bool open_stream(struct afx_mw_sb *sb)
     sb->stream_chan = sb->num_chan;
     sb->stream_rate = sb->sfreq;
     sb->underruns_seen = 0;
-    /* levels the stream can't have, so the first pass sets them */
+    /* a level the stream can't have, so the first pass sets it */
     sb->stream_vol = 1;
-    for (i = 0; i < MW_SB_CHAN_MAX; i++) {
-        sb->stream_pan[i] = MW_SB_PAN_MAX + 1;
-    }
     return TRUE;
 }
 
-/* give the stream sb's levels, its volume less the master volume's fall,
- * where they changed. the interrupt writes nothing meanwhile */
-static void set_levels(struct afx_mw_sb *sb)
+/* give the stream sb's volume less the master volume's fall, where it
+ * changed. the interrupt writes nothing from then until afx_mw_server lets
+ * it again */
+static void set_level(struct afx_mw_sb *sb)
 {
     Sint32 vol = sb->vol - master_down;
-    Sint32 i;
 
     if (sb->stream_vol != vol) {
+        sb->live = FALSE;
         sb->stream_vol = vol;
         afx_stream_gain(sb->stream, gain_of(vol));
-    }
-    for (i = 0; i < sb->num_chan; i++) {
-        if (sb->stream_pan[i] != sb->pan[i]) {
-            sb->stream_pan[i] = sb->pan[i];
-            afx_stream_pan(sb->stream, (uint32_t)i, pan_of(sb->pan[i]));
-        }
     }
 }
 
@@ -599,7 +556,7 @@ static void start(struct afx_mw_sb *sb)
     if (sb->sfreq <= 0 || !open_stream(sb)) {
         return;
     }
-    set_levels(sb);
+    set_level(sb);
     mask = held();
     for (i = 0; i < sb->num_chan; i++) {
         sb->written[i] = sb->end[i];
@@ -608,6 +565,8 @@ static void start(struct afx_mw_sb *sb)
     send(sb);
     set_imask(mask);
     if (afx_stream_start(sb->stream) != 0) {
+        /* drop what was sent, which the next start sends again */
+        afx_stream_stop(sb->stream);
         afx_mw_counts.refused++;
         return;
     }
@@ -663,10 +622,7 @@ void afx_mw_server(void)
         if (!sb->started) {
             continue;
         }
-        mask = held();
-        sb->live = FALSE;
-        set_imask(mask);
-        set_levels(sb);
+        set_level(sb);
         mask = held();
         if (sb->want_play) {
             sb->live = TRUE;

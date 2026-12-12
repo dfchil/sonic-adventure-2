@@ -779,10 +779,9 @@ int main(void)
 
     afx_sfx_shutdown();
     afx_shutdown();
-    printf("sfx: %u notes, %u steals, %u dropped, %u most voices\n",
+    printf("sfx: %u notes, %u steals, %u dropped\n",
            (unsigned)afx_sfx_counts.notes, (unsigned)afx_sfx_counts.steals,
-           (unsigned)afx_sfx_counts.dropped,
-           (unsigned)afx_sfx_counts.voices_most);
+           (unsigned)afx_sfx_counts.dropped);
     printf(failures == 0 ? "sfx: passed\n" : "sfx: %d failed\n", failures);
     return failures != 0;
 }

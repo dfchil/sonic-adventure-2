@@ -30,6 +30,8 @@ static const uint8_t firmware[] = {
 
 /* how often aicaflow_sound_wait does the frame's work, in microseconds */
 #define WAIT_MICRO 1000
+/* how long an upload waits for AICAflow to free the bank it replaces */
+#define FREE_WAIT_MICRO 100000
 /* the banks sound memory holds at once */
 #define BANKS 64
 /* the multi unit's version, as sd_multi_unit_download.c takes it */
@@ -268,10 +270,19 @@ static SDE_ERR bank_upload(SDE_DATA_TYPE type, Sint32 number, const void *data,
     if (type == SDE_DATA_TYPE_MIDI_PRG_BANK) {
         afx_sfx_programs_detach(number);
     }
-    /* a bank a flow still holds goes once that flow does */
+    /* the flows that held the bank go as AICAflow recycles their instances,
+     * a voice's that stopped earlier too: wait for that, so that the upload
+     * finds the bank's memory free. one still held goes once its flows do */
     if (bank->asset != AFX_ASSET_INVALID) {
-        if (afx_asset_free(bank->asset) != 0) {
-            (void)afx_asset_release(bank->asset);
+        Uint32 began = syTmrGetCount();
+
+        while (afx_asset_free(bank->asset) != 0) {
+            if (syTmrCountToMicro(syTmrDiffCount(began, syTmrGetCount())) >=
+                FREE_WAIT_MICRO) {
+                (void)afx_asset_release(bank->asset);
+                break;
+            }
+            afx_shinobi_poll();
         }
         bank->asset = AFX_ASSET_INVALID;
     }

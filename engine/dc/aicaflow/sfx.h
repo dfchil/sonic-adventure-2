@@ -1,23 +1,8 @@
-/* the sound library's MIDI, played by AICAflow: what the stand-ins in
- * aicaflow_sound.c give the game's effects.
- *
- * a program bank (SMPB) holds up to 128 programs, each of up to four layers
- * of splits. a split begins with the sound chip's channel registers 0x00 to
- * 0x44, which are an AICAflow setup as they stand, and its sample address
- * counts from the bank's start. attaching a bank that is in sound memory
- * keeps its tables here and builds a flow for each split: one note that
- * parks. a note-on starts the flow of each layer's split for the key, and
- * patches its pitch, level, pan and send to the DSP in before the note
- * sounds: its level, the send and the direct level as manatee.drv sets
- * them, through its tables of levels. a note-off mutes the flow's lane, which
- * keys its channel off: the split's release sounds, as the chip plays it.
- *
- * the calls only record what the game asks for. afx_sfx_frame, once a frame
- * from the main loop, starts and patches the voices, and stops those whose
- * sample or release has ended. a start that finds no channel takes one from
- * a voice of no higher priority. a sequence bank (SMSB) stays here: a
- * sequence's start sets its port's channels by its controls. its notes play
- * as a flow that dc.mk converts at build time (sequences.h).
+/* the sound library's MIDI, played by AICAflow, for the stand-ins in
+ * aicaflow_sound.c: the program banks, the notes and the channels' controls
+ * (engine/dc/aicaflow/README.md#sound-effects). the calls only record what
+ * the game asks for: afx_sfx_frame, once a frame from the main loop, starts,
+ * patches and stops the voices.
  *
  * none of these calls may be made from an interrupt handler */
 #ifndef AICAFLOW_SFX_H
@@ -41,7 +26,6 @@ struct afx_sfx_counts {
      * no higher priority had a channel to give */
     uint32_t dropped;
     uint32_t voices; /* voices that hold a channel or wait for one */
-    uint32_t voices_most;
     uint32_t flows; /* the flows of the attached program banks */
     /* splits that can't play: a sample outside its bank, or no flow */
     uint32_t bad_splits;
@@ -59,8 +43,8 @@ int afx_sfx_programs_attach(int number, const void *data, uint32_t size,
 /* the attached program bank of the identity low and high, or null */
 const afx_bank_t *afx_sfx_programs_bank(uint32_t low, uint32_t high);
 /* stop the voices of program bank number, and the sequences' flows that
- * play from it, and free its flows, so its asset may go. it waits for AICAflow
- * to give their channels back, up to a tenth of a second */
+ * play from it, and release its flows, so its asset may go once AICAflow has
+ * recycled their instances */
 void afx_sfx_programs_detach(int number);
 /* keep a copy of sequence bank number, in place of the one there was, whose
  * sequences' flows go. it returns 0, or -1 for one that isn't a sequence bank

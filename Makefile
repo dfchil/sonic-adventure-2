@@ -23,7 +23,7 @@ SH_ELF ?= tools/sh-elf
 ## DISC_FILES=dir: build a disc from a complete file extraction
 ## REGION=name: select the disc release (jp by default, us or eu)
 ## AICAFLOW=dir: give dc's sound to AICAflow, from this checkout
-## AICAFORGE=dir: with AICAFLOW, put flows of the event sequences on the disc
+## AICAFORGE=dir: with AICAFLOW, put the sequences' flows on the disc
 # tools/link.py runs R32's asmsh, lnk and cnvs under wibo
 export WIBO R32
 # The releases the build runs: each route's, and the linker's

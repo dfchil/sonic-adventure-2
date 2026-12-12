@@ -50,8 +50,9 @@ The first writes `build/aicaflow/libaicaflow.a`, and the two objects the
 main executable links whole (dc.mk's `DC_AICAFLOW_RESIDENT`). The second
 runs the layer on the PC over AICAflow's software sound chip, against a
 stand-in for the SDK (`test/`): AICAflow's console checks, then the
-effects' and a sequence flow's, the DSP effect's and the splash's. Only the
-splash's runs in real time.
+effects' and a sequence flow's, the DSP effect's and the splash's.
+`check_sfx` runs on a clock of its own, which moves as it is read; the
+others on the PC's.
 
 ## Sound effects
 
@@ -77,7 +78,6 @@ an AICAflow setup as they stand.
   into the chip's total level by its table at 0x4f70, about 17.6 dB for each
   halving. At a volume of 100, at which the game plays its effects, a note
   plays 6.4 dB down, and a split's total level of 20 takes 2.6 dB off it.
-  Read as the chip's own steps, they took 20 and 7.5 dB.
 - A note-off mutes the flow's lane, which keys its channel off, so that the
   split's release sounds as the chip plays it. The voice stops once that
   release would have ended, and a split that doesn't loop stops once its
@@ -103,11 +103,9 @@ an AICAflow setup as they stand.
 
 Not yet: noise splits, which no AICAflow flow can play.
 
-A split's drum group, by which `manatee.drv` keys off the group's other
-notes as one starts, plays as none, which changes nothing: only five splits
-of `CHAO_SOUND_STD.MLT`'s bank 13 have one, and in what the game plays of
-them no note of a group starts while another of it has its key down. The
-game holds no drum banks (SMDB).
+A split's drum group plays as none: only five splits of
+`CHAO_SOUND_STD.MLT`'s bank 13 have one, and no note of a group starts
+while another of it sounds. The game holds no drum banks (SMDB).
 
 ## Sequences
 
@@ -166,9 +164,6 @@ the kart races', are in `SONIC2`, packed as PRS files.
 - A program bank that goes, or a sequence bank that another replaces, first
   stops and frees the flows that play from it.
 
-Without `AICAFORGE`, `make dc-disc` says it skips the flows, and the
-sequences play their controls alone.
-
 ## The effect
 
 The game downloads the DSP's program bank (SFPB) and output bank (SFOB)
@@ -224,13 +219,13 @@ second.
 
 ## What it takes from the SDK
 
-`syG2Read`, `syG2Write`, the `syG2Dma*` calls, `syChainAddHandler`,
-`syTmrGetCount`, the heap, and the C string functions. It writes the level 4
-external interrupt mask and the sound chip's registers itself. The splash
-also takes `syTmrDiffCount`, `syTmrCountToMicro`, Ninja's `njDrawPolygon`,
-`njColorBlendingMode` and fog switches, and the math library's `powf`,
-`cos`, `_in_coss`, `_in_exps` and `_in_pows`. The sequences take `powf`
-too.
+`syG2Read`, `syG2Write`, the `syG2Dma*` calls, `syChainAddHandler` and
+`syChainDeleteHandler`, `syTmrGetCount`, `syTmrDiffCount` and
+`syTmrCountToMicro`, the heap, and the C string functions. It writes the
+level 4 external interrupt mask and the sound chip's registers itself. The
+splash also takes Ninja's `njDrawPolygon`, `njColorBlendingMode` and fog
+switches. Its math comes from `include/math.h`, over the SDK's `_in_coss`,
+`_in_exps` and `_in_pows`, and the sequences take `powf`.
 
 Shinobi has no threads, so a wait inside AICAflow holds the game for its
 length: up to a second in `afx_init()`, and a few milliseconds when a DSP
@@ -240,7 +235,7 @@ scene loads.
 
 - The game: the title screen and the attract demo play ADX's music and
   voices at 60 FPS with no underrun, and 96 to 100% of ADX's server passes
-  run in Kamui's waits. The readout's sound page shows these figures.
+  run in Kamui's waits. The readout's sound page counts the underruns.
 - The splash plays after the edition's logo, and its fanfare peaks at
   -3.1 dBFS on the HDMI capture, then rings out before the intro.
 - The levels, in City Escape against Sega's driver on the same console:
@@ -258,14 +253,10 @@ scene loads.
     same sample as the left;
   - the demo's music, voices and effects play within 0.1 dB of it in each
     band from 20 Hz to 20 kHz.
-
-  That takes AICAflow from dfchil/AICAflow#51 on, which keys a stream's
-  channels on together. Before it, the right channel came 0.72 ms late, and
-  the sum lost up to 3 dB above 500 Hz.
 - Pause and continue, the game's own sound pause every 10 s for 3 s through
-  event 105, against Sega's driver: every pause silences and every continue
-  brings the sound back, and each play of the event sounds as long and as
-  loud within 0.6 dB.
+  the attract demo, against Sega's driver: every pause silences and every
+  continue brings the sound back, and between the pauses the sound plays as
+  often and as loud, within 0.6 dB.
 
 The PC check's stand-in moves DMA data at once and knows nothing of the G2
 bus's FIFO, so only a console shows timing.

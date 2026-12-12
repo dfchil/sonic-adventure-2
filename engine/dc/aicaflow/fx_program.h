@@ -1,19 +1,7 @@
-/* the sound library's effect programs, on AICAflow's DSP: what the stand-ins
- * in aicaflow_sound.c give sdSndSetFxPrg and sdSndClearFxPrg.
- *
- * a program bank (SFPB) holds the DSP's programs, each an image of the
- * chip's DSP registers: its coefficients (COEF), its delay addresses
- * (MADRS) and its 128 steps (MPRO), with the size of its delay ring (RBL).
- * an output bank (SFOB) holds, for each output, the level and pan of each
- * of the DSP's 16 returns (EFREG). attaching a bank translates it here, into
- * AICAflow's DSP programs, whose builder checks each step, so the game's
- * copy need not stay in memory. AICAflow routes EFREG0 and EFREG1 alone,
- * the two returns a program it takes may write.
- *
- * setting a program installs it as AICAflow's DSP scene, with its delay
- * ring in sound memory. the splash's sound takes the DSP for a scene of its
- * own and turns it off as it ends: afx_fx_program_restore puts the game's
- * back.
+/* the sound library's effect programs, on AICAflow's DSP, for the stand-ins
+ * of sdSndSetFxPrg and sdSndClearFxPrg
+ * (engine/dc/aicaflow/README.md#the-effect). the splash takes the DSP for a
+ * scene of its own: afx_fx_program_restore puts the game's back.
  *
  * none of these calls may be made from an interrupt handler */
 #ifndef AICAFLOW_FX_PROGRAM_H

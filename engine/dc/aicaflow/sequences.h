@@ -1,31 +1,14 @@
 /* the game's sequences, played as AICAflow flows by the stand-ins in
- * aicaflow_sound.c.
- *
- * make dc-disc, given AICAFORGE, converts each sequence of an MLT file that
- * the game plays as a sequence and that plays a note into an AICAflow flow at
- * build time, with AICAforge's afx_mlt, and packs a file's flows into a flow
- * file beside it on the disc (config/images.mk, tools/sequence_flows.py): the
- * MLT's name with .SQF in place of its extension, .MLT or, for a packed MLT,
- * .PRS. a flow plays from the program banks of the game's own upload, which it
- * names by their identity: AICAforge's FNV-1a of the bank's bytes, which
- * sfx.c gives each program bank it attaches.
+ * aicaflow_sound.c (engine/dc/aicaflow/README.md#sequences). make dc-disc
+ * converts them at build time into a flow file beside each MLT file on the
+ * disc: its name with .SQF in place of its extension, .MLT or, for a packed
+ * MLT, .PRS.
  *
  * a flow file holds "SQF1", the count of flows, then a record of 12 bytes for
  * each: its sequence bank, its sequence, two bytes of 0, and the flow's offset
  * in the file and its bytes. each flow is an AFX file, or for a sequence that
  * loops forever an AFM song, at an offset of a multiple of 32. its words are
  * little-endian.
- *
- * a sequence's start on a port plays its flow, if it has one, at the port's
- * volume less the master volume's fall, and the port plays until the flow
- * ends, or until the game stops it: a song of a loop never ends, as the
- * driver's loop doesn't. the game's sequences loop so to keep their port, and
- * the sound's slot, playing after the sound itself. the port's pan, pitch and
- * effect level move the flow's lane 0, on which afx_mlt puts every channel,
- * as manatee.drv, the game's sound driver, moves the port's voices: a flow of
- * no lanes keeps its own. a pause pauses the flow's instance, whose notes
- * go, and a continue resumes it where it stopped, with none of them, as
- * manatee.drv pauses and continues a port.
  *
  * none of these calls may be made from an interrupt handler */
 #ifndef AICAFLOW_SEQUENCES_H

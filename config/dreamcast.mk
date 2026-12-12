@@ -38,7 +38,7 @@ DC_ADDED += $(addprefix 1st_read:,$(dc_crash_sources))
 # MCWARN.PRS links a separate copy so it also works under a retail resident.
 DC_ADDED += $(addprefix mcwarn:,$(dc_crash_sources))
 
-# With AICAFLOW (dc.mk), every object sees AICAFLOW_SOUND, and AICAflow
+# With AICAFLOW (dc.mk), the game's objects see AICAFLOW_SOUND, and AICAflow
 # takes the sound processor in place of the SDK's sound library
 # (engine/dc/aicaflow/aicaflow_sound.h)
 ifneq ($(AICAFLOW),)
