@@ -863,7 +863,12 @@ Sint32 njSetkmTextureNumG(Uint32 globalIndex)
     /* faster: search the texture list once and reuse the found entry instead of
      * searching a second time when the texture or bank changes */
     Sint32 i = njSearchTexList(_nj_texmemlist, _nj_texmemsize, globalIndex);
-    NJS_TEXMEMLIST *tex = &_nj_texmemlist[i];
+    NJS_TEXMEMLIST *tex;
+
+    if (i < 0) {
+        return _nj_texglobal_color_;
+    }
+    tex = &_nj_texmemlist[i];
 
     if (globalIndex != _nj_current_texture ||
         _nj_current_texture_bank != tex->bank) {

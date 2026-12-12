@@ -484,10 +484,11 @@ static Bool triangle_holds_2d(Float ax, Float ay, Float bx, Float by, Float cx,
         Float dy2 = ty[2] - fy[2];
 
         edges_parallel =
-            dx0 != 0.0F && dx1 != 0.0F && dx2 != 0.0F &&
-            njAbs((dy0 * dx1) - (dy1 * dx0)) < SLOPE_SLACK * (dx0 * dx1) &&
-            njAbs((dy1 * dx2) - (dy2 * dx1)) < SLOPE_SLACK * (dx1 * dx2) &&
-            njAbs((dy0 * dx2) - (dy2 * dx0)) < SLOPE_SLACK * (dx0 * dx2);
+            (dx0 == 0.0F && dx1 == 0.0F && dx2 == 0.0F) ||
+            (dx0 != 0.0F && dx1 != 0.0F && dx2 != 0.0F &&
+             njAbs((dy0 * dx1) - (dy1 * dx0)) < SLOPE_SLACK * (dx0 * dx1) &&
+             njAbs((dy1 * dx2) - (dy2 * dx1)) < SLOPE_SLACK * (dx1 * dx2) &&
+             njAbs((dy0 * dx2) - (dy2 * dx0)) < SLOPE_SLACK * (dx0 * dx2));
     }
     for (i = 0; i < 3; i++) {
         if (fx[i] <= px && tx[i] > px) {

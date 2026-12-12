@@ -57,15 +57,21 @@ Int njCalcPoint3DLine(const NJS_POINT3 *points, struct line_point *out,
         Float inverse_depth;
 
         /* w is 1 where XMTRX is affine. a point whose z isn't above w is
-         * then at or behind the near plane. on the hot in-front path z > 0 is
-         * guaranteed so shz_invf_fsrra replaces FDIV; behind the near plane
-         * shz_invf preserves sign for njCalcLine3DNearClip */
-        if (view.z > view.w) {
-            inverse_depth = view.w * shz_invf_fsrra(view.z);
-        } else {
+         * then at or behind the near plane. guard z == 0 before taking the
+         * reciprocal, and use shz_invf_fsrra only when z > 0 so negative z
+         * under non-affine matrices keeps its sign */
+        if (view.z <= view.w) {
             ++at_or_behind;
-            inverse_depth = view.w * shz_invf(view.z);
         }
+        if (view.z == 0.0F) {
+            out[i].screen_x = line_projection.center_x;
+            out[i].screen_y = line_projection.center_y;
+            out[i].depth = 0.0F;
+            out[i].inverse_depth = 0.0F;
+            continue;
+        }
+        inverse_depth = view.z > 0.0F ? view.w * shz_invf_fsrra(view.z)
+                                      : view.w * shz_invf(view.z);
         out[i].screen_x = ((view.x * line_projection.scale_x) * inverse_depth) +
                           line_projection.center_x;
         out[i].screen_y = ((view.y * line_projection.scale_y) * inverse_depth) +

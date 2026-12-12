@@ -164,7 +164,7 @@ GCCFLAGS = $(GCC_TARGET) $(GCC_ZEROS_IN_DATA) $(GCC_AS_SHC) $(GCC_LAYOUT) $(GCC_
 # set's does, under -ffast-math -ffp-contract=fast -mno-ieee: GCC takes its
 # floats as finite, fuses products into sums by FMAC, keeps negated compares
 # to a single FCMP/GT, and places each function and datum in its own section
-# so images link only what they call. The link-time compile takes the archive's
+# so linkers can place its sections independently. The link-time compile takes the archive's
 # members as they are, and compiles none of them. The inline functions of
 # SH4ZAM's headers compile in game C, under game C's flags. Its C takes assert,
 # memmove, INFINITY and isinf from the SDK's headers, which define each for GCC
@@ -172,7 +172,9 @@ GCCFLAGS = $(GCC_TARGET) $(GCC_ZEROS_IN_DATA) $(GCC_AS_SHC) $(GCC_LAYOUT) $(GCC_
 GCC_SH4ZAM_FLAGS = $(GCC_TARGET) -O2 -ffunction-sections -fdata-sections -ffast-math -ffp-contract=fast -mno-ieee \
 	$(GCC_ZEROS_IN_DATA) $(GCC_WARNINGS) -Isdk/include
 # GCC_LTO, which each C object make dc compiles takes, unless GCC_DATA or
-# GCC_UNFUSED lists its source: the object holds GCC's intermediate code
+# GCC_UNFUSED lists its source, or dc.mk passes -fno-lto for a C translation
+# unit whose split assembly file is nonempty (which also stays outside LTO
+# type-mismatch diagnostics): the object holds GCC's intermediate code
 # beside its own code. Each image's census compiles that code whole
 # (PORTS.md#link-time-optimization), and make dc-check sums the object
 # without it. A split source's file-scope asm includes its bodies' text by

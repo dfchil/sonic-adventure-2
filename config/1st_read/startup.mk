@@ -1,4 +1,4 @@
-# Whole-image LTO compiles every resident member together in one link,
+# One resident link combines the resident members (using LTO where enabled),
 # retaining the startup head and matrix stack in named sections for
 # startup.ld to place.
 MAIN_CENSUS := $(call dc_base,1st_read)

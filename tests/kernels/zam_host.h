@@ -69,16 +69,12 @@ typedef struct __attribute__((__may_alias__)) {
 #define shz_vec3_deref(ptr) ((*(zam_host_vec3_alias_t *)(ptr)).value)
 #define shz_vec4_deref(ptr) ((*(zam_host_vec4_alias_t *)(ptr)).value)
 
-/* a prefetch or cache-line allocation changes nothing a test reads */
+/* a prefetch changes nothing a test reads */
 #define SHZ_PREFETCH(ptr) ((void)(ptr))
-
-static __inline__ void shz_dcache_alloc_line(void *src)
-{
-    (void)src;
-}
 
 static __inline__ float shz_opaquef(float value)
 {
+    __asm__("" : "+g"(value));
     return value;
 }
 
@@ -330,7 +326,12 @@ static __inline__ float shz_quat_magnitude_sqr(shz_quat_t q)
 
 static __inline__ shz_quat_t shz_quat_normalize(shz_quat_t q)
 {
-    return shz_quat_scale(q, shz_inv_sqrtf_fsrra(shz_quat_magnitude_sqr(q)));
+    float mag_sqr = shz_quat_magnitude_sqr(q);
+
+    if (mag_sqr <= 0.0F) {
+        __builtin_trap();
+    }
+    return shz_quat_scale(q, shz_inv_sqrtf_fsrra(mag_sqr));
 }
 
 static __inline__ shz_quat_t shz_quat_lerp(shz_quat_t a, shz_quat_t b, float t)
@@ -591,12 +592,21 @@ static __inline__ float shz_wrapf(float value, float min, float max)
     float diff = max - min;
     float offset = value - min;
     float abs_diff = shz_fabsf(diff);
-    float result = shz_fmodf(shz_fabsf(offset), abs_diff);
+    float result;
+    float wrapped;
 
+    if (diff == 0.0F) {
+        return min;
+    }
+    result = shz_fmodf(shz_fabsf(offset), abs_diff);
     if ((offset < 0.0F) != (diff < 0.0F) && result != 0.0F) {
         result = abs_diff - result;
     }
-    return diff < 0.0F ? min - result : min + result;
+    wrapped = diff < 0.0F ? min - result : min + result;
+    if (diff < 0.0F ? wrapped <= max : wrapped >= max) {
+        return min;
+    }
+    return wrapped;
 }
 
 static __inline__ float shz_logf(float x)

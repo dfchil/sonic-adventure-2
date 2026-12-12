@@ -771,62 +771,28 @@ static void shape_get_standing_center(NJS_POINT3 *pos,
 }
 
 #ifdef NONMATCHING
-/* faster: XMTRX-free vector rotations via SH4ZAM (or shz_sincosu16 on host)
- * for shape center/up helpers and 2-vector Y rotations */
-static __inline__ shz_vec3_t col_rot_x(shz_vec3_t v, Angle ang)
-{
-#ifdef DREAMCAST
-    return shz_vec3_rotate_x_u16(v, (Uint16)ang);
-#else
-    shz_sincos_t sc = shz_sincosu16((Uint16)ang);
-
-    return shz_vec3_init(v.x, (v.y * sc.cos) - (v.z * sc.sin),
-                         (v.y * sc.sin) + (v.z * sc.cos));
-#endif
-}
-
+/* faster: XMTRX-free vector rotations via SH4ZAM for shape center/up helpers
+ * and 2-vector Y rotations */
 static __inline__ shz_vec3_t col_rot_y(shz_vec3_t v, Angle ang)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_y_u16(v, (Uint16)ang);
-#else
-    shz_sincos_t sc = shz_sincosu16((Uint16)ang);
-
-    return shz_vec3_init((v.x * sc.cos) + (v.z * sc.sin), v.y,
-                         (v.z * sc.cos) - (v.x * sc.sin));
-#endif
 }
 
 static __inline__ shz_vec3_t col_rot_z(shz_vec3_t v, Angle ang)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_z_u16(v, (Uint16)ang);
-#else
-    shz_sincos_t sc = shz_sincosu16((Uint16)ang);
-
-    return shz_vec3_init((v.x * sc.cos) - (v.y * sc.sin),
-                         (v.x * sc.sin) + (v.y * sc.cos), v.z);
-#endif
 }
 
 static __inline__ shz_vec3_t col_rot_yzx(shz_vec3_t v, Angle y, Angle z,
                                          Angle x)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_yzx_u16(v, (Uint16)y, (Uint16)z, (Uint16)x);
-#else
-    return col_rot_y(col_rot_z(col_rot_x(v, x), z), y);
-#endif
 }
 
 static __inline__ shz_vec3_t col_rot_zxy(shz_vec3_t v, Angle z, Angle x,
                                          Angle y)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_zxy_u16(v, (Uint16)z, (Uint16)x, (Uint16)y);
-#else
-    return col_rot_z(col_rot_x(col_rot_y(v, y), x), z);
-#endif
 }
 
 static __inline__ void col_rot_y_pair(Angle ang, const NJS_VECTOR *a,
@@ -895,29 +861,13 @@ void collision_get_shape_center(struct task_work *work,
         matrix_push_unit();
         njTranslateEx(&work->pos);
         if (shape->flags & SHAPE_TURN_YZX) {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about y, z and x, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
-                                     (Uint16)work->ang.x);
-#else
             njRotateY(NULL, work->ang.y);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
-#endif
         } else {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
         njCalcPoint(NULL, (NJS_POINT3 *)&shape->center, pos);
         njPopMatrixEx();
@@ -960,8 +910,7 @@ static void shape_get_check_center(struct task_work *work,
     /* faster: XMTRX-free rotation via shz_vec3_rotate_{yzx,zxy}_u16 with
      * zero-center early return; leaves XMTRX untouched */
     shape_center_fast(work, shape, pos);
-    return;
-#endif
+#else
     if (shape->flags & SHAPE_IN_WORLD) {
         /* @hack spelling: as in collision_get_shape_center */
         Float *from = &shape->center.x;
@@ -974,29 +923,13 @@ static void shape_get_check_center(struct task_work *work,
         njUnitMatrix(NULL);
         njTranslateEx(&work->pos);
         if (shape->flags & SHAPE_TURN_YZX) {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about y, z and x, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
-                                     (Uint16)work->ang.x);
-#else
             njRotateY(NULL, work->ang.y);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
-#endif
         } else {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
         njCalcPoint(NULL, &shape->center, pos);
         matrix_load_parent();
@@ -1022,6 +955,7 @@ static void shape_get_check_center(struct task_work *work,
         *--part = y;
         *--part = x;
     }
+#endif
 }
 
 /* collision_get_shape_center's result, from a copy of its own. the tests
@@ -1044,29 +978,13 @@ static void shape_get_center(struct task_work *work,
         matrix_push_unit();
         njTranslateEx(&work->pos);
         if (shape->flags & SHAPE_TURN_YZX) {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about y, z and x, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
-                                     (Uint16)work->ang.x);
-#else
             njRotateY(NULL, work->ang.y);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
-#endif
         } else {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
         njCalcPoint(NULL, &shape->center, pos);
         njPopMatrixEx();
@@ -1114,31 +1032,13 @@ static void shape_get_box_center(struct task_work *work,
         njTranslateEx(&work->pos);
         if (!(shape->flags & SHAPE_UNTURNED)) {
             if (shape->flags & SHAPE_TURN_YZX) {
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's fused turn about y, z and x, in the order of
-                 * the calls below, from one batch of FSCAs and three FTRVs
-                 * (test_zam.TurnedUnitMatrices) */
-                shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y,
-                                         (Uint16)work->ang.z,
-                                         (Uint16)work->ang.x);
-#else
                 njRotateY(NULL, work->ang.y);
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
-#endif
             } else {
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
-                 * the calls below, from one batch of FSCAs and three FTRVs
-                 * (test_zam.TurnedUnitMatrices) */
-                shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z,
-                                         (Uint16)work->ang.x,
-                                         (Uint16)work->ang.y);
-#else
                 njRotateZ(NULL, work->ang.z);
                 njRotateX(NULL, work->ang.x);
                 njRotateY(NULL, work->ang.y);
-#endif
             }
         }
         njCalcPoint(NULL, &shape->center, pos);
@@ -1167,8 +1067,6 @@ static void shape_get_axis_box_center(struct task_work *work,
 static void shape_get_up(struct task_work *work, struct collision_shape *shape,
                          NJS_VECTOR *up)
 {
-    NJS_VECTOR y_axis;
-
 #ifdef NONMATCHING
     /* faster: XMTRX-free rotation of (0, 1, 0) via
      * shz_vec3_rotate_{yzx,zxy}_u16 */
@@ -1192,6 +1090,8 @@ static void shape_get_up(struct task_work *work, struct collision_shape *shape,
         return;
     }
 #endif
+    NJS_VECTOR y_axis;
+
     y_axis.x = 0.0F;
     y_axis.y = 1.0F;
     y_axis.z = 0.0F;
@@ -1200,55 +1100,23 @@ static void shape_get_up(struct task_work *work, struct collision_shape *shape,
     if (shape->flags & SHAPE_TURN_YZX) {
         if (!(shape->flags & SHAPE_IN_WORLD) &&
             !(shape->flags & SHAPE_UNTURNED)) {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about y, z and x, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_yzx_u16((Uint16)work->ang.y, (Uint16)work->ang.z,
-                                     (Uint16)work->ang.x);
-#else
             njRotateY(NULL, work->ang.y);
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
-#endif
         }
-#ifdef NONMATCHING
-        /* faster: SH4ZAM's fused turn about y, z and x, in the order of the
-         * calls below, from one batch of FSCAs and three FTRVs
-         * (test_zam.TurnedUnitMatrices) */
-        shz_xmtrx_rotate_yzx_u16((Uint16)shape->ang.y, (Uint16)shape->ang.z,
-                                 (Uint16)shape->ang.x);
-#else
         njRotateY(NULL, shape->ang.y);
         njRotateZ(NULL, shape->ang.z);
         njRotateX(NULL, shape->ang.x);
-#endif
     } else {
         if (!(shape->flags & SHAPE_IN_WORLD) &&
             !(shape->flags & SHAPE_UNTURNED)) {
-#ifdef NONMATCHING
-            /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-             * calls below, from one batch of FSCAs and three FTRVs
-             * (test_zam.TurnedUnitMatrices) */
-            shz_xmtrx_rotate_zxy_u16((Uint16)work->ang.z, (Uint16)work->ang.x,
-                                     (Uint16)work->ang.y);
-#else
             njRotateZ(NULL, work->ang.z);
             njRotateX(NULL, work->ang.x);
             njRotateY(NULL, work->ang.y);
-#endif
         }
-#ifdef NONMATCHING
-        /* faster: SH4ZAM's fused turn about z, x and y, in the order of the
-         * calls below, from one batch of FSCAs and three FTRVs
-         * (test_zam.TurnedUnitMatrices) */
-        shz_xmtrx_rotate_zxy_u16((Uint16)shape->ang.z, (Uint16)shape->ang.x,
-                                 (Uint16)shape->ang.y);
-#else
         njRotateZ(NULL, shape->ang.z);
         njRotateX(NULL, shape->ang.x);
         njRotateY(NULL, shape->ang.y);
-#endif
     }
     njCalcVector(NULL, &y_axis, up);
     njPopMatrixEx();
@@ -1612,19 +1480,18 @@ static Float collide_standing_box(struct task *task,
          * XMTRX push/rotate/pop */
         col_rot_y_pair(-other_work->ang.y - other_shape->ang.y, &offset, &local,
                        &last, &last_local);
-        goto standing_box_local_done;
+        goto local_ready;
 #endif
         njPushMatrix(&_nj_unit_matrix_);
         njRotateY(NULL, -other_work->ang.y - other_shape->ang.y);
         njCalcVector(NULL, &offset, &local);
         njCalcVector(NULL, &last, &last_local);
         njPopMatrixEx();
-#ifdef NONMATCHING
-        /* target of XMTRX-free Y-rotation fast path above */
-    standing_box_local_done:
-        (void)0;
-#endif
     }
+#ifdef NONMATCHING
+    /* join after skipping the matching XMTRX transform above */
+local_ready:
+#endif
     if (bottom < other_top && (LAND_LEVEL(bottom, top) > other_top ||
                                (last_local.y > height + other_y - LAND_SLACK &&
                                 local.y - last_local.y < 0.0F))) {
@@ -1755,7 +1622,13 @@ static Float collide_standing_box(struct task *task,
         } else {
             if (move.x >= 0.0F) {
                 edge = -radius - other_x;
-                if (last_local.x <= edge && edge <= local.x) {
+                if (
+#ifdef NONMATCHING
+                    /* guard move.x > 0 to avoid 0/0 when moving parallel to X
+                     * along the edge */
+                    move.x > 0.0F &&
+#endif
+                    last_local.x <= edge && edge <= local.x) {
 #ifdef NONMATCHING
                     /* faster: compute the crossing fraction once instead of
                      * dividing by move.x for both z and y */
@@ -1838,7 +1711,13 @@ static Float collide_standing_box(struct task *task,
             }
             if (move.z >= 0.0F) {
                 edge = -radius - other_z;
-                if (last_local.z <= edge && edge <= local.z) {
+                if (
+#ifdef NONMATCHING
+                    /* guard move.z > 0 to avoid 0/0 when moving parallel to Z
+                     * along the edge */
+                    move.z > 0.0F &&
+#endif
+                    last_local.z <= edge && edge <= local.z) {
 #ifdef NONMATCHING
                     /* faster: compute the crossing fraction once */
                     Float t = (edge - last_local.z) / move.z;
@@ -1921,7 +1800,7 @@ static Float collide_standing_box(struct task *task,
                  * instead of XMTRX push/rotate/pop */
                 col_rot_y_pair(other_work->ang.y + other_shape->ang.y, &push,
                                &local, &normal, &collision->normal);
-                goto standing_box_push_done;
+                goto push_ready;
 #endif
                 njPushMatrix(&_nj_unit_matrix_);
                 njRotateY(NULL, other_work->ang.y + other_shape->ang.y);
@@ -1929,9 +1808,8 @@ static Float collide_standing_box(struct task *task,
                 njCalcVector(NULL, &normal, &collision->normal);
                 njPopMatrixEx();
 #ifdef NONMATCHING
-                /* target of XMTRX-free Y-rotation fast path above */
-            standing_box_push_done:
-                (void)0;
+                /* join after skipping the matching XMTRX transform above */
+            push_ready:
 #endif
                 work->pos.x = local.x + other_center.x;
                 work->pos.y = local.y + other_center.y - height;
@@ -2248,6 +2126,7 @@ static void collide_standing_box2(struct task *task,
         Float hx = box_x + overhang;
         Float tan_z = shz_divf(sc_z.sin, sc_z.cos);
 
+        (void)point;
         left.x = (-hx * sc_z.cos) - (box_y * sc_z.sin);
         left.y = (-hx * sc_z.sin) + (box_y * sc_z.cos);
         left.z = 0.0F;
@@ -2472,15 +2351,10 @@ static void collide_standing_box2(struct task *task,
                                 NULL);
                 break;
             }
-#ifdef NONMATCHING
-            /* the kernel turns by SH4ZAM in place of the matrix calls below */
-            zam_vec3_turn_z(-angle.z, &local.x, &turned.x);
-#else
             njPushMatrix(&_nj_unit_matrix_);
             njRotateZ(NULL, -angle.z);
             njCalcVector(NULL, &local, &turned);
             njPopMatrix(1);
-#endif
             if (turned.x > -radius - box_x && turned.x < radius + box_x &&
                 turned.y < radius + box_y - BOX2_TRIM_TOP &&
                 turned.y > BOX2_TRIM_BOTTOM - radius - box_y) {
@@ -2902,7 +2776,13 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
             } else {
                 if (last.x >= 0.0F) {
                     edge = -radius - other_x;
-                    if (last_local.x <= edge && edge <= local.x) {
+                    if (
+#ifdef NONMATCHING
+                        /* guard last.x > 0 to avoid 0/0 when moving parallel to
+                         * X along the edge */
+                        last.x > 0.0F &&
+#endif
+                        last_local.x <= edge && edge <= local.x) {
 #ifdef NONMATCHING
                         /* faster: compute the crossing fraction once instead
                          * of dividing by last.x for both z and y */
@@ -2982,7 +2862,13 @@ first_switch: /* NOLINT(clang-diagnostic-unused-label) */
                 }
                 if (last.z >= 0.0F) {
                     edge = -radius - other_z;
-                    if (last_local.z <= edge && edge <= local.z) {
+                    if (
+#ifdef NONMATCHING
+                        /* guard last.z > 0 to avoid 0/0 when moving parallel to
+                         * Z along the edge */
+                        last.z > 0.0F &&
+#endif
+                        last_local.z <= edge && edge <= local.z) {
 #ifdef NONMATCHING
                         /* faster: compute the crossing fraction once */
                         Float t = (edge - last_local.z) / last.z;
@@ -3632,7 +3518,7 @@ static Float collide_sphere_box(struct task *task,
              * XMTRX push/rotate/pop */
             col_rot_y_pair(other_work->ang.y + other_shape->ang.y, &push,
                            &local, &normal, &collision->normal);
-            goto sphere_box_push_done;
+            goto push_ready;
 #endif
             njPushMatrix(&_nj_unit_matrix_);
             njRotateY(NULL, other_work->ang.y + other_shape->ang.y);
@@ -3640,9 +3526,8 @@ static Float collide_sphere_box(struct task *task,
             njCalcVector(NULL, &normal, &collision->normal);
             njPopMatrixEx();
 #ifdef NONMATCHING
-            /* target of XMTRX-free Y-rotation fast path above */
-        sphere_box_push_done:
-            (void)0;
+            /* join after skipping the matching XMTRX transform above */
+        push_ready:
 #endif
             work->pos.x = offset.x + local.x + other_center.x;
             work->pos.z = offset.z + local.z + other_center.z;
@@ -4084,7 +3969,7 @@ static Float collide_cylinder_box(struct task *task,
              * XMTRX push/rotate/pop */
             col_rot_y_pair(other_work->ang.y + other_shape->ang.y, &push,
                            &local, &normal, &collision->normal);
-            goto cylinder_box_push_done;
+            goto push_ready;
 #endif
             njPushMatrix(&_nj_unit_matrix_);
             njRotateY(NULL, other_work->ang.y + other_shape->ang.y);
@@ -4092,9 +3977,8 @@ static Float collide_cylinder_box(struct task *task,
             njCalcVector(NULL, &normal, &collision->normal);
             njPopMatrixEx();
 #ifdef NONMATCHING
-            /* target of XMTRX-free Y-rotation fast path above */
-        cylinder_box_push_done:
-            (void)0;
+            /* join after skipping the matching XMTRX transform above */
+        push_ready:
 #endif
             work->pos.x = local.x + other_center.x;
             work->pos.z = local.z + other_center.z;
@@ -4484,10 +4368,12 @@ static void collide_players(void)
     struct task **entry;
     struct task **end;
 
-    end = &collision_players[collision_player_count - 1];
-    for (entry = collision_players; entry < end; entry++) {
-        collide_list_player(*entry, entry + 1,
-                            &collision_players[collision_player_count]);
+    if (collision_player_count > 1) {
+        end = &collision_players[collision_player_count - 1];
+        for (entry = collision_players; entry < end; entry++) {
+            collide_list_player(*entry, entry + 1,
+                                &collision_players[collision_player_count]);
+        }
     }
     end = &collision_players[collision_player_count];
     for (entry = collision_players; entry < end; entry++) {
@@ -4628,11 +4514,14 @@ static void collide_unk_9s(void)
     /* faster: hoist outer fields and skip near_add (unk_9s are never
      * COLLISION_PLAYER) */
     struct task **entry;
-    struct task **end = &collision_unk_9s[collision_unk_9_count - 1];
+    struct task **end;
 
-    for (entry = collision_unk_9s; entry < end; entry++) {
-        collide_list_plain(*entry, entry + 1,
-                           &collision_unk_9s[collision_unk_9_count]);
+    if (collision_unk_9_count > 1) {
+        end = &collision_unk_9s[collision_unk_9_count - 1];
+        for (entry = collision_unk_9s; entry < end; entry++) {
+            collide_list_plain(*entry, entry + 1,
+                               &collision_unk_9s[collision_unk_9_count]);
+        }
     }
     end = &collision_unk_9s[collision_unk_9_count];
     for (entry = collision_unk_9s; entry < end; entry++) {
@@ -4705,11 +4594,14 @@ static void collide_enemies(void)
     /* faster: hoist outer fields and skip near_add (enemies are never
      * COLLISION_PLAYER) */
     struct task **entry;
-    struct task **end = &collision_enemies[collision_enemy_count - 1];
+    struct task **end;
 
-    for (entry = collision_enemies; entry < end; entry++) {
-        collide_list_plain(*entry, entry + 1,
-                           &collision_enemies[collision_enemy_count]);
+    if (collision_enemy_count > 1) {
+        end = &collision_enemies[collision_enemy_count - 1];
+        for (entry = collision_enemies; entry < end; entry++) {
+            collide_list_plain(*entry, entry + 1,
+                               &collision_enemies[collision_enemy_count]);
+        }
     }
     end = &collision_enemies[collision_enemy_count];
     for (entry = collision_enemies; entry < end; entry++) {
@@ -4786,14 +4678,16 @@ static void collide_mutual_objects(void)
 #ifdef NONMATCHING
     /* faster: hoist outer fields and skip near_add (mutual objects are never
      * COLLISION_PLAYER) */
-    struct task **entry;
-    struct task **end =
-        &collision_mutual_objects[collision_mutual_object_count - 1];
+    if (collision_mutual_object_count > 1) {
+        struct task **entry;
+        struct task **end =
+            &collision_mutual_objects[collision_mutual_object_count - 1];
 
-    for (entry = collision_mutual_objects; entry < end; entry++) {
-        collide_list_plain(
-            *entry, entry + 1,
-            &collision_mutual_objects[collision_mutual_object_count]);
+        for (entry = collision_mutual_objects; entry < end; entry++) {
+            collide_list_plain(
+                *entry, entry + 1,
+                &collision_mutual_objects[collision_mutual_object_count]);
+        }
     }
 #else
     /* @hack redundant: as in collide_players */

@@ -18,6 +18,10 @@ Bool njCnkModelClip(NJS_CNK_MODEL *model)
     Float sy;
     Float cx;
     Float cy;
+    Float x_proj;
+    Float y_proj;
+    Float rx;
+    Float ry;
 
     if (center.z > _nj_far_clip_ + r) {
         return TRUE;
@@ -28,18 +32,22 @@ Bool njCnkModelClip(NJS_CNK_MODEL *model)
     }
     sx = _nj_screen_.dist * _nj_scr_aspect_x_;
     cx = _nj_screen_.cx;
-    if ((center.x - r) * sx > (_nj_2d_clip_[1].x - cx) * z_far) {
+    x_proj = center.x * sx;
+    rx = r * shz_fabsf(sx);
+    if (x_proj - rx > (_nj_2d_clip_[1].x - cx) * z_far) {
         return TRUE;
     }
-    if ((_nj_2d_clip_[0].x - cx) * z_far > (center.x + r) * sx) {
+    if ((_nj_2d_clip_[0].x - cx) * z_far > x_proj + rx) {
         return TRUE;
     }
     sy = _nj_screen_.dist * _nj_scr_aspect_y_;
     cy = _nj_screen_.cy;
-    if ((center.y - r) * sy > (_nj_2d_clip_[1].y - cy) * z_far) {
+    y_proj = center.y * sy;
+    ry = r * shz_fabsf(sy);
+    if (y_proj - ry > (_nj_2d_clip_[1].y - cy) * z_far) {
         return TRUE;
     }
-    if ((_nj_2d_clip_[0].y - cy) * z_far > (center.y + r) * sy) {
+    if ((_nj_2d_clip_[0].y - cy) * z_far > y_proj + ry) {
         return TRUE;
     }
     return FALSE;

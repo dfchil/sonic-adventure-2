@@ -119,7 +119,6 @@ static void reload_parent_matrix(void)
 static void draw_object(NJS_CNK_OBJECT *object, Bool can_clobber)
 {
     Uint32 flags;
-    Sint32 clipped = 0;
     Bool pushed = FALSE;
 
     do {
@@ -127,14 +126,19 @@ static void draw_object(NJS_CNK_OBJECT *object, Bool can_clobber)
 
         flags = object->evalflags;
         if ((flags & CNK_EVAL_UNIT) == CNK_EVAL_UNIT) {
+            if (pushed) {
+                njPopMatrixEx();
+                pushed = FALSE;
+            }
             if (!(flags & NJD_EVAL_HIDE)) {
                 _njCnkModDrawModel(object->model);
             }
             if (!(flags & NJD_EVAL_BREAK)) {
-                draw_object(object->child,
-                            (can_clobber || pushed) && sibling == NULL);
+                draw_object(object->child, can_clobber && sibling == NULL);
             }
         } else {
+            Sint32 clipped = 0;
+
             if (!pushed && (sibling != NULL || !can_clobber)) {
                 if (!njPushMatrixEx()) {
                     object = sibling;
@@ -146,8 +150,7 @@ static void draw_object(NJS_CNK_OBJECT *object, Bool can_clobber)
                 njTranslateEx((NJS_VECTOR *)object->pos);
             }
             if (!(flags & NJD_EVAL_UNIT_ANG)) {
-                clipped = flags & NJD_EVAL_ZXY_ANG;
-                njRotateEx(object->ang, clipped);
+                njRotateEx(object->ang, flags & NJD_EVAL_ZXY_ANG);
             }
             if (!(flags & NJD_EVAL_UNIT_SCL)) {
                 njScaleEx((NJS_VECTOR *)object->scl);

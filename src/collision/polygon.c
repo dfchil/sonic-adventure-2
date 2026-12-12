@@ -531,72 +531,52 @@ static Bool strip_next_moved(struct strip *strip, NJS_OBJECT *object)
 static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
                         struct sweep *sweep)
 {
-    struct strip strip;
-    NJS_POINT3 tri[3];
-    NJS_POINT3 pos;
-    NJS_VECTOR speed;
-    NJS_VECTOR foot;
-    NJS_VECTOR normal;
-    NJS_POINT3 out;
-    NJS_VECTOR part;
-    NJS_VECTOR stride;
-    NJS_POINT3 at;
-    NJS_MESHSET *meshset;
-    NJS_POINT3 *corner;
-    struct polygon_contact *contact;
-    int meshsets;
-    int strips;
-    int i;
-    Bool reversed;
-    Bool hit;
-    Bool more;
-    Uint32 two_sided;
-    Angle ang_x;
-    Angle ang_y;
-    Float *v0;
-    Float *v1;
-    Float *v2;
-    /* @hack spelling: edge1 and edge2, byte cursors over tri[1] and tri[2],
-     * where stores to the two points' members would do */
-    unsigned char *edge1;
-    unsigned char *edge2;
-    Float dx;
-    Float dy;
-    Float dz;
-    Float reach2;
-    Float edge;
-    Float x;
-    Float y;
-    Float z;
-    Float x0;
-    Float y0;
-    Float z0;
-    Float x1;
-    Float y1;
-    Float z1;
-    Float radius;
-    Float travelled;
-    Float e1;
-    Float e2;
-    Float e3;
-
-    strip.model = object->model;
 #ifdef NONMATCHING
-    /* faster: hoist ball sweep constants, add 2-FIPR plane-distance early
-     * reject, replace acosf/atan2f + XMTRX push/rotate/pop with a trig-free
-     * orthonormal basis and closed-form plane projection, and inline the cross
-     * product */
+    /* faster: hoist ball sweep AABB and constants, add 2-FIPR plane-distance
+     * early reject, replace acosf/atan2f + XMTRX push/rotate/pop with a
+     * trig-free orthonormal basis and closed-form plane projection, and inline
+     * the cross product */
     {
+        struct strip strip;
+        NJS_POINT3 tri[3];
+        NJS_POINT3 at;
+        NJS_MESHSET *meshset;
+        NJS_POINT3 *corner;
+        struct polygon_contact *contact;
+        int meshsets;
+        int strips;
+        int i;
+        Bool reversed;
+        Bool hit;
+        Bool more;
+        Uint32 two_sided;
+        Float radius;
+        Float travelled;
+        Float e1;
+        Float e2;
+        Float e3;
         shz_vec3_t ball_pos = shz_vec3_deref(&ball->pos);
         shz_vec3_t ball_speed = shz_vec3_deref(&ball->speed);
+        shz_vec3_t ball_end = shz_vec3_add(ball_pos, ball_speed);
         Float ball_radius = ball->radius;
-        Float ball_reach2 =
-            shz_vec3_magnitude_sqr(ball_speed) + (ball_radius * ball_radius);
+        Float min_x =
+            (ball_pos.x < ball_end.x ? ball_pos.x : ball_end.x) - ball_radius;
+        Float max_x =
+            (ball_pos.x > ball_end.x ? ball_pos.x : ball_end.x) + ball_radius;
+        Float min_y =
+            (ball_pos.y < ball_end.y ? ball_pos.y : ball_end.y) - ball_radius;
+        Float max_y =
+            (ball_pos.y > ball_end.y ? ball_pos.y : ball_end.y) + ball_radius;
+        Float min_z =
+            (ball_pos.z < ball_end.z ? ball_pos.z : ball_end.z) - ball_radius;
+        Float max_z =
+            (ball_pos.z > ball_end.z ? ball_pos.z : ball_end.z) + ball_radius;
         Float stride_scale =
             sweep->length == 0.0F
                 ? 0.0F
                 : sweep->spacing * shz_invf_fsrra(sweep->length);
 
+        strip.model = object->model;
         meshsets = strip.model->nbMeshset;
         for (meshset = strip.model->meshsets;
              meshsets > 0 && sweep->count < POLYGON_CONTACTS;
@@ -632,6 +612,7 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
                     shz_vec3_t edge_a;
                     shz_vec3_t edge_b;
                     shz_vec3_t pos_w;
+                    shz_vec3_t cross;
                     shz_vec3_t n;
                     shz_vec3_t bx;
                     shz_vec3_t bz;
@@ -640,23 +621,17 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
                     shz_vec3_t stride_l;
                     shz_vec3_t hit_pt;
                     shz_vec3_t n_spd;
+                    Float cross_len2;
                     Float d0;
                     Float speed_n;
                     Float d1;
 
-                    reach2 = shz_vec3_distance_sqr(c1, c0);
-                    edge = shz_vec3_distance_sqr(c2, c1);
-                    if (edge > reach2) {
-                        reach2 = edge;
-                    }
-                    edge = shz_vec3_distance_sqr(c0, c2);
-                    if (edge > reach2) {
-                        reach2 = edge;
-                    }
-                    reach2 += ball_reach2;
-                    if (shz_vec3_distance_sqr(ball_pos, c0) > reach2 ||
-                        shz_vec3_distance_sqr(ball_pos, c1) > reach2 ||
-                        shz_vec3_distance_sqr(ball_pos, c2) > reach2) {
+                    if ((c0.x > max_x && c1.x > max_x && c2.x > max_x) ||
+                        (c0.x < min_x && c1.x < min_x && c2.x < min_x) ||
+                        (c0.y > max_y && c1.y > max_y && c2.y > max_y) ||
+                        (c0.y < min_y && c1.y < min_y && c2.y < min_y) ||
+                        (c0.z > max_z && c1.z > max_z && c2.z > max_z) ||
+                        (c0.z < min_z && c1.z < min_z && c2.z < min_z)) {
                         continue;
                     }
                     sweep->tested++;
@@ -675,9 +650,13 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
                          edge_a.z == edge_b.z)) {
                         continue;
                     }
+                    cross = tri_cross_origin(edge_a, edge_b);
+                    cross_len2 = shz_vec3_magnitude_sqr(cross);
+                    if (cross_len2 <= 0.0F) {
+                        continue;
+                    }
                     pos_w = shz_vec3_sub(ball_pos, c0);
-                    n = shz_vec3_normalize_or(tri_cross_origin(edge_a, edge_b),
-                                              shz_vec3_init(0.0F, 1.0F, 0.0F));
+                    n = shz_vec3_scale(cross, shz_inv_sqrtf_fsrra(cross_len2));
                     d0 = shz_vec3_dot(pos_w, n);
                     speed_n = shz_vec3_dot(ball_speed, n);
                     d1 = d0 + speed_n;
@@ -766,6 +745,56 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
         return;
     }
 #endif
+    struct strip strip;
+    NJS_POINT3 tri[3];
+    NJS_POINT3 pos;
+    NJS_VECTOR speed;
+    NJS_VECTOR foot;
+    NJS_VECTOR normal;
+    NJS_POINT3 out;
+    NJS_VECTOR part;
+    NJS_VECTOR stride;
+    NJS_POINT3 at;
+    NJS_MESHSET *meshset;
+    NJS_POINT3 *corner;
+    struct polygon_contact *contact;
+    int meshsets;
+    int strips;
+    int i;
+    Bool reversed;
+    Bool hit;
+    Bool more;
+    Uint32 two_sided;
+    Angle ang_x;
+    Angle ang_y;
+    Float *v0;
+    Float *v1;
+    Float *v2;
+    /* @hack spelling: edge1 and edge2, byte cursors over tri[1] and tri[2],
+     * where stores to the two points' members would do */
+    unsigned char *edge1;
+    unsigned char *edge2;
+    Float dx;
+    Float dy;
+    Float dz;
+    Float reach2;
+    Float edge;
+    Float x;
+    Float y;
+    Float z;
+    Float x0;
+    Float y0;
+    Float z0;
+    Float x1;
+    Float y1;
+    Float z1;
+    Float radius;
+    Float travelled;
+    Float e1;
+    Float e2;
+    Float e3;
+
+    strip.model = object->model;
     meshsets = strip.model->nbMeshset;
     for (meshset = strip.model->meshsets;
          meshsets > 0 && sweep->count < POLYGON_CONTACTS;
@@ -991,15 +1020,7 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
                 }
                 contact->hit.ang_z = NORMAL_ANG_Z(contact->hit.normal);
                 contact->hit.ang_x = NORMAL_ANG_X(contact->hit.normal);
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's transpose, the inverse of a turn with no
-                 * move. the matrix is the unit matrix turned about x and then
-                 * y, orthonormal to FSCA's rounding
-                 * (test_zam.TurnedUnitMatrices) */
-                shz_xmtrx_transpose();
-#else
                 njInvertMatrix(NULL);
-#endif
                 foot.x = pos.x;
                 foot.y = 0.0F;
                 foot.z = pos.z;
@@ -1041,13 +1062,6 @@ static void sweep_model(struct polygon_ball *ball, NJS_OBJECT *object,
                  * triangles' loop, CMP/GE R3,R2 at 0x8c0135f6, doesn't. the
                  * store indexes the contacts by the count (MUL.L R3,R2 at
                  * 0x8c0133bc) */
-#ifdef NONMATCHING
-                /* this side repairs the tag above: it ends the model's sweep
-                 * at POLYGON_CONTACTS contacts */
-                if (sweep->count == POLYGON_CONTACTS) {
-                    return;
-                }
-#endif
             }
         }
     }
@@ -2252,85 +2266,74 @@ Bool polygon_find_sides(struct surface_probe *probe, NJS_OBJECT *object,
 Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
                    Bool loose)
 {
-    struct collision_mesh *mesh;
-    NJS_OBJECT *sought;
-    struct polygon **near;
-    struct polygon *poly;
-    struct touch_polygon *touch;
-    struct touch_polygon *touched;
-    struct polygon_contact *hit_contact;
-    struct polygon_contact *listed;
-    NJS_POINT3 *corners;
-    Bool found;
-    int count;
-    Bool hit;
-    Bool more;
-    Bool inside;
-    Uint32 two_sided;
-    int nearest;
-    int i;
-    Angle ang_x;
-    Angle ang_y;
-    Float length;
-    Float spacing;
-    Float travelled;
-    Float radius;
-    Float height;
-    Float scale;
-    Float reach2;
-    Float far;
-    Float e1;
-    Float e2;
-    Float e3;
-    NJS_POINT3 tri[3];
-    NJS_POINT3 pos;
-    NJS_VECTOR speed;
-    NJS_VECTOR normal;
-    NJS_VECTOR stride;
-    NJS_POINT3 at;
-
-    if (!(ball->radius > 0.0F)) {
-        return FALSE;
-    }
-    touch_polygon_count = 0;
-    length = njScalor(&ball->speed);
-    spacing = ball->radius * SWEEP_STEP;
-    touch = touch_polygons;
-    found = FALSE;
-    /* @hack spelling: sought, a copy of object for the search to compare,
-     * where object itself would do */
-    sought = object;
-    for (mesh = collision_mesh_list; mesh != NULL; mesh = mesh->next) {
-        if (mesh->object == sought) {
-            found = TRUE;
-            break;
-        }
-    }
-    if (!found) {
-        return FALSE;
-    }
 #ifdef NONMATCHING
     /* faster: hoist stride_scale outside the triangle loop, add 2-FIPR
      * plane-distance early reject, replace acosf/atan2f + XMTRX push/rotate/pop
      * with a trig-free orthonormal basis and closed-form plane projection,
-     * inline the cross product, and write contacts directly into
-     * polygon_contacts without the dead touch->polygon copy */
+     * inline the cross product, reject degenerate triangles, and write contacts
+     * directly into polygon_contacts without the dead touch->polygon copy */
     {
-        shz_vec3_t ball_pos = shz_vec3_deref(&ball->pos);
-        shz_vec3_t ball_speed = shz_vec3_deref(&ball->speed);
-        Float ball_radius = ball->radius;
-        Float stride_scale =
-            length == 0.0F ? 0.0F : spacing * shz_invf_fsrra(length);
-        struct polygon_contact *out_contact = polygon_contacts;
+        struct collision_mesh *mesh;
+        struct polygon **near;
+        struct polygon *poly;
+        struct polygon_contact *hit_contact;
+        struct polygon_contact *out_contact;
+        Bool found;
+        int count;
+        Bool hit;
+        Bool more;
+        Bool inside;
+        Uint32 two_sided;
+        int nearest;
+        int i;
+        Float length;
+        Float spacing;
+        Float travelled;
+        Float radius;
+        Float height;
+        Float scale;
+        Float reach2;
+        Float far;
+        Float e1;
+        Float e2;
+        Float e3;
+        NJS_POINT3 tri[3];
+        NJS_POINT3 at;
+        shz_vec3_t ball_pos;
+        shz_vec3_t ball_speed;
+        Float ball_radius;
+        Float stride_scale;
 
+        (void)flags;
+        if (!(ball->radius > 0.0F)) {
+            return FALSE;
+        }
+        touch_polygon_count = 0;
+        length = njScalor(&ball->speed);
+        spacing = ball->radius * SWEEP_STEP;
+        found = FALSE;
+        for (mesh = collision_mesh_list; mesh != NULL; mesh = mesh->next) {
+            if (mesh->object == object) {
+                found = TRUE;
+                break;
+            }
+        }
+        if (!found) {
+            return FALSE;
+        }
+        ball_pos = shz_vec3_deref(&ball->pos);
+        ball_speed = shz_vec3_deref(&ball->speed);
+        ball_radius = ball->radius;
+        stride_scale = length == 0.0F ? 0.0F : spacing * shz_invf_fsrra(length);
+        out_contact = polygon_contacts;
         tri[0].x = tri[0].y = tri[0].z = 0.0F;
-        for (count = mesh->near_count, near = mesh->near,
-            corners = &polygon_contact_corners[0][0];
-             count > 0; count--, near++) {
+        for (count = mesh->near_count, near = mesh->near; count > 0;
+             count--, near++) {
             shz_vec3_t v0_vec;
             shz_vec3_t edge_a;
             shz_vec3_t edge_b;
             shz_vec3_t pos_w;
+            shz_vec3_t cross;
             shz_vec3_t n;
             shz_vec3_t bx;
             shz_vec3_t by;
@@ -2338,6 +2341,7 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
             shz_vec3_t pos_l;
             shz_vec3_t spd_l;
             shz_vec3_t stride_l;
+            Float cross_len2;
             Float d0;
             Float speed_n;
             Float d1;
@@ -2347,9 +2351,13 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
             v0_vec = shz_vec3_deref(&poly->vertex[0]);
             edge_a = shz_vec3_sub(shz_vec3_deref(&poly->vertex[1]), v0_vec);
             edge_b = shz_vec3_sub(shz_vec3_deref(&poly->vertex[2]), v0_vec);
+            cross = tri_cross_origin(edge_a, edge_b);
+            cross_len2 = shz_vec3_magnitude_sqr(cross);
+            if (cross_len2 <= 0.0F) {
+                continue;
+            }
             pos_w = shz_vec3_sub(ball_pos, v0_vec);
-            n = shz_vec3_normalize_or(tri_cross_origin(edge_a, edge_b),
-                                      shz_vec3_init(0.0F, 1.0F, 0.0F));
+            n = shz_vec3_scale(cross, shz_inv_sqrtf_fsrra(cross_len2));
             if (n.y > UPRIGHT_NORMAL) {
                 d0 = pos_w.y;
                 speed_n = ball_speed.y;
@@ -2441,6 +2449,7 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
                 travelled += spacing;
             }
             if (hit) {
+                NJS_POINT3 *row = polygon_contact_corners[touch_polygon_count];
                 shz_vec3_t hit_pt;
                 shz_vec3_t n_spd;
 
@@ -2459,10 +2468,9 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
                     touch_points[2].z += n.z;
                     njDrawTriangle3D(&touch_triangle, 3, NJD_FILL);
                 }
-                corners[0] = poly->vertex[0];
-                corners[1] = poly->vertex[1];
-                corners[2] = poly->vertex[2];
-                corners += 3;
+                row[0] = poly->vertex[0];
+                row[1] = poly->vertex[1];
+                row[2] = poly->vertex[2];
                 out_contact->height = d0;
                 out_contact->height_after = d1;
                 shz_vec3_deref(&out_contact->hit.front) = n;
@@ -2539,6 +2547,63 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
         return TRUE;
     }
 #endif
+    struct collision_mesh *mesh;
+    NJS_OBJECT *sought;
+    struct polygon **near;
+    struct polygon *poly;
+    struct touch_polygon *touch;
+    struct touch_polygon *touched;
+    struct polygon_contact *hit_contact;
+    struct polygon_contact *listed;
+    NJS_POINT3 *corners;
+    Bool found;
+    int count;
+    Bool hit;
+    Bool more;
+    Bool inside;
+    Uint32 two_sided;
+    int nearest;
+    int i;
+    Angle ang_x;
+    Angle ang_y;
+    Float length;
+    Float spacing;
+    Float travelled;
+    Float radius;
+    Float height;
+    Float scale;
+    Float reach2;
+    Float far;
+    Float e1;
+    Float e2;
+    Float e3;
+    NJS_POINT3 tri[3];
+    NJS_POINT3 pos;
+    NJS_VECTOR speed;
+    NJS_VECTOR normal;
+    NJS_VECTOR stride;
+    NJS_POINT3 at;
+
+    if (!(ball->radius > 0.0F)) {
+        return FALSE;
+    }
+    touch_polygon_count = 0;
+    length = njScalor(&ball->speed);
+    spacing = ball->radius * SWEEP_STEP;
+    touch = touch_polygons;
+    found = FALSE;
+    /* @hack spelling: sought, a copy of object for the search to compare,
+     * where object itself would do */
+    sought = object;
+    for (mesh = collision_mesh_list; mesh != NULL; mesh = mesh->next) {
+        if (mesh->object == sought) {
+            found = TRUE;
+            break;
+        }
+    }
+    if (!found) {
+        return FALSE;
+    }
     /* @hack redundant: an unreachable test of the mesh */
     if (0) {
         if (mesh) {
@@ -2607,10 +2672,6 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
          * rest would do */
         triangle_normal((Float *)&tri[0], (Float *)&tri[1], (Float *)&tri[2],
                         (Float *)&normal);
-#ifdef NONMATCHING
-        /* faster: SH4ZAM's normalize, as UNIT_NORMAL says */
-        UNIT_NORMAL(&normal);
-#else
         if (njScalor(&normal) == 0.0F) {
             /* @hack redundant: the stores in a loop of one pass */
             do {
@@ -2621,7 +2682,6 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
         } else {
             njUnitVector(&normal);
         }
-#endif
         if (normal.y > UPRIGHT_NORMAL) {
             ang_x = 0;
             ang_y = 0;
@@ -2780,15 +2840,7 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
                 } while (0);
                 contact.hit.ang_z = NORMAL_ANG_Z(contact.hit.normal);
                 contact.hit.ang_x = NORMAL_ANG_X(contact.hit.normal);
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's transpose, the inverse of a turn with no
-                 * move. the matrix is the unit matrix turned about x and then
-                 * y, orthonormal to FSCA's rounding
-                 * (test_zam.TurnedUnitMatrices) */
-                shz_xmtrx_transpose();
-#else
                 njInvertMatrix(NULL);
-#endif
                 stride.x = pos.x;
                 stride.y = 0.0F;
                 stride.z = pos.z;
@@ -2836,11 +2888,6 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
                  * pushed. at the touch that fills the list (CMP/EQ R1,R3 at
                  * 0x8c01593e), BF at 0x8c015948 and BRA at 0x8c015954 leave
                  * the loop past njPopMatrixEx's JSR at 0x8c01595a */
-#ifdef NONMATCHING
-                /* this side repairs the tag above: it pops the matrix
-                 * before it leaves */
-                njPopMatrixEx();
-#endif
                 break;
             }
         }
@@ -2923,13 +2970,7 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
             ball->hit.pos.y += touched->contact.hit.pos.y;
             ball->hit.pos.z += touched->contact.hit.pos.z;
         }
-#ifdef NONMATCHING
-        /* faster: SH4ZAM's FSRRA of the square, which takes the magnitude, in
-         * place of a divide */
-        scale = shz_invf_fsrra((Float)touch_polygon_count);
-#else
         scale = 1.0F / touch_polygon_count;
-#endif
         ball->hit.point.x *= scale;
         ball->hit.point.y *= scale;
         ball->hit.point.z *= scale;
@@ -2942,41 +2983,40 @@ Bool polygon_sweep(struct polygon_ball *ball, NJS_OBJECT *object, Uint32 flags,
 
 Bool polygon_cast_ray(struct ray_query *query)
 {
-    int count;
-    Bool met;
-    Float distance;
-    struct world_object *object;
-    struct collision_mesh *mesh;
-    struct polygon *polygon;
-    NJS_POINT3 *v0;
-    NJS_POINT3 *v1;
-    NJS_POINT3 *v2;
-    Bool found;
-    Float reach2;
-    Float gap;
-    Float e1;
-    Float e2;
-    Float e3;
-
-    met = FALSE;
-    query->surface.found = FALSE;
-    if (query->length < RAY_LENGTH_MIN || query->length > RAY_LENGTH) {
-        query->length = RAY_LENGTH;
-    }
-    reach2 = query->length + REACH;
-    reach2 *= reach2;
-    world_list_near(query->origin.x, query->origin.y, query->origin.z,
-                    query->length);
 #ifdef NONMATCHING
     /* faster: early plane-distance and ray-plane intersection before basis
-     * construction, trig-free orthonormal basis with no XMTRX push/pop, single
-     * shz_divf for t, and hoisted ray direction length instead of per-hit
-     * njDistanceP2P */
+     * construction, trig-free orthonormal basis with no XMTRX push/pop,
+     * pre-normalization sign-only backface reject, degenerate triangle reject,
+     * single shz_divf for t, and hoisted ray direction length instead of
+     * per-hit njDistanceP2P */
     {
-        shz_vec3_t q_origin = shz_vec3_deref(&query->origin);
-        shz_vec3_t q_dir = shz_vec3_deref(&query->dir);
-        Float dir_len = shz_vec3_magnitude(q_dir);
+        int count;
+        Bool met;
+        Float distance;
+        struct world_object *object;
+        struct collision_mesh *mesh;
+        struct polygon *polygon;
+        Bool found;
+        Float reach2;
+        Float e1;
+        Float e2;
+        Float e3;
+        shz_vec3_t q_origin;
+        shz_vec3_t q_dir;
+        Float dir_len;
 
+        met = FALSE;
+        query->surface.found = FALSE;
+        if (query->length < RAY_LENGTH_MIN || query->length > RAY_LENGTH) {
+            query->length = RAY_LENGTH;
+        }
+        reach2 = query->length + REACH;
+        reach2 *= reach2;
+        world_list_near(query->origin.x, query->origin.y, query->origin.z,
+                        query->length);
+        q_origin = shz_vec3_deref(&query->origin);
+        q_dir = shz_vec3_deref(&query->dir);
+        dir_len = shz_vec3_magnitude(q_dir);
         for (count = world_count, object = world_objects; count > 0;
              count--, object++) {
             found = FALSE;
@@ -3000,12 +3040,14 @@ Bool polygon_cast_ray(struct ray_query *query)
                 shz_vec3_t edge_a;
                 shz_vec3_t edge_b;
                 shz_vec3_t origin_rel;
+                shz_vec3_t cross;
                 shz_vec3_t n;
                 shz_vec3_t bx;
                 shz_vec3_t bz;
                 shz_vec3_t hit_rel;
                 NJS_POINT3 tri[3];
                 NJS_POINT3 at;
+                Float cross_len2;
                 Float d0;
                 Float dn;
                 Float t;
@@ -3017,12 +3059,16 @@ Bool polygon_cast_ray(struct ray_query *query)
                 }
                 edge_a = shz_vec3_sub(p1, p0);
                 edge_b = shz_vec3_sub(p2, p0);
-                n = tri_cross_origin(edge_a, edge_b);
+                cross = tri_cross_origin(edge_a, edge_b);
                 if (!(polygon->attr & NJD_FLAG_DOUBLE_SIDE) &&
-                    shz_vec3_dot(n, q_dir) > -GRAZING) {
+                    shz_vec3_dot(cross, q_dir) >= 0.0F) {
                     continue;
                 }
-                n = shz_vec3_normalize_or(n, shz_vec3_init(0.0F, 1.0F, 0.0F));
+                cross_len2 = shz_vec3_magnitude_sqr(cross);
+                if (cross_len2 <= 0.0F) {
+                    continue;
+                }
+                n = shz_vec3_scale(cross, shz_inv_sqrtf_fsrra(cross_len2));
                 origin_rel = shz_vec3_init(-to0.x, -to0.y, -to0.z);
                 d0 = shz_vec3_dot(origin_rel, n);
                 if ((d0 * d0) > reach2) {
@@ -3034,7 +3080,8 @@ Bool polygon_cast_ray(struct ray_query *query)
                         continue;
                     }
                 } else {
-                    if (dn < GRAZING) {
+                    if (!(polygon->attr & NJD_FLAG_DOUBLE_SIDE) ||
+                        dn < GRAZING) {
                         continue;
                     }
                 }
@@ -3079,6 +3126,31 @@ Bool polygon_cast_ray(struct ray_query *query)
         return met;
     }
 #endif
+    int count;
+    Bool met;
+    Float distance;
+    struct world_object *object;
+    struct collision_mesh *mesh;
+    struct polygon *polygon;
+    NJS_POINT3 *v0;
+    NJS_POINT3 *v1;
+    NJS_POINT3 *v2;
+    Bool found;
+    Float reach2;
+    Float gap;
+    Float e1;
+    Float e2;
+    Float e3;
+
+    met = FALSE;
+    query->surface.found = FALSE;
+    if (query->length < RAY_LENGTH_MIN || query->length > RAY_LENGTH) {
+        query->length = RAY_LENGTH;
+    }
+    reach2 = query->length + REACH;
+    reach2 *= reach2;
+    world_list_near(query->origin.x, query->origin.y, query->origin.z,
+                    query->length);
     for (count = world_count, object = world_objects; count > 0;
          count--, object++) {
         found = FALSE;
@@ -3154,10 +3226,6 @@ Bool polygon_cast_ray(struct ray_query *query)
                     DOT(&normal, &dir) > -GRAZING) {
                     continue;
                 }
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's normalize, as UNIT_NORMAL says */
-                UNIT_NORMAL(&normal);
-#else
                 /* @hack redundant: an else after the continue */
                 else if (njScalor(&normal) == 0.0F) {
                     normal.x = 0.0F;
@@ -3166,7 +3234,6 @@ Bool polygon_cast_ray(struct ray_query *query)
                 } else {
                     njUnitVector(&normal);
                 }
-#endif
                 gap = (normal.x * origin.x) + (normal.y * origin.y) +
                       (normal.z * origin.z);
                 gap *= gap;
@@ -3218,15 +3285,7 @@ Bool polygon_cast_ray(struct ray_query *query)
                         query->length) {
                         break;
                     }
-#ifdef NONMATCHING
-                    /* faster: SH4ZAM's transpose, the inverse of a turn with no
-                     * move. the matrix is the unit matrix turned about x and
-                     * then y, orthonormal to FSCA's rounding
-                     * (test_zam.TurnedUnitMatrices) */
-                    shz_xmtrx_transpose();
-#else
                     njInvertMatrix(NULL);
-#endif
                     njCalcPoint(NULL, &at, &out);
                     at.x = out.x + v0->x;
                     at.y = out.y + v0->y;

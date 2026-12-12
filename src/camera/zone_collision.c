@@ -18,57 +18,15 @@ Bool camera_in_colli_lr;
 static __inline__ shz_vec3_t colli_zone_to_local(shz_vec3_t diff,
                                                  const struct angles *ang)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_yxz_u16(diff, (Uint16)(-ang->y), (Uint16)(-ang->x),
                                    (Uint16)(-ang->z));
-#else
-    shz_sincos_t sz = shz_sincosu16((Uint16)(-ang->z));
-    shz_sincos_t sx = shz_sincosu16((Uint16)(-ang->x));
-    shz_sincos_t sy = shz_sincosu16((Uint16)(-ang->y));
-    Float tx;
-    Float ty;
-    Float tz;
-
-    tx = (diff.x * sz.cos) - (diff.y * sz.sin);
-    ty = (diff.x * sz.sin) + (diff.y * sz.cos);
-    diff.x = tx;
-    diff.y = ty;
-    ty = (diff.y * sx.cos) - (diff.z * sx.sin);
-    tz = (diff.y * sx.sin) + (diff.z * sx.cos);
-    diff.y = ty;
-    diff.z = tz;
-    tx = (diff.x * sy.cos) + (diff.z * sy.sin);
-    tz = (diff.z * sy.cos) - (diff.x * sy.sin);
-    return shz_vec3_init(tx, diff.y, tz);
-#endif
 }
 
 static __inline__ shz_vec3_t colli_zone_from_local(shz_vec3_t local,
                                                    const struct angles *ang)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_zxy_u16(local, (Uint16)ang->z, (Uint16)ang->x,
                                    (Uint16)ang->y);
-#else
-    shz_sincos_t sy = shz_sincosu16((Uint16)ang->y);
-    shz_sincos_t sx = shz_sincosu16((Uint16)ang->x);
-    shz_sincos_t sz = shz_sincosu16((Uint16)ang->z);
-    Float tx;
-    Float ty;
-    Float tz;
-
-    tx = (local.x * sy.cos) + (local.z * sy.sin);
-    tz = (local.z * sy.cos) - (local.x * sy.sin);
-    local.x = tx;
-    local.z = tz;
-    ty = (local.y * sx.cos) - (local.z * sx.sin);
-    tz = (local.y * sx.sin) + (local.z * sx.cos);
-    local.y = ty;
-    local.z = tz;
-    tx = (local.x * sz.cos) - (local.y * sz.sin);
-    ty = (local.x * sz.sin) + (local.y * sz.cos);
-    return shz_vec3_init(tx, ty, local.z);
-#endif
 }
 #endif
 
@@ -127,19 +85,13 @@ static int zone_table_collide(int table, int player)
                 break;
             }
             case ZONE_BOX: {
-                NJS_POINT3 place;
-                /* place's distance from the center along each axis, and
-                 * then from the nearer face */
-                /* @hack type: an array of three, where an NJS_VECTOR would
-                 * do */
-                Float depth[3];
-                int axis;
-
 #ifdef NONMATCHING
                 /* faster: bounding-sphere reject before rotation, and direct
                  * shz_vec3_rotate_{yxz,zxy}_u16 without XMTRX push/invert/pop
                  */
                 {
+                    Float depth[3];
+                    int axis;
                     shz_vec3_t zpos = shz_vec3_deref(&zone->pos);
                     shz_vec3_t diff =
                         shz_vec3_sub(shz_vec3_deref(&camera_state.pos), zpos);
@@ -187,25 +139,21 @@ static int zone_table_collide(int table, int player)
                     break;
                 }
 #endif
+                NJS_POINT3 place;
+                /* place's distance from the center along each axis, and
+                 * then from the nearer face */
+                /* @hack type: an array of three, where an NJS_VECTOR would
+                 * do */
+                Float depth[3];
+                int axis;
+
                 njPushMatrix(NULL);
                 njUnitMatrix(NULL);
                 njTranslateV(NULL, &zone->pos);
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's fused turn about z, x and y, in the order of
-                 * the calls below, and its inverse of a rigid transform. the
-                 * unit matrix moved and turned is [R t; 0 1], R orthonormal to
-                 * FSCA's rounding, whose inverse takes R's transpose
-                 * (test_zam.TurnedUnitMatrices) */
-                shz_xmtrx_rotate_zxy_u16((Uint16)zone->ang.z,
-                                         (Uint16)zone->ang.x,
-                                         (Uint16)zone->ang.y);
-                shz_xmtrx_invert_rigid();
-#else
                 njRotateZ(NULL, zone->ang.z);
                 njRotateX(NULL, zone->ang.x);
                 njRotateY(NULL, zone->ang.y);
                 njInvertMatrix(NULL);
-#endif
                 njCalcPoint(NULL, &camera_state.pos, &place);
                 /* @bug logic: leaves the matrix it pushed on Ninja's stack
                  * when the camera lies outside the box. the branches at
@@ -215,11 +163,6 @@ static int zone_table_collide(int table, int player)
                 if ((depth[0] = njAbs(place.x)) > zone->scl.x ||
                     (depth[1] = njAbs(place.y)) > zone->scl.y ||
                     (depth[2] = njAbs(place.z)) > zone->scl.z) {
-#ifdef NONMATCHING
-                    /* this side repairs the tag above: it pops the matrix
-                     * before the break */
-                    njPopMatrix(1);
-#endif
                     break;
                 }
                 depth[0] = zone->scl.x - depth[0];
@@ -257,13 +200,7 @@ static int zone_table_collide(int table, int player)
                     }
                     break;
                 }
-#ifdef NONMATCHING
-                /* faster: SH4ZAM's inverse of a rigid transform. XMTRX holds
-                 * the zone's inverse taken above, which is rigid too */
-                shz_xmtrx_invert_rigid();
-#else
                 njInvertMatrix(NULL);
-#endif
                 njCalcPoint(NULL, &place, &camera_state.pos);
                 njPopMatrix(1);
                 count++;
@@ -328,6 +265,95 @@ static int zone_table_collide(int table, int player)
                     break;
                 }
                 case ZONE_BOX: {
+#ifdef NONMATCHING
+                    /* faster: bounding-sphere reject before rotation, direct
+                     * shz_vec3_rotate_{yxz,zxy}_u16 without XMTRX
+                     * push/invert/pop, and axis-aligned face intersections
+                     * ranked by 3D distance along the ray (skipping parallel
+                     * faces, testing Z-face Y against scl.y, and accepting
+                     * face edges/corners inclusively) */
+                    {
+                        shz_vec3_t zpos = shz_vec3_deref(&zone->pos);
+                        shz_vec3_t diff = shz_vec3_sub(
+                            shz_vec3_deref(&camera_state.pos), zpos);
+                        Float corner2 =
+                            shz_vec3_magnitude_sqr(shz_vec3_deref(&zone->scl));
+                        shz_vec3_t loc;
+                        shz_vec3_t tgt;
+                        shz_vec3_t dir;
+                        shz_vec3_t best;
+                        Float best_t = 0.0F;
+                        Bool hit = FALSE;
+
+                        if (shz_vec3_magnitude_sqr(diff) > corner2) {
+                            break;
+                        }
+                        loc = colli_zone_to_local(diff, &zone->ang);
+                        if (shz_fabsf(loc.x) > zone->scl.x ||
+                            shz_fabsf(loc.y) > zone->scl.y ||
+                            shz_fabsf(loc.z) > zone->scl.z) {
+                            break;
+                        }
+                        best = loc;
+                        tgt = colli_zone_to_local(
+                            shz_vec3_sub(shz_vec3_deref(&camera_state.target),
+                                         zpos),
+                            &zone->ang);
+                        dir = shz_vec3_sub(loc, tgt);
+                        if (dir.x != 0.0F) {
+                            Float face_x =
+                                tgt.x >= 0.0F ? zone->scl.x : -zone->scl.x;
+                            Float t = (face_x - tgt.x) / dir.x;
+                            Float cy = tgt.y + (t * dir.y);
+                            Float cz = tgt.z + (t * dir.z);
+
+                            if (shz_fabsf(cy) <= zone->scl.y &&
+                                shz_fabsf(cz) <= zone->scl.z) {
+                                best = shz_vec3_init(face_x, cy, cz);
+                                best_t = shz_fabsf(t);
+                                hit = TRUE;
+                            }
+                        }
+                        if (dir.y != 0.0F) {
+                            Float face_y =
+                                tgt.y >= 0.0F ? zone->scl.y : -zone->scl.y;
+                            Float t = (face_y - tgt.y) / dir.y;
+                            Float cx = tgt.x + (t * dir.x);
+                            Float cz = tgt.z + (t * dir.z);
+
+                            if (shz_fabsf(cx) <= zone->scl.x &&
+                                shz_fabsf(cz) <= zone->scl.z) {
+                                Float abs_t = shz_fabsf(t);
+
+                                if (!hit || abs_t < best_t) {
+                                    best = shz_vec3_init(cx, face_y, cz);
+                                    best_t = abs_t;
+                                    hit = TRUE;
+                                }
+                            }
+                        }
+                        if (dir.z != 0.0F) {
+                            Float face_z =
+                                tgt.z >= 0.0F ? zone->scl.z : -zone->scl.z;
+                            Float t = (face_z - tgt.z) / dir.z;
+                            Float cx = tgt.x + (t * dir.x);
+                            Float cy = tgt.y + (t * dir.y);
+
+                            if (shz_fabsf(cx) <= zone->scl.x &&
+                                shz_fabsf(cy) <= zone->scl.y) {
+                                Float abs_t = shz_fabsf(t);
+
+                                if (!hit || abs_t < best_t) {
+                                    best = shz_vec3_init(cx, cy, face_z);
+                                }
+                            }
+                        }
+                        shz_vec3_deref(&camera_state.pos) = shz_vec3_add(
+                            zpos, colli_zone_from_local(best, &zone->ang));
+                        count++;
+                        break;
+                    }
+#endif
                     NJS_POINT3 place;
                     NJS_POINT3 start;
                     Float depth[3];
@@ -341,119 +367,13 @@ static int zone_table_collide(int table, int player)
                      * tested against 0, where found = 1 would do */
                     int found;
 
-#ifdef NONMATCHING
-                    /* faster: bounding-sphere reject before rotation, and
-                     * direct shz_vec3_rotate_{yxz,zxy}_u16 without XMTRX
-                     * push/invert/pop */
-                    {
-                        shz_vec3_t zpos = shz_vec3_deref(&zone->pos);
-                        shz_vec3_t diff = shz_vec3_sub(
-                            shz_vec3_deref(&camera_state.pos), zpos);
-                        Float corner2 =
-                            shz_vec3_magnitude_sqr(shz_vec3_deref(&zone->scl));
-                        shz_vec3_t loc;
-                        shz_vec3_t tgt;
-
-                        if (shz_vec3_magnitude_sqr(diff) > corner2) {
-                            break;
-                        }
-                        loc = colli_zone_to_local(diff, &zone->ang);
-                        if (shz_fabsf(loc.x) > zone->scl.x ||
-                            shz_fabsf(loc.y) > zone->scl.y ||
-                            shz_fabsf(loc.z) > zone->scl.z) {
-                            break;
-                        }
-                        shz_vec3_deref(&place) = loc;
-                        tgt = colli_zone_to_local(
-                            shz_vec3_sub(shz_vec3_deref(&camera_state.target),
-                                         zpos),
-                            &zone->ang);
-                        shz_vec3_deref(&start) = tgt;
-                        faces[0].py = 0.0F;
-                        faces[0].pz = 0.0F;
-                        faces[0].vx = 1.0F;
-                        faces[0].vy = 0.0F;
-                        faces[0].vz = 0.0F;
-                        faces[0].px =
-                            start.x >= 0.0F ? zone->scl.x : -zone->scl.x;
-                        faces[1].px = 0.0F;
-                        faces[1].pz = 0.0F;
-                        faces[1].vx = 0.0F;
-                        faces[1].vy = 1.0F;
-                        faces[1].vz = 0.0F;
-                        faces[1].py =
-                            start.y >= 0.0F ? zone->scl.y : -zone->scl.y;
-                        faces[2].px = 0.0F;
-                        faces[2].py = 0.0F;
-                        faces[2].vx = 0.0F;
-                        faces[2].vy = 0.0F;
-                        faces[2].vz = 1.0F;
-                        faces[2].pz =
-                            start.z >= 0.0F ? zone->scl.z : -zone->scl.z;
-                        line.px = start.x;
-                        line.py = start.y;
-                        line.pz = start.z;
-                        line.vx = place.x - start.x;
-                        line.vy = place.y - start.y;
-                        line.vz = place.z - start.z;
-                        njDistanceL2PL(&line, &faces[0], &crossings[0]);
-                        njDistanceL2PL(&line, &faces[1], &crossings[1]);
-                        njDistanceL2PL(&line, &faces[2], &crossings[2]);
-                        found = 0;
-                        if (shz_fabsf(crossings[0].y) < zone->scl.y &&
-                            shz_fabsf(crossings[0].z) < zone->scl.z) {
-                            place = crossings[0];
-                            found++;
-                        }
-                        if (shz_fabsf(crossings[1].x) < zone->scl.x &&
-                            shz_fabsf(crossings[1].z) < zone->scl.z) {
-                            if (found) {
-                                if (shz_fabsf(start.x - crossings[1].x) <
-                                    shz_fabsf(start.x - place.x)) {
-                                    place = crossings[1];
-                                }
-                            } else {
-                                found++;
-                                place = crossings[1];
-                            }
-                        }
-                        if (shz_fabsf(crossings[2].x) < zone->scl.x &&
-                            shz_fabsf(crossings[2].z) < zone->scl.y) {
-                            if (found) {
-                                if (shz_fabsf(start.x - crossings[2].x) <
-                                    shz_fabsf(start.x - place.x)) {
-                                    place = crossings[2];
-                                }
-                            } else {
-                                place = crossings[2];
-                            }
-                        }
-                        shz_vec3_deref(&camera_state.pos) = shz_vec3_add(
-                            zpos, colli_zone_from_local(shz_vec3_deref(&place),
-                                                        &zone->ang));
-                        count++;
-                        break;
-                    }
-#endif
                     njPushMatrix(NULL);
                     njUnitMatrix(NULL);
                     njTranslateV(NULL, &zone->pos);
-#ifdef NONMATCHING
-                    /* faster: SH4ZAM's fused turn about z, x and y, in the
-                     * order of the calls below, and its inverse of a rigid
-                     * transform. the unit matrix moved and turned is [R t; 0
-                     * 1], R orthonormal to FSCA's rounding, whose inverse takes
-                     * R's transpose (test_zam.TurnedUnitMatrices) */
-                    shz_xmtrx_rotate_zxy_u16((Uint16)zone->ang.z,
-                                             (Uint16)zone->ang.x,
-                                             (Uint16)zone->ang.y);
-                    shz_xmtrx_invert_rigid();
-#else
                     njRotateZ(NULL, zone->ang.z);
                     njRotateX(NULL, zone->ang.x);
                     njRotateY(NULL, zone->ang.y);
                     njInvertMatrix(NULL);
-#endif
                     njCalcPoint(NULL, &camera_state.pos, &place);
                     /* @bug logic: leaves the matrix it pushed on Ninja's
                      * stack when the camera lies outside the box. the
@@ -464,11 +384,6 @@ static int zone_table_collide(int table, int player)
                     if ((depth[0] = njAbs(place.x)) > zone->scl.x ||
                         (depth[1] = njAbs(place.y)) > zone->scl.y ||
                         (depth[2] = njAbs(place.z)) > zone->scl.z) {
-#ifdef NONMATCHING
-                        /* this side repairs the tag above: it pops the matrix
-                         * before the break */
-                        njPopMatrix(1);
-#endif
                         break;
                     }
                     njCalcPoint(NULL, &camera_state.target, &start);
@@ -488,11 +403,6 @@ static int zone_table_collide(int table, int player)
                      * 0x8c0b3abe). it multiplies each by its face's vx of 0,
                      * so a stale value shows only where it is a NaN or an
                      * infinity */
-#ifdef NONMATCHING
-                    /* this side repairs the tag above: both start at 0 */
-                    faces[1].px = 0.0F;
-                    faces[2].px = 0.0F;
-#endif
                     /* @hack redundant: faces[1].py stored 0 ahead of its
                      * value */
                     faces[1].py = 0.0F;
@@ -574,14 +484,7 @@ static int zone_table_collide(int table, int player)
                             place = crossings[2];
                         }
                     }
-#ifdef NONMATCHING
-                    /* faster: SH4ZAM's inverse of a rigid transform. XMTRX
-                     * holds the zone's inverse taken above, which is rigid too
-                     */
-                    shz_xmtrx_invert_rigid();
-#else
                     njInvertMatrix(NULL);
-#endif
                     njCalcPoint(NULL, &place, &camera_state.pos);
                     njPopMatrix(1);
                     count++;

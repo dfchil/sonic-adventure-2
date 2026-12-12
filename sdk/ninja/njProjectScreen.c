@@ -14,8 +14,14 @@ void njProjectScreen(NJS_MATRIX *m, NJS_POINT3 *p3, NJS_POINT2 *p2)
     shz_vec3_t view =
         m == NULL ? shz_xmtrx_transform_point3(point)
                   : shz_mat4x4_transform_point3((const shz_mat4x4_t *)m, point);
-    Float scale = _nj_screen_.dist * shz_invf(view.z);
+    Float scale;
 
+    if (view.z == 0.0F) {
+        p2->x = -1e10F;
+        p2->y = -1e10F;
+        return;
+    }
+    scale = _nj_screen_.dist * shz_invf(view.z);
     p2->x = (view.x * scale * _nj_scr_aspect_x_) + _nj_screen_.cx;
     p2->y = (view.y * scale * _nj_scr_aspect_y_) + _nj_screen_.cy;
 }

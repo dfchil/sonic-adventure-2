@@ -16,87 +16,24 @@
 #include "system/util.h"
 
 #ifdef NONMATCHING
-/* faster: XMTRX-free vector rotations via SH4ZAM (or shz_sincosu16 on host)
- * for single-point surface probe transforms */
+/* faster: XMTRX-free vector rotations via SH4ZAM for single-point surface
+ * probe transforms */
 static __inline__ shz_vec3_t surface_rot_yxz(shz_vec3_t v, Angle y, Angle x,
                                              Angle z)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_yxz_u16(v, (Uint16)y, (Uint16)x, (Uint16)z);
-#else
-    shz_sincos_t sz = shz_sincosu16((Uint16)z);
-    shz_sincos_t sx = shz_sincosu16((Uint16)x);
-    shz_sincos_t sy = shz_sincosu16((Uint16)y);
-    Float tx;
-    Float ty;
-    Float tz;
-
-    tx = (v.x * sz.cos) - (v.y * sz.sin);
-    ty = (v.x * sz.sin) + (v.y * sz.cos);
-    v.x = tx;
-    v.y = ty;
-    ty = (v.y * sx.cos) - (v.z * sx.sin);
-    tz = (v.y * sx.sin) + (v.z * sx.cos);
-    v.y = ty;
-    v.z = tz;
-    tx = (v.x * sy.cos) + (v.z * sy.sin);
-    tz = (v.z * sy.cos) - (v.x * sy.sin);
-    return shz_vec3_init(tx, v.y, tz);
-#endif
 }
 
 static __inline__ shz_vec3_t surface_rot_zyx(shz_vec3_t v, Angle z, Angle y,
                                              Angle x)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_zyx_u16(v, (Uint16)z, (Uint16)y, (Uint16)x);
-#else
-    shz_sincos_t sx = shz_sincosu16((Uint16)x);
-    shz_sincos_t sy = shz_sincosu16((Uint16)y);
-    shz_sincos_t sz = shz_sincosu16((Uint16)z);
-    Float tx;
-    Float ty;
-    Float tz;
-
-    ty = (v.y * sx.cos) - (v.z * sx.sin);
-    tz = (v.y * sx.sin) + (v.z * sx.cos);
-    v.y = ty;
-    v.z = tz;
-    tx = (v.x * sy.cos) + (v.z * sy.sin);
-    tz = (v.z * sy.cos) - (v.x * sy.sin);
-    v.x = tx;
-    v.z = tz;
-    tx = (v.x * sz.cos) - (v.y * sz.sin);
-    ty = (v.x * sz.sin) + (v.y * sz.cos);
-    return shz_vec3_init(tx, ty, v.z);
-#endif
 }
 
 static __inline__ shz_vec3_t surface_rot_zxy(shz_vec3_t v, Angle z, Angle x,
                                              Angle y)
 {
-#ifdef DREAMCAST
     return shz_vec3_rotate_zxy_u16(v, (Uint16)z, (Uint16)x, (Uint16)y);
-#else
-    shz_sincos_t sy = shz_sincosu16((Uint16)y);
-    shz_sincos_t sx = shz_sincosu16((Uint16)x);
-    shz_sincos_t sz = shz_sincosu16((Uint16)z);
-    Float tx;
-    Float ty;
-    Float tz;
-
-    tx = (v.x * sy.cos) + (v.z * sy.sin);
-    tz = (v.z * sy.cos) - (v.x * sy.sin);
-    v.x = tx;
-    v.z = tz;
-    ty = (v.y * sx.cos) - (v.z * sx.sin);
-    tz = (v.y * sx.sin) + (v.z * sx.cos);
-    v.y = ty;
-    v.z = tz;
-    tx = (v.x * sz.cos) - (v.y * sz.sin);
-    ty = (v.x * sz.sin) + (v.y * sz.cos);
-    return shz_vec3_init(tx, ty, v.z);
-#endif
 }
 #endif
 
@@ -174,7 +111,7 @@ Float surface_probe_floor(Float x, Float y, Float z, struct angles *ang)
                 scale = object->scl[2];
             }
             scale *= object->model->r;
-            if (distance > scale * scale) {
+            if (scale < 0.0F || distance > scale * scale) {
                 continue;
             }
 #else
@@ -267,7 +204,7 @@ Float surface_probe_nearest(Float x, Float y, Float z, struct angles *ang)
                 scale = object->scl[2];
             }
             reach = scale * object->model->r;
-            if (distance > reach * reach) {
+            if (reach < 0.0F || distance > reach * reach) {
                 continue;
             }
 #else
@@ -404,7 +341,7 @@ Float surface_probe_first_floor(struct task_work *work, struct angles *ang)
                 scale = object->scl[2];
             }
             reach = scale * object->model->r;
-            if (distance > reach * reach) {
+            if (reach < 0.0F || distance > reach * reach) {
                 probe.floor.pos = FIRST_FLOOR_NONE;
                 continue;
             }
@@ -555,22 +492,10 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
                     }
                     shz_vec3_deref(&center) = c;
                 }
-                goto ground_turned_done;
+                goto turned_done;
 #endif
                 njPushMatrixEx();
                 njUnitMatrix(NULL);
-#ifdef NONMATCHING
-                /* faster: the fused turns of njRotateZXY and njRotateXYZ by
-                 * SH4ZAM, in the orders y, x, z and z, y, x of the calls below
-                 */
-                if (object->evalflags & NJD_EVAL_ZXY_ANG) {
-                    njRotateZXY(NULL, object->ang[0], object->ang[1],
-                                object->ang[2]);
-                } else {
-                    njRotateXYZ(NULL, object->ang[0], object->ang[1],
-                                object->ang[2]);
-                }
-#else
                 if (object->evalflags & NJD_EVAL_ZXY_ANG) {
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
@@ -580,13 +505,11 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
                     njRotateY(NULL, object->ang[1]);
                     njRotateX(NULL, object->ang[0]);
                 }
-#endif
                 njCalcPoint(NULL, &object->model->center, &center);
                 njPopMatrixEx();
 #ifdef NONMATCHING
-                /* target of XMTRX-free rotation fast path above */
-            ground_turned_done:
-                (void)0;
+                /* join after skipping the matching XMTRX transform above */
+            turned_done:
 #endif
                 away.x = object->pos[0] + center.x - at->x;
                 away.y = 0.0F;
@@ -607,7 +530,7 @@ void surface_probe_ground(NJS_POINT3 *pos, struct ground_probe *ground)
                 scale = object->scl[2];
             }
             scale = (scale * object->model->r) + GROUND_REACH_PAST;
-            if (distance > scale * scale) {
+            if (scale < 0.0F || distance > scale * scale) {
                 continue;
             }
 #else
@@ -763,7 +686,7 @@ int surface_probe_sides(struct surface_probe *probe)
                 scale = object->scl[2];
             }
             scale *= object->model->r;
-            if (distance > scale * scale) {
+            if (scale < 0.0F || distance > scale * scale) {
                 continue;
             }
 #else
@@ -877,7 +800,7 @@ int surface_probe_sides_flat(struct surface_probe *probe)
                 scale = object->scl[2];
             }
             scale *= object->model->r;
-            if (distance > scale * scale) {
+            if (scale < 0.0F || distance > scale * scale) {
                 continue;
             }
 #else
