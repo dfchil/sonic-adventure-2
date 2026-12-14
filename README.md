@@ -1,8 +1,6 @@
 <div align="center">
-  <a href="https://github.com/reshaped/sonic-adventure-2">
-    <img src=".github/logo.png" alt="sonic-adventure-2" width="180">
-  </a>
-  <h1 align="center">sonic-adventure-2</h1>
+  <img src=".github/logo.svg" alt="Sonic Adventure 2" width="180">
+  <h1>sonic adventure 2</h1>
   <p align="center">
     Complete matching decompilation of <em>Sonic Adventure 2</em> with enhanced ports
     <br />
