@@ -246,6 +246,30 @@ class Windows(TreeTest):
 
 
 class Check(TreeTest):
+    def test_a_guard_can_replace_a_larger_calculation_with_no_turn_kernel(self):
+        # The land clip calculation folds the addition after the pop into the rotation.
+        clip = """\
+void clip(void)
+{
+#ifdef NONMATCHING
+    x = __builtin_fmaf(xz, sine, origin);
+#else
+    njPushMatrix(&_nj_unit_matrix_);
+    njRotateY(NULL, y);
+    njRotateX(NULL, x);
+    njCalcPoint(NULL, &offset, &offset);
+    njPopMatrixEx();
+    x = origin + offset.x;
+#endif
+}
+"""
+        self.assertEqual(checked(clip), [])
+        for tail in ('', 'x = origin + other.x;', 'offset.x = 0;', 'log("offset.x");'):
+            with self.subTest(tail=tail):
+                self.assertIn('take no kernel: Y X point', checked(clip.replace('x = origin + offset.x;', tail))[0])
+        stray = clip.replace('x = __builtin_fmaf(xz, sine, origin)', 'zam_vec3_turn_x(x, &v.x, &w.x)')
+        self.assertIn('zam_vec3_turn_x stands in for no window', checked(stray)[0])
+
     def test_passes_a_call_that_takes_the_windows_angles_and_vectors(self):
         self.write('a.c', GUARDED)
         self.assertEqual(run(windows.main, '--check', 'a.c'), (0, ''))

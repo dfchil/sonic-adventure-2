@@ -34,8 +34,10 @@ order. A window counts under four marks where they hold:
   its pop.
 - branches: an if, a loop, a switch, a goto, a return or a ?: lies inside
   it, so its steps may not all run, or its pop may not close it.
-- guarded: it stands on the matching side of a guard, whose non-matching
-  side holds what replaces it.
+- guarded: it stands on the matching side of a guard. A point transform
+  without a kernel can be part of a larger calculation if the guard also
+  reads the transformed point after the pop. Such a window is still
+  listed, but can't stand in for a kernel call.
 
 KERNELS names the shapes a kernel of engine/dc/turn.h stands in for:
 one read of a vector after one turn, or after three in an order that
@@ -455,6 +457,17 @@ def letters(call):
     return STEPS[call.name] if call.name in STEPS and null(call) else 'call'
 
 
+def uses_point(steps, tail):
+    """Does the rest of the guard use a component of the point the last step wrote?"""
+    if not steps or steps[-1][0] != 'point':
+        return False
+    args = steps[-1][1].args
+    if len(args) != 3 or not re.fullmatch(r'&\w+', args[2]):
+        return False
+    component = rf'\b{args[2][1:]}\s*\.\s*[xyz]\b'
+    return bool(re.search(component + r'(?!\s*=(?!=))', blank(tail)))
+
+
 def windows(path, text):
     """Each window of text, the C of the file at path, and each
     njUnitMatrix(NULL) that opens none and lies in none, as a Window that
@@ -496,10 +509,6 @@ def windows(path, text):
                 found.append(window)
                 continue
             window.pop = last
-            statement = re.compile(r'\s*;').match(scanned, last.end)
-            if call.line in guards and statement:
-                window.exact = ' '.join(guards[call.line][2].split()) == ' '.join(
-                    text[call.start:statement.end()].split())
             inside = scanned[call.end:last.start]
             if any(letters == 'call' for letters, _ in window.steps):
                 window.marks.add('calls')
@@ -511,6 +520,16 @@ def windows(path, text):
                 inside = inside.replace(scanned[inner.start:inner.end], ' ', 1)
             if re.sub(r'[\s;]', '', inside):
                 window.marks.add('spread')
+            statement = re.compile(r'\s*;').match(scanned, last.end)
+            if call.line in guards and statement:
+                matched = spaced(guards[call.line][2])
+                sequence = spaced(text[call.start:statement.end()])
+                window.exact = matched == sequence
+                # Land clipping fuses the rotation with the addition after the pop.
+                # A kernel call in such a larger rewrite still fails strays().
+                if (not window.kernel and window.marks == {'guarded'} and matched.startswith(sequence)
+                        and uses_point(window.steps, matched[len(sequence):])):
+                    window.marks.remove('guarded')
             found.append(window)
     return found
 
