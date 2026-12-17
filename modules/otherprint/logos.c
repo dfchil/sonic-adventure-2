@@ -14,6 +14,10 @@
 #ifdef NONMATCHING
 /* this side shows the SH4ZAM splash after the Sonic Team logo */
 #include "engine/dc/sh4zam_splash.h"
+#ifdef AICAFLOW_SOUND
+/* in dc.mk's AICAFLOW builds, AICAflow's splash ends the logos */
+#include "engine/dc/aicaflow/splash.h"
+#endif
 #endif
 
 #define TASK_LEVEL 2
@@ -47,6 +51,11 @@ enum {
     MODE_SH4ZAM_IN,
     MODE_SH4ZAM_HOLD,
     MODE_SH4ZAM_OUT
+#ifdef AICAFLOW_SOUND
+    /* AICAflow's splash, which fades itself in and out */
+    ,
+    MODE_AICAFLOW
+#endif
 #endif
 };
 
@@ -91,6 +100,12 @@ static void logos_draw_sofdec(struct task *task);
 #ifdef NONMATCHING
 /* this side draws the SH4ZAM splash at the logos' fade level */
 static void logos_draw_sh4zam(struct task *task);
+/* this side's end of the logos */
+static void logos_end(struct task *task);
+#ifdef AICAFLOW_SOUND
+/* in dc.mk's AICAFLOW builds, AICAflow's splash, which draws its own fade */
+static void logos_draw_aicaflow(struct task *task);
+#endif
 #endif
 static void logos_destroy(struct task *task);
 
@@ -224,7 +239,13 @@ static void logos_step(struct task *task)
             if (game_state.edition == EDITION_TENTO) {
                 work->mode = MODE_SOFDEC_IN;
             } else {
+#ifdef NONMATCHING
+                /* this side ends the logos by logos_end, which shows
+                 * AICAflow's splash first in dc.mk's AICAFLOW builds */
+                logos_end(task);
+#else
                 task_destroy(task);
+#endif
             }
         }
         break;
@@ -254,10 +275,19 @@ static void logos_step(struct task *task)
             if (game_state.edition == EDITION_TENTO) {
                 work->mode = MODE_SOFDEC_IN;
             } else {
-                task_destroy(task);
+                logos_end(task);
             }
         }
         break;
+#ifdef AICAFLOW_SOUND
+    /* AICAflow's splash plays until it is over. Start fades it out */
+    case MODE_AICAFLOW:
+        task->draw = logos_draw_aicaflow;
+        if (!aicaflow_splash_update(pad_press_repeat[0] & PDD_DGT_ST)) {
+            task_destroy(task);
+        }
+        break;
+#endif
 #endif
     case MODE_SOFDEC_IN:
         task->draw = logos_draw_sofdec;
@@ -274,7 +304,13 @@ static void logos_step(struct task *task)
         break;
     case MODE_SOFDEC_OUT:
         if (FADE_TO(0.0F)) {
+#ifdef NONMATCHING
+            /* this side ends the logos by logos_end, which shows AICAflow's
+             * splash first in dc.mk's AICAFLOW builds */
+            logos_end(task);
+#else
             task_destroy(task);
+#endif
         }
         break;
     }
@@ -315,6 +351,26 @@ static void logos_draw_sh4zam(struct task *task)
     sh4zam_splash_draw();
     screen_draw_end();
 }
+
+/* this side's end of the logos. dc.mk's AICAFLOW builds show AICAflow's
+ * splash first */
+static void logos_end(struct task *task)
+{
+#ifdef AICAFLOW_SOUND
+    aicaflow_splash_begin();
+    task->work->mode = MODE_AICAFLOW;
+#else
+    task_destroy(task);
+#endif
+}
+
+#ifdef AICAFLOW_SOUND
+static void logos_draw_aicaflow(struct task *task)
+{
+    (void)task;
+    aicaflow_splash_draw();
+}
+#endif
 #endif
 
 static void logos_destroy(struct task *task)
@@ -323,6 +379,11 @@ static void logos_destroy(struct task *task)
     /* this side releases the splash's texture where the task ends before
      * its fade out */
     sh4zam_splash_release();
+#ifdef AICAFLOW_SOUND
+    /* and stops AICAflow's splash's sound where the task ends before the
+     * splash does */
+    aicaflow_splash_end();
+#endif
 #endif
     njReleaseTexture(&logos_texlist);
     if (game_state.edition == EDITION_TENTO) {

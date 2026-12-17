@@ -4,6 +4,13 @@
 #include <sg_mw.h>
 #include <sg_mwply.h>
 
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* aicaflow_sound_frame, the streams' work, in dc.mk's AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
+#endif
+
 /* the member exports these names, though no header of the SDK declares
  * them */
 /* NOLINTBEGIN(misc-use-internal-linkage) */
@@ -26,6 +33,13 @@ void mwPlyEntryErrFunc(MW_PLY_ERRFN errfn, void *obj)
 void mwPlyExecServer(void)
 {
     mwMngExecServer();
+#ifdef NONMATCHING
+    /* in dc.mk's AICAFLOW builds, AICAflow starts and feeds the movie's
+     * streams: a full-screen movie's loop calls this, and no frame_wait */
+#ifdef AICAFLOW_SOUND
+    aicaflow_sound_frame();
+#endif
+#endif
 }
 
 void mwPlyInitSystem(void)

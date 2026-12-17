@@ -15,6 +15,10 @@
 #ifdef NONMATCHING
 /* the port's calls at a frame's end, a serve of the pads and a blank */
 #include "engine/dc/port.h"
+#ifdef AICAFLOW_SOUND
+/* aicaflow_sound_frame, in dc.mk's AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #endif
 
 int frame_interval;
@@ -69,6 +73,11 @@ void frame_wait(void)
     Uint32 wait = syTmrGetCount();
     int left = frame_countdown;
 
+    /* in dc.mk's AICAFLOW builds, the game's sound calls for the frame have
+     * run, and AICAflow's work for it is due */
+#ifdef AICAFLOW_SOUND
+    aicaflow_sound_due();
+#endif
 #endif
     while (frame_countdown > 0) {
     }
@@ -91,6 +100,12 @@ void frame_wait(void)
     /* this side starts the next frame for the port, which reads its chord
      * before the game reads the pads */
     frame_begin();
+    /* in dc.mk's AICAFLOW builds, AICAflow's work for the frame, which its
+     * lock keeps out of the blank's interrupt, where no wait of Kamui's in
+     * the flip had room for it (src/sound/adx.c) */
+#ifdef AICAFLOW_SOUND
+    aicaflow_sound_idle();
+#endif
 #endif
 }
 
@@ -104,6 +119,13 @@ void frame_wait_step(int left)
     port_pad();
 #endif
     sound_update();
+#ifdef NONMATCHING
+    /* in dc.mk's AICAFLOW builds, AICAflow's work for the frame, which its
+     * lock keeps out of the blank's interrupt */
+#ifdef AICAFLOW_SOUND
+    aicaflow_sound_frame();
+#endif
+#endif
 }
 
 static void frame_vsync(void)

@@ -161,6 +161,18 @@ void ADXT_Finish(void);
 void ADXT_ResetLibrary(void);
 /* count a V-blank, and call ADXT_ExecServer */
 void ADXT_VsyncProc(void);
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* dc.mk's AICAFLOW builds': from a wait of the main loop's, such as Kamui's
+ * for the flip, call ADXT_ExecServer for the next blank, where enough of the
+ * frame is left that it ends before that blank. ADXT_VsyncProc then leaves
+ * that blank's pass out (adx_inis.c) */
+void ADXT_ExecIdleServer(void);
+/* the microseconds left before the next blank, by the blanks ADXT_VsyncProc
+ * times, or 0 where it has timed too few */
+Uint32 ADXT_IdleRoomMicro(void);
+#endif
+#endif
 /* move the library on once. the call runs the servers of the decoders,
  * the sound output, ADXF and adx_stmc.h's readers. it moves each stream in
  * use on. it also runs the server of LSC, cri_lsc.h's linking stream

@@ -83,12 +83,52 @@ $(DC_MANIFEST): $(addprefix build/dc/,$(FILES)) $(DC_IMAGES:%=build/dc/receipts/
 
 dc-files: $(DC_MANIFEST)
 
+# AICAFORGE, an AICAforge checkout, converts the sequences of a DISC_FILES
+# disc to AICAflow's flows, which the disc takes (tools/sequence_flows.py)
+DC_FLOWS := build/dc/flows
+DC_FLOW_PLACE := SONIC2
+ifneq ($(AICAFORGE),)
+ifneq ($(strip $(DISC_FILES)),)
+DC_AFX_MLT := $(DC_FLOWS)/afx_mlt
+DC_AFX_MLT_SOURCES := $(addprefix $(AICAFORGE)/src/,afx_mlt.c afx_mlt_c.c afx_compile_c.c) \
+	$(AICAFLOW)/driver/format/src/codec.c
+afx_mlt_cc := $(CC) -std=c11 -O2 -Wall -Wextra -I$(AICAFLOW)/driver/format/include -I$(AICAFORGE)/src \
+	-o $(DC_AFX_MLT) $(DC_AFX_MLT_SOURCES) -lm
+ifneq ($(filter dc-disc build/dc/flows/%,$(DC_GOALS)),)
+$(shell mkdir -p $(DC_FLOWS))
+$(call keep,$(DC_FLOWS)/afx.cmd,$(afx_mlt_cc))
+$(call keep,$(DC_FLOWS)/disc.txt,$(strip $(DISC_FILES)) $(shell cd $(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) \
+	2> /dev/null && cksum *.[Pp][Rr][Ss] */*.[Mm][Ll][Tt] 2> /dev/null))
+endif
+$(DC_AFX_MLT): $(DC_FLOWS)/afx.cmd $(DC_AFX_MLT_SOURCES) $(wildcard $(AICAFORGE)/src/afx_mlt_c.h \
+		$(AICAFORGE)/src/afx_compile_c.h $(AICAFLOW)/driver/format/include/aicaflow/*.h) $(CC_ID)
+	@$(call status,cc,$@)
+	$(Q)$(afx_mlt_cc)
+$(DC_FLOWS)/flows.txt: $(DC_FLOWS)/disc.txt $(DC_AFX_MLT) build/prskit tools/sequence_flows.py tools/config.py \
+		tools/tool_process.py $(DC_IMAGE_RULES)
+	@$(call status,flows,$(DC_FLOWS)/disc/$(DC_FLOW_PLACE))
+	$(Q)rm -rf $(DC_FLOWS)/disc && mkdir -p $(DC_FLOWS)/disc/$(DC_FLOW_PLACE) && \
+		$(python_cmd) tools/sequence_flows.py $(DC_AFX_MLT) build/prskit $(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) \
+		$(DC_FLOWS)/disc/$(DC_FLOW_PLACE) && touch $@
+DC_DISC_FLOWS := $(DC_FLOWS)/flows.txt
+else
+DC_FLOWS_SKIPPED := the sequences play their controls alone: a .gdi's disc takes no file it lacks, and DISC_FILES gives \
+	their flows a disc
+endif
+else ifneq ($(AICAFLOW),)
+DC_FLOWS_SKIPPED := the sequences play their controls alone: AICAFORGE names no AICAforge checkout to convert them
+endif
+
 DC_REGION := $(or $(FOREIGN),jp)
 dc-disc: $(DC_MANIFEST) build/gdi tools/disc.py tools/regions.py tools/tool_process.py \
-		$(if $(DISC_FILES),tools/dc_extracted.py tools/dc_iso.py config/$(DC_REGION)-disc.sha256)
+		$(if $(DISC_FILES),tools/dc_extracted.py tools/dc_iso.py config/$(DC_REGION)-disc.sha256) $(DC_DISC_FLOWS)
 	@$(call status,gdi,build/dc/disc)
+ifneq ($(DC_FLOWS_SKIPPED),)
+	@$(call status,flows,$(DC_FLOWS_SKIPPED))
+endif
 ifneq ($(strip $(DISC_FILES)),)
-	$(Q)$(python_cmd) tools/dc_extracted.py $(DC_MANIFEST) $(call quoted,$(DISC_FILES)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
+	$(Q)$(python_cmd) tools/dc_extracted.py $(DC_MANIFEST) $(call quoted,$(DISC_FILES)) build/dc/disc$(if $(FOREIGN), \
+		--region $(FOREIGN))$(if $(DC_DISC_FLOWS), --additions $(DC_FLOWS)/disc)
 else
 	$(Q)$(python_cmd) tools/disc.py $(DC_MANIFEST) $(call quoted,$(or $(GDI),orig)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
 endif

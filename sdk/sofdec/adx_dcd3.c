@@ -14,14 +14,128 @@
  * less 1 */
 #define HDR_END 0x8000
 #define HDR_SCALE 0x1fff
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* dc.mk's AICAFLOW builds, which link AICAflow's library, decode in its
+ * assembly */
+#define ADX_ASSEMBLY
+/* a block's bytes: its header, then a byte for each two samples */
+#define BLK_BYTES (BLK_HDR_LEN + BLK_SMPL / 2)
+#endif
+#endif
 /* the halfword w with its two bytes swapped. bits past the low 16 remain,
  * and the Sint16 that takes the result drops them */
 #define SWAP16(w) ((((w) >> 8) & 0xff) | (((w) << 8) & ~0xff))
+
+#ifdef ADX_ASSEMBLY
+/* with AICAflow, this side decodes in AICAflow's SH-4 assembly, its
+ * driver/sh4/src/adx_sh4.s, where it can, for the same samples and state in
+ * about 40% of the time. the C below runs where an output doesn't start where
+ * the assembly needs it to, and in a build without AICAflow. the assembly
+ * checks no header, so the C finds the first block that ends the data, has
+ * the assembly decode those ahead of it, and returns as the C below would.
+ * the declarations are <aicaflow/adx.h>'s, in the SDK's types */
+void afx_adx_sh4_stereo(const void *data, Sint32 pairs, Sint16 *left,
+                        Sint16 *right, float *sums);
+void afx_adx_sh4_mono(const void *data, Sint32 blocks, Sint16 *out, float *sums,
+                      Sint32 stride);
+
+/* a cache line's bytes. afx_adx_sh4_stereo takes each line of its outputs
+ * without reading it, so each output must start on one. ADXT's ring starts
+ * on one, its right channel 0x2020 samples after its left, and ADX writes
+ * whole blocks of 32 samples, so each of the game's does */
+#define CACHE_LINE 32
+
+static Sint32 ends_data(const Sint8 *blk)
+{
+    Sint16 header = SWAP16(*(const Sint16 *)blk);
+    return header & HDR_END;
+}
+
+static Sint32 decode_mono(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
+                          Sint16 k0, Sint16 k1)
+{
+    Sint32 blk;
+    /* newer, older, c0 and c1, as afx_adx_sh4_mono takes them */
+    float st[4];
+
+    for (blk = 0; blk < nblk; blk++) {
+        if (ends_data(ibuf + blk * BLK_BYTES)) {
+            break;
+        }
+    }
+    st[0] = (float)(dly[0] << ADX_FRAC_BITS);
+    st[1] = (float)(dly[1] << ADX_FRAC_BITS);
+    st[2] = (float)(k0 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    st[3] = (float)(k1 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    afx_adx_sh4_mono(ibuf, blk, obuf, st, BLK_BYTES);
+    if (blk < nblk) {
+        return blk;
+    }
+    dly[0] = (Sint32)st[0] >> ADX_FRAC_BITS;
+    dly[1] = (Sint32)st[1] >> ADX_FRAC_BITS;
+    return nblk;
+}
+
+static Sint32 decode_ste(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
+                         Sint16 *obufr, Sint16 *dlyr, Sint16 k0, Sint16 k1)
+{
+    Sint32 pair;
+    Sint32 npairs = nblk / 2;
+    Sint8 *in;
+    /* the left channel's newer and older, the right's, then c0 and c1, as
+     * afx_adx_sh4_stereo takes them */
+    float st[6];
+    /* the left channel's newer, older, c0 and c1, for a left block ahead of
+     * a right block that ends the data */
+    float left[4];
+
+    for (pair = 0; pair < npairs; pair++) {
+        in = ibuf + pair * 2 * BLK_BYTES;
+        if (ends_data(in) || ends_data(in + BLK_BYTES)) {
+            break;
+        }
+    }
+    st[0] = (float)(dlyl[0] << ADX_FRAC_BITS);
+    st[1] = (float)(dlyl[1] << ADX_FRAC_BITS);
+    st[2] = (float)(dlyr[0] << ADX_FRAC_BITS);
+    st[3] = (float)(dlyr[1] << ADX_FRAC_BITS);
+    st[4] = (float)(k0 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    st[5] = (float)(k1 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    afx_adx_sh4_stereo(ibuf, pair, obufl, obufr, st);
+    if (pair < npairs) {
+        /* the C returns at a header that ends the data, and keeps dlyl and
+         * dlyr. ahead of a right block that ends it, it decodes the left */
+        in = ibuf + pair * 2 * BLK_BYTES;
+        if (ends_data(in)) {
+            return pair * 2;
+        }
+        left[0] = st[0];
+        left[1] = st[1];
+        left[2] = st[4];
+        left[3] = st[5];
+        afx_adx_sh4_mono(in, 1, obufl + pair * BLK_SMPL, left, 2 * BLK_BYTES);
+        return pair * 2 + 1;
+    }
+    dlyl[0] = (Sint32)st[0] >> ADX_FRAC_BITS;
+    dlyl[1] = (Sint32)st[1] >> ADX_FRAC_BITS;
+    dlyr[0] = (Sint32)st[2] >> ADX_FRAC_BITS;
+    dlyr[1] = (Sint32)st[3] >> ADX_FRAC_BITS;
+    /* as the C, the pairs' blocks, and no odd last block */
+    return npairs * 2;
+}
+#endif
 
 Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
                            Sint16 k0, Sint16 k1)
 {
 #ifdef NONMATCHING
+#ifdef ADX_ASSEMBLY
+    /* this side decodes in assembly where obuf starts on a longword */
+    if (((Uint32)obuf & 3) == 0) {
+        return decode_mono(ibuf, nblk, obuf, dly, k0, k1);
+    }
+#endif
     /* faster: index the 64-byte AdxQtblFloat[16] (two cache lines) instead of
      * the 2 KB AdxQtblFloat0/AdxQtblFloat1 tables, with __restrict pointers so
      * GCC keeps coefficients and pointers in registers across sample stores */
@@ -128,6 +242,13 @@ Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
                           Sint16 *obufr, Sint16 *dlyr, Sint16 k0, Sint16 k1)
 {
 #ifdef NONMATCHING
+#ifdef ADX_ASSEMBLY
+    /* this side decodes in assembly where both outputs start on a cache
+     * line */
+    if ((((Uint32)obufl | (Uint32)obufr) & (CACHE_LINE - 1)) == 0) {
+        return decode_ste(ibuf, nblk, obufl, dlyl, obufr, dlyr, k0, k1);
+    }
+#endif
     /* faster: index the 64-byte AdxQtblFloat[16] (two cache lines) instead of
      * the 2 KB AdxQtblFloat0/AdxQtblFloat1 tables, with __restrict pointers so
      * GCC keeps coefficients and pointers in registers across sample stores */

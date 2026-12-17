@@ -157,6 +157,10 @@ enum readout_page {
     READOUT_FPS,
     READOUT_TIMES,
     READOUT_TASKS,
+#ifdef AICAFLOW_SOUND
+    /* the sound page of dc.mk's AICAFLOW builds */
+    READOUT_SOUND,
+#endif
     READOUTS
 };
 /* step the readout to its next page. it returns TRUE where a page then

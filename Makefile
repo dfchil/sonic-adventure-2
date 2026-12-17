@@ -22,6 +22,8 @@ SH_ELF ?= tools/sh-elf
 ## GDI=path: use this original disc descriptor and its tracks
 ## DISC_FILES=dir: build a disc from a complete file extraction
 ## REGION=name: select the disc release (jp by default, us or eu)
+## AICAFLOW=dir: give dc's sound to AICAflow, from this checkout
+## AICAFORGE=dir: with AICAFLOW, put the sequences' flows on the disc
 # tools/link.py runs R32's asmsh, lnk and cnvs under wibo
 export WIBO R32
 # The releases the build runs: each route's, and the linker's
@@ -84,7 +86,7 @@ endif
 # variable a command line could widen, and override keeps a command line's
 # UNLISTED from emptying the check's, while it is named among the unlisted
 override UNLISTED := $(filter-out CC PYTHON WIBO R08 R11 R13 R26 R32 SH_ELF DC_LTO_JOBS SH4ZAM GDI DISC_FILES REGION V HUNG \
-	GRACE SOURCE FETCH_TIMEOUT,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
+	GRACE SOURCE FETCH_TIMEOUT AICAFLOW AICAFORGE,$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v)))
 ifneq ($(UNLISTED),)
 $(error $(UNLISTED): make takes no such setting; make help lists those it takes)
 endif

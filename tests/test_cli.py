@@ -56,6 +56,7 @@ COMMANDS = {
     'regions': (['us', 'build/sums/us.txt'], 'config/regions.txt: No such file or directory'),
     'relink': (['stg01', 'original.bin', 'spliced.bin'], outside('config/')),
     'relocate': ([], outside('offsets/')),
+    'sequence_flows': (['afx_mlt', 'prskit', 'sonic2', 'out'], 'sonic2: No such file or directory'),
     'splice': (['--check'], outside('config/')),
     'split': (['a.c', 'out.c', 'text.src'], 'a.c: No such file or directory'),
     'sums': (['expected.txt'], 'expected.txt: No such file or directory'),

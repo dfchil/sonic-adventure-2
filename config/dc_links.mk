@@ -40,6 +40,7 @@ area_bound.$(KINDER_CENSUS) := $(KINDER_LAYOUT)
 $(KINDER_SG): private DC_SH4ZAM_LIB :=
 $(KINDER_SG): private DC_DIVIDE_LIB :=
 $(KINDER_SG): private LIBGCC :=
+$(KINDER_SG): private DC_AICAFLOW_LIB :=
 KINDER_LOCALIZE := --localize-symbol='*.lto_priv.*' --localize-symbol='*.constprop.*' \
 	--localize-symbol='*.part.*' --localize-symbol='*.isra.*' --localize-symbol='*.cold'
 $(KINDER_SG): $(kinder_sg_objects) $(KINDER_SG:.o=.in) $(KINDER_CENSUS).cmd $(LD_ID) $(DC_LINK_RULES)
@@ -77,7 +78,7 @@ $(foreach i,$(filter $(dc_scope),$(DC_TERRAIN)),$(eval $(call dc_terrain,$i)))
 DC_TAKEN := $(call dc_bound,$(DC_MAIN)) config/$(DC_MAIN)/symbols.txt
 define dc_image
 $(call dc_base,$1).o: $(call dc_image_obj,$1) $(call dc_base,$1).in $(call dc_base,$1).cmd $(DC_SH4ZAM_LIB) \
-		$(DC_DIVIDE_LIB) $(LD_ID) $(DC_SCRIPT.$1)
+		$(DC_DIVIDE_LIB) $(DC_AICAFLOW_LIB) $(LD_ID) $(DC_SCRIPT.$1)
 	@$$(call status,lto,$$@)
 	$$(Q)$$(call dc_census,$1)
 endef

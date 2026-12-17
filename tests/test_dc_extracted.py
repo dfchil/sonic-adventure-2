@@ -110,6 +110,42 @@ class ExtractedDiscTests(TreeTest):
             with self.assertRaisesRegex(ValueError, 'boot entry differs'):
                 dc_extracted.verify_track(output, {}, {}, bootstrap)
 
+    def test_additions_go_on_the_disc_beside_its_files_and_in_the_receipt(self):
+        base = Path('retail')
+        output = Path('build/dc/disc')
+        manifest, _, originals, _ = self.extraction(base)
+        flows = b'SQF1' + bytes(2100)
+        self.write('build/dc/flows/disc/SONIC2/EVENT/E0105.SQF', flows)
+        dc_extracted.build(manifest, base, output, additions=Path('build/dc/flows/disc'))
+        mapped, _ = disc_map(output / 'disc.gdi')
+        self.assertEqual(set(mapped), {*originals, 'SONIC2/EVENT/E0105.SQF'})
+        record = json.loads((output / 'disc.txt').read_text())
+        self.assertEqual(record['source_identity']['file_count'], len(originals))
+        added = mapped['SONIC2/EVENT/E0105.SQF']
+        self.assertEqual(record['additions'], {'SONIC2/EVENT/E0105.SQF': {
+            'lba': added.start, 'bytes': len(flows), 'sha256': digest(flows)}})
+        with (output / 'track03.bin').open('rb') as track:
+            track.seek((added.start - dc_iso.HIGH) * dc_iso.SECTOR)
+            self.assertEqual(track.read(len(flows)), flows)
+        dc_extracted.build(manifest, base, output)
+        self.assertNotIn('additions', json.loads((output / 'disc.txt').read_text()))
+
+    def test_an_addition_is_a_new_disc_path(self):
+        base = Path('retail')
+        output = Path('build/dc/disc')
+        manifest, _, _, _ = self.extraction(base)
+        for name, message in (('SONIC2/LIGHT.BIN', r'the disc holds SONIC2/LIGHT\.BIN already'),
+                              ('SONIC2/flows.sqf', r'SONIC2/flows\.sqf is not a disc path')):
+            with self.subTest(name=name):
+                added = Path('added') / name
+                self.write(added, b'flows')
+                with self.assertRaisesRegex(ValueError, message):
+                    dc_extracted.build(manifest, base, output, additions=Path('added'))
+                added.unlink()
+        self.assertFalse(output.exists())
+        with self.assertRaisesRegex(ValueError, 'a build of build/dc/disc can delete this directory'):
+            dc_extracted.build(manifest, base, output, additions=output / 'flows')
+
     def test_an_extraction_of_another_release_builds_as_its_region_and_is_named_under_any_other(self):
         base = Path('retail')
         output = Path('build/dc/disc')

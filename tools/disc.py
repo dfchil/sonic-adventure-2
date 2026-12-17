@@ -337,12 +337,21 @@ def staged_disc(out):
             shutil.rmtree(scratch)
 
 
-def receipt(directory, image, manifest_hash, files, expected, edition, source_identity, region=regions.DEFAULT):
+def receipt(directory, image, manifest_hash, files, expected, edition, source_identity, region=regions.DEFAULT,
+            additions=None):
+    """Write the publication receipt of the GDI at image in directory: the programs of expected, a dict of their
+    disc paths to their SHA-256, and those of additions, files the retail disc lacks, where the build adds any,
+    each at its extent in files."""
+    def placed(held):
+        return {path: {'lba': files[path].start, 'bytes': files[path].size, 'sha256': held[path]}
+                for path in sorted(held)}
+
     record = {'format': FORMAT, 'manifest_sha256': manifest_hash, 'gdi': image.name, 'region': region,
               'source': edition, 'source_identity': source_identity,
               'files': sorted(entry.name for entry in directory.iterdir()),
-              'programs': {path: {'lba': files[path].start, 'bytes': files[path].size,
-                                  'sha256': expected[path]} for path in sorted(expected)}}
+              'programs': placed(expected)}
+    if additions:
+        record['additions'] = placed(additions)
     with (directory / RECEIPT).open('x') as stream:
         json.dump(record, stream, indent=2)
         stream.write('\n')

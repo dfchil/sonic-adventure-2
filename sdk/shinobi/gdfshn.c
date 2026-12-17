@@ -6,6 +6,14 @@
 #include <sg_xpt.h>
 #include <shinobi.h>
 
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* aicaflow_sound_wait, AICAflow's work while a read blocks, in dc.mk's
+ * AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
+#endif
+
 /* 20 seconds, in syTmrGetCount's counts of 1.28 microseconds.
  * gdFsWaitCompleteReq gives up on a request that moves no byte for so long.
  * gdFsStopRd gives up after as long on a request whose wait value,
@@ -42,6 +50,13 @@ Sint32 gdFsWaitCompleteReq(GDFS gdfs)
     start = syTmrGetCount();
     for (;;) {
         gdfs->wk->liftbl->exec_server();
+#ifdef NONMATCHING
+        /* in dc.mk's AICAFLOW builds, AICAflow starts and stops the streams
+         * ADX asks for while a load blocks the main loop */
+#ifdef AICAFLOW_SOUND
+        aicaflow_sound_wait();
+#endif
+#endif
         /* @hack spelling: stat, where the call in the switch would do */
         stat = gdFsGetStat(gdfs);
         switch (stat) {

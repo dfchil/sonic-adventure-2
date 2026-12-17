@@ -14,6 +14,12 @@
 #include <sg_xpt.h>
 #include <sj.h>
 #include <string.h>
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* syTmrGetCount, which times the blanks for ADXT_ExecIdleServer */
+#include <shinobi.h>
+#endif
+#endif
 
 /* ADXT_VsyncProc's priority on the V-blank chain, which calls lower
  * priorities first */
@@ -51,9 +57,81 @@ void adxini_rnaerr_cbfn(void *obj, char *msg)
     ADXERR_CallErrFunc1(msg);
 }
 
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* dc.mk's AICAFLOW builds': a wait of the main loop's, such as Kamui's for the
+ * flip (src/sound/adx.c), can run ADX's server ahead of the blank, in time the
+ * frame would spend waiting, where the blank's interrupt would take it from
+ * the next frame. adxt_covered is the blank whose pass has run: an idle pass
+ * covers the blank after the count it finds, and the interrupt runs one only
+ * for a blank no idle pass covered, so a blank gets one pass either way.
+ * adxt_idle is TRUE while the main loop runs one, which the interrupt then
+ * leaves alone. adxt_blank_at is the timer's count at the last blank, and
+ * adxt_blank_period the counts from the blank before */
+static volatile Sint32 adxt_covered;
+static volatile Bool adxt_idle;
+static volatile Uint32 adxt_blank_at;
+static volatile Uint32 adxt_blank_period;
+/* the microseconds an idle pass needs left before the next blank: a pass
+ * runs some 0.2 ms, and up to 4.5 ms seen. a pass that runs past the blank
+ * holds the frame's flip to the blank after, so a wait with less left leaves
+ * the pass to the blank's interrupt */
+#define IDLE_ROOM_MICRO 5000
+
+/* adxt_vsync_cnt, which the blank's interrupt counts, read as the
+ * interrupt left it: a wait of the main loop's calls ADXT_ExecIdleServer
+ * over and over, and LTO could keep the count it read before */
+#define BLANKS (*(volatile Sint32 *)&adxt_vsync_cnt)
+
+Uint32 ADXT_IdleRoomMicro(void)
+{
+    Uint32 period = adxt_blank_period;
+    Uint32 spent = syTmrDiffCount(adxt_blank_at, syTmrGetCount());
+
+    return period > spent ? syTmrCountToMicro(period - spent) : 0;
+}
+
+void ADXT_ExecIdleServer(void)
+{
+    Sint32 blank = BLANKS;
+
+    if (adxt_chain == 0 || adxt_covered > blank ||
+        ADXT_IdleRoomMicro() < IDLE_ROOM_MICRO) {
+        return;
+    }
+    adxt_idle = TRUE;
+    /* a blank between the read of the count and here ran its own pass, and
+     * this one covers the blank after that */
+    adxt_covered = BLANKS + 1;
+    ADXT_ExecServer();
+    adxt_idle = FALSE;
+}
+#endif
+#endif
+
 void ADXT_VsyncProc(void)
 {
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+    /* this side times the blanks, so that ADXT_ExecIdleServer knows how
+     * long the frame has left */
+    Uint32 now = syTmrGetCount();
+
+    adxt_blank_period = syTmrDiffCount(adxt_blank_at, now);
+    adxt_blank_at = now;
+#endif
+#endif
     adxt_vsync_cnt++;
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+    /* this side leaves the pass out where an idle one covered this blank, or
+     * one is running in the main loop now */
+    if (adxt_idle || adxt_covered >= adxt_vsync_cnt) {
+        return;
+    }
+    adxt_covered = adxt_vsync_cnt;
+#endif
+#endif
     ADXT_ExecServer();
 }
 
@@ -83,6 +161,14 @@ void ADXT_Init(void)
                                            VSYNC_PRIORITY, NULL);
         }
         adxt_vsync_cnt = 0;
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+        /* the count starts again, and so does the blank the last pass
+         * covered: one left from before would hold the interrupt's passes
+         * off until the new count reached it */
+        adxt_covered = 0;
+#endif
+#endif
         ADXCRS_Unlock();
     }
     adxt_init_cnt++;

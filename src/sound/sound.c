@@ -9,6 +9,11 @@
 #ifdef NONMATCHING
 /* port_stop, by which this side stops the game where the driver won't start */
 #include "engine/dc/crash.h"
+#ifdef AICAFLOW_SOUND
+/* the SDK's sound calls, which AICAflow's stand-ins take in dc.mk's AICAFLOW
+ * builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #endif
 
 #include "camera/camera.h"
@@ -726,6 +731,35 @@ int sound_fx_on(void)
     return 0;
 }
 
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+/* the flow file beside the sound file name, with .sqf in place of its
+ * extension, which make dc-disc converts from its sequences with AICAFORGE
+ * (config/images.mk): the AICAflow layer uploads the flows that play their
+ * notes (sequences.h). a disc without one plays only the sequences'
+ * controls */
+static void sequence_flows_load(const char *name)
+{
+    static const char extension[] = ".sqf";
+    char flows[32];
+    const char *dot = strchr(name, '.');
+    size_t stem = dot != NULL ? (size_t)(dot - name) : strlen(name);
+    Sint32 size;
+
+    if (stem + sizeof(extension) > sizeof(flows)) {
+        return;
+    }
+    memcpy(flows, name, stem);
+    memcpy(flows + stem, extension, sizeof(extension));
+    size =
+        loader_read_file_checked(flows, WORK_AREA, WORK_AREA_END - WORK_AREA);
+    if (size > 0) {
+        aicaflow_sound_flows(WORK_AREA, size);
+    }
+}
+#endif
+#endif
+
 int sound_load_file(const char *name)
 {
     Sint32 size = loader_read_prs_or_file(name);
@@ -741,6 +775,9 @@ int sound_load_file(const char *name)
         SDE_ERR_NOTHING) {
         return -1;
     }
+#ifdef AICAFLOW_SOUND
+    sequence_flows_load(name);
+#endif
     return 0;
 #else
     if (size == 0) {
@@ -1265,6 +1302,12 @@ static void ports_set_up(void)
         elapsed = syTmrGetCount();
         elapsed = syTmrDiffCount(start, elapsed);
         elapsed = syTmrCountToMicro(elapsed);
+#ifdef NONMATCHING
+        /* this side repairs the tag above: it reads the port anew on each
+         * pass, so the wait ends when the port stops, and never runs longer
+         * than RESET_WAIT, as the original's does */
+        sdMidiGetStat(sound_work->ports[CHARACTER_PORT], &stat);
+#endif
     }
     if (stage_current_id() >= STAGE_CART_1 ||
         stage_current_id() == STAGE_GREEN_HILL) {

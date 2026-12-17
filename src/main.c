@@ -12,6 +12,10 @@
 #ifdef NONMATCHING
 /* SH4_CACHE_LINE_BYTES, to which this side's matrix_stack aligns */
 #include "engine/dc/kernel_layout.h"
+#ifdef AICAFLOW_SOUND
+/* sdSysFinish, which AICAflow's stand-in takes in dc.mk's AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #endif
 
 #include "draw/fade.h"

@@ -127,7 +127,12 @@ $(eval $(call stamp,gcc,$(SH_ELF)/bin/sh-elf-gcc,$(SH_ELF)/bin/sh-elf-gcc $(SH_E
 # tools/sh-elf, whose receipt is this file's and which has lost the program
 # since, its removal, so that make builds it again
 LD_ID  := build/tools/ld.id
-LIBGCC := $(SH_ELF)/lib/gcc/sh-elf/*/libgcc.a
+# libgcc.a for the port's ABI, -m4-single-only's. tools/sh-elf is built for
+# that ABI alone and keeps it at the top. A toolchain with multilibs, such as
+# KOS's, whose default is -m4-single, keeps it in m4-single-only/. The
+# default's float routines take their argument in the wrong register:
+# __powisf2 reads FR5, where the port's calls pass FR4
+LIBGCC := $(SH_ELF)/lib/gcc/sh-elf/*/$(if $(wildcard $(SH_ELF)/lib/gcc/sh-elf/*/m4-single-only/libgcc.a),m4-single-only/)libgcc.a
 LINK_TIME_TOOLS := lto1 lto-wrapper collect2 liblto_plugin.so
 ifneq ($(DC_GOALS),)
 ifneq ($(wildcard $(SH_ELF)/bin/sh-elf-gcc),)
@@ -188,6 +193,34 @@ DC_SH4ZAM_LIB := build/dc/sh4zam/libsh4zam.a
 # image that divides takes its one member
 DC_DIVIDE_OBJ := build/dc/engine/dc/divide.o
 DC_DIVIDE_LIB := build/dc/engine/dc/libdivide.a
+# AICAFLOW, an AICAflow checkout, builds the AICAflow sound driver's library
+# and its Shinobi layer (engine/dc/aicaflow) into each link, ahead of
+# SH4ZAM's, and AICAflow takes the sound processor in place of the SDK's
+# sound library (engine/dc/aicaflow/aicaflow_sound.h), and ADX's blocks decode
+# in AICAflow's assembly (sdk/sofdec/adx_dcd3.c). Without AICAFLOW, no link
+# takes the library.
+# DC_AICAFLOW_RESIDENT is what the main executable links whole: the sound of
+# AICAflow's splash, which ends the logos (engine/dc/aicaflow/splash.h), and
+# the game's effect programs, which the splash puts back
+# (engine/dc/aicaflow/fx_program.h). An overlay would link its own copy of
+# what it calls of the library, AICAflow's state among it, so the splash's
+# overlay calls these in the main executable. The splash's picture draws
+# with SH4ZAM's trigonometry, so the library waits for SH4ZAM's files and,
+# as it compiles with SH_ELF, for the toolchain, as the game's C does
+ifneq ($(AICAFLOW),)
+DC_AICAFLOW_LIB := build/aicaflow/libaicaflow.a
+DC_AICAFLOW_RESIDENT := build/aicaflow/splash_audio.o build/aicaflow/fx_program.o
+$(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT) &: FORCE | $(FETCHED) $(GCC_ID)
+	$(Q)$(MAKE) -f engine/dc/aicaflow/aicaflow.mk AICAFLOW=$(AICAFLOW) SH_ELF=$(SH_ELF) \
+		$(DC_AICAFLOW_LIB) $(DC_AICAFLOW_RESIDENT)
+FORCE:
+.PHONY: FORCE
+endif
+# AICAFORGE converts the sequences for AICAflow's driver alone
+# (config/images.mk)
+ifneq ($(and $(AICAFORGE),$(if $(AICAFLOW),,1)),)
+$(error AICAFORGE converts the sequences to AICAflow's flows, and takes AICAFLOW)
+endif
 # The original translation unit owns its data, including private tables the
 # compiler can fold. Only the disc-free census compiles it with layout bodies.
 DC_BODY_OBJ := $(filter $(DC_C_OBJ) $(DC_INLINE_OBJ),$(BODY_C:%.c=build/dc/%.o))
@@ -487,6 +520,7 @@ endef
 $(foreach i,$(CONTENT_IMAGES),$(eval $(call dc_content,$i,$(patsubst $i:%,%,$(filter $i:%,$(IMAGES))))))
 dc_members = $(strip $(patsubst build/link/$1/%.bin,build/dc/%.o,$(filter build/link/$1/%,$(LINKS))) \
 	$(patsubst $1:%.c,build/dc/%.o,$(filter $1:%,$(DC_ADDED))) $(if $(filter chao,$1),$(CHAO_BANKS).o) \
+	$(if $(filter $(DC_MAIN),$1),$(DC_AICAFLOW_RESIDENT)) \
 	$(if $(dc_checking),,$(if $(filter $1,$(CONTENT_IMAGES)),build/dc/content/$1.o)))
 # strt1.src records all sixteen Sofdec groups, including the empty ones.
 # Process the linker's section list once for the resident image.
@@ -514,7 +548,7 @@ endif
 dc_lto = $(dc_lto_prefix)$(dc_lto_env) MAKE=$(call quoted,$(MAKE)) LC_ALL=C $(SH_ELF)/bin/sh-elf-gcc $(GCC_LTO_LINK)
 dc_census = $(dc_lto) $(DC_RELOCATABLE) \
 	$(addprefix -Wl$(comma)-T$(comma),$(DC_SCRIPT.$1)) -o $@ @$(@:.o=.in) \
-	$(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
+	$(DC_AICAFLOW_LIB) $(DC_SH4ZAM_LIB) $(DC_DIVIDE_LIB) $(LIBGCC) > $(@:.o=.log) 2>&1 || (cat $(@:.o=.log); false)
 # The public links use the original bodies. Only objects and links reached
 # by a body source need a second output path for the disc-free check.
 dc_image_obj = $(if $(dc_checking),$(call dc_checked_objects,$(call dc_members,$1)),$(call dc_members,$1))
@@ -563,7 +597,7 @@ MAIN_LAYOUT := $(area_bound.$(MAIN_CENSUS))
 endif
 
 ifneq ($(filter dc-images dc-files dc-disc build/dc/images/% build/dc/memory/% build/dc/manifest.txt build/dc/receipts/% \
-	build/dc/%.BIN build/dc/%.PRS,$(DC_GOALS)),)
+	build/dc/%.BIN build/dc/%.PRS build/dc/flows/%,$(DC_GOALS)),)
 include config/images.mk
 endif
 

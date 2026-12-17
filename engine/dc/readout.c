@@ -9,6 +9,10 @@
 #include <string.h>
 
 #include "engine/dc/port.h"
+#ifdef AICAFLOW_SOUND
+/* afx_mw_counts, for the sound page of dc.mk's AICAFLOW builds */
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #include "system/frame.h"
 #include "system/game_state.h"
 
@@ -28,6 +32,8 @@
 #define TASK_STEPS 3
 #define TASK_NAME_CHARS 18
 #define TASKS_LINES (1 + TASK_DRAWS + TASK_STEPS)
+/* the sound page: the rate, the streams, and AICAflow */
+#define SOUND_LINES 3
 /* each of the tasks page's two tables holds TASK_ROWS rows. a task finds its
  * row within TASK_PROBES rows on from its key's slot, or sums into OTHER */
 #define TASK_ROWS 64
@@ -102,6 +108,9 @@ struct task_table {
 static struct task_table task_draws;
 static struct task_table task_steps;
 int readout_timing;
+#ifdef AICAFLOW_SOUND
+static char sound_lines[SOUND_LINES][LINE_CHARS + 1];
+#endif
 
 void port_blank(void)
 {
@@ -239,6 +248,25 @@ static void tasks_write(void)
     }
 }
 
+#ifdef AICAFLOW_SOUND
+/* write the sound page's lines: the rate, the streams' underruns, skips,
+ * refused calls and gaps, and AICAflow's start-up and the banks it uploaded
+ * and failed, since boot */
+static void sound_write(void)
+{
+    strcpy(sound_lines[0], fps_line);
+    sprintf(sound_lines[1], "UND %u SKP %u REF %u GAP %u",
+            (unsigned)at_most(afx_mw_counts.underruns, 999),
+            (unsigned)at_most(afx_mw_counts.skips, 999),
+            (unsigned)at_most(afx_mw_counts.refused, 999),
+            (unsigned)at_most(afx_mw_counts.gaps, 999));
+    sprintf(sound_lines[2], "AFX %u MS BANKS %u FAIL %u",
+            (unsigned)at_most(afx_mw_counts.init_ms, 9999),
+            (unsigned)at_most(afx_mw_counts.uploads, 999),
+            (unsigned)at_most(afx_mw_counts.upload_failures, 999));
+}
+#endif
+
 /* write the readout's lines for the half second ending at now. the rate is
  * its pictures over its blanks, as pictures a second on this display. 60 fps
  * shows ON where each frame the game held showed two pictures. the times
@@ -263,6 +291,12 @@ static void readout_write(Uint32 now)
         tasks_write();
         return;
     }
+#ifdef AICAFLOW_SOUND
+    if (readout == READOUT_SOUND) {
+        sound_write();
+        return;
+    }
+#endif
     if (readout != READOUT_TIMES) {
         return;
     }
@@ -420,6 +454,12 @@ void readout_draw(void)
         lines = tasks_count;
         page_draw(tasks_lines, lines);
     }
+#ifdef AICAFLOW_SOUND
+    if (readout == READOUT_SOUND) {
+        /* the rate alone until the first half second ends */
+        page_draw(sound_lines, sound_lines[1][0] != 0 ? SOUND_LINES : 1);
+    }
+#endif
     if (note.level > 0) {
         length = (int)strlen(note.text);
         alpha = note.level * 255 / NOTE_FADE;
@@ -434,7 +474,7 @@ int readout_step(void)
 {
     int i;
 
-    readout = readout == READOUT_TASKS ? READOUT_OFF : readout + 1;
+    readout = readout + 1 == READOUTS ? READOUT_OFF : readout + 1;
     readout_timing = readout == READOUT_TASKS;
     sample.started = FALSE;
     strcpy(fps_line, "-- FPS");
@@ -445,6 +485,12 @@ int readout_step(void)
     }
     strcpy(tasks_lines[0], fps_line);
     tasks_count = 1;
+#ifdef AICAFLOW_SOUND
+    strcpy(sound_lines[0], fps_line);
+    for (i = 1; i < SOUND_LINES; i++) {
+        sound_lines[i][0] = 0;
+    }
+#endif
     memset(&task_draws, 0, sizeof(task_draws));
     memset(&task_steps, 0, sizeof(task_steps));
     return readout != READOUT_OFF;
@@ -453,7 +499,11 @@ int readout_step(void)
 void readout_note(int toggle)
 {
     static const char *const names[TOGGLES] = {"READOUT", "16:9", "60 FPS"};
-    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES", "TASKS"};
+    static const char *const pages[READOUTS] = {"OFF", "FPS", "TIMES", "TASKS",
+#ifdef AICAFLOW_SOUND
+                                                "SOUND"
+#endif
+    };
 
     sprintf(note.text, "%s %s", names[toggle],
             toggle == TOGGLE_READOUT ? pages[readout]

@@ -3,6 +3,10 @@
  * table's functions while the main fiber waits for a vertical blank */
 #include <kamui.h>
 #include <machine.h>
+#ifdef NONMATCHING
+/* njGetWaitVSyncFunction, for the callback mwMngInit takes Kamui's wait from */
+#include <ninja.h>
+#endif
 #include <sg_chain.h>
 #include <sg_mw.h>
 #include <sg_mwply.h>
@@ -75,6 +79,12 @@ struct mng_err_func {
     void *obj;
 };
 static struct mng_err_func mng_err;
+#ifdef NONMATCHING
+/* the port's: the wait callback mwMngInit found in Kamui, and its argument,
+ * which mwMngFinish gives back */
+static PKMCALLBACKFUNC mng_kmwait_func;
+static void *mng_kmwait_arg;
+#endif
 
 /* the member exports these names too */
 /* NOLINTBEGIN(misc-use-internal-linkage) */
@@ -447,6 +457,11 @@ void mwMngInit(void)
                 syFbrCreateFiber(mwg_mng_subStack, sizeof(mwg_mng_subStack),
                                  mwMngIdleThread, NULL);
             if (mwg_mng_kmwaitcb_flag != FALSE) {
+#ifdef NONMATCHING
+                /* this side keeps the callback Kamui's wait had, which the
+                 * port's sound sets (src/sound/adx.c), for mwMngFinish */
+                njGetWaitVSyncFunction(&mng_kmwait_func, &mng_kmwait_arg);
+#endif
                 /* mwMngSwitchToIdle takes no argument, so the cast gives it
                  * the type of Kamui's callback. it ignores the NULL Kamui
                  * passes */
@@ -468,7 +483,13 @@ void mwMngFinish(void)
             mwg_mng_chain = 0;
         }
         if (mwg_mng_mthrd != FALSE && mwg_mng_kmwaitcb_flag != FALSE) {
+#ifdef NONMATCHING
+            /* this side gives Kamui's wait back the callback mwMngInit found,
+             * where Kamui's default would drop the port's sound's */
+            kmSetWaitVsyncCallback(mng_kmwait_func, mng_kmwait_arg);
+#else
             kmSetWaitVsyncCallback(NULL, NULL);
+#endif
         }
     }
 }

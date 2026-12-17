@@ -104,11 +104,13 @@ Start skips movies and most story events, even on first viewing. The hero story'
 
 ### The readout
 
-The readout chord cycles through four states: pictures per second (top right), the times page, the tasks page, and off ([`readout.c`](engine/dc/readout.c)). The rate averages pictures over at least the last half second (a split frame counts as two pictures; 50 Hz PAL reads 50 at one picture per blank, non-PAL reads 60). A frame running at least a second late restarts the window; shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
+The readout chord cycles through four states: pictures per second (top right), the times page, the tasks page, and off; AICAflow builds add a sound page before off ([`readout.c`](engine/dc/readout.c)). The rate averages pictures over at least the last half second (a split frame counts as two pictures; 50 Hz PAL reads 50 at one picture per blank, non-PAL reads 60). A frame running at least a second late restarts the window; shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.
 
 The times page displays active modes, frame time (color-coded by peak against available budget), steps per frame, draw time, render time, and frames that exhausted their blanks before `frame_wait`.
 
 The tasks page times [tasks](src/system/task.c) with Shinobi's free-running timer. For the half-second sample it lists the four costliest draws and three costliest steps, with task names (or function addresses for unnamed tasks) and mean milliseconds per frame. Tasks sharing a name string share a line; both cameras in split screen and both pictures of a split frame add their draws. Each table holds 64 entries and rolls overflow into `OTHER`. Timing every task adds per-call overhead that can prevent frames from splitting while the page is visible. Level 6 tasks (such as fog) step inside Ninja's end-of-render callback, so their time can be billed to whichever task they interrupted.
+
+The sound page of AICAflow builds ([AICAflow](engine/dc/aicaflow/README.md)) shows, since boot, the streams' underruns, skips and refused calls (`UND`, `SKP`, `REF`), and AICAflow's start-up time with its bank uploads and failures (`AFX`, `BANKS`, `FAIL`).
 
 ## Crash screen
 
@@ -144,7 +146,7 @@ Two independent watches in [`crash_watch.c`](engine/dc/crash_watch.c) detect sta
 The automated engine tests fall into three groups (see [Checks](CONTRIBUTING.md#checks) for commands):
 
 - **Guarded source patterns:** [`test_windows.py`](tests/test_windows.py) verifies guarded `turn.c` calls against their matching push-to-pop windows.
-- **SH-4 instruction model:** [`test_kernels.py`](tests/test_kernels.py) compares windows with listings and compiled kernels with C models; [`test_zam.py`](tests/test_zam.py) runs Ninja helpers, `memset` (including `MOVCA.L` cache lines) and `memcpy` in the SH-4 model, verifying `XMTRX`, callee-saved registers, and stores; [`test_divide.py`](tests/test_divide.py) tests the [division wrappers](PORTS.md#shcs-c-under-gcc) beside SHC and libgcc helpers; [`test_crash.py`](tests/test_crash.py) runs crash vectors and entries in the SH-4 model and tests both hang watches.
+- **SH-4 instruction model:** [`test_kernels.py`](tests/test_kernels.py) compares windows with listings and compiled kernels with C models; [`test_zam.py`](tests/test_zam.py) runs Ninja helpers, `memset` (including `MOVCA.L` cache lines) and `memcpy` in the SH-4 model, verifying `XMTRX`, callee-saved registers, and stores; [`test_divide.py`](tests/test_divide.py) tests the [division wrappers](PORTS.md#shcs-c-under-gcc) beside SHC and libgcc helpers; [`test_adx_decode.py`](tests/test_adx_decode.py), given `AICAFLOW`, runs AICAflow's ADX decoding in assembly beside GCC's code of the C it replaces, for the same samples and predictor state; [`test_crash.py`](tests/test_crash.py) runs crash vectors and entries in the SH-4 model and tests both hang watches.
 - **Host C harnesses:** [`test_loader.py`](tests/test_loader.py), [`test_system.py`](tests/test_system.py), [`test_cart.py`](tests/test_cart.py), [`test_port.py`](tests/test_port.py), [`test_hunt_radar.py`](tests/test_hunt_radar.py), [`test_event_typing.py`](tests/test_event_typing.py), and [`test_sh4zam_splash.py`](tests/test_sh4zam_splash.py) test checked loaders, toggles, save bits, split frames, readout, 16:9, radar, skips, and the splash.
 
 The SH-4 model tests compare floating-point results within stated tolerances, not bit for bit against the retail game. Timing and display behavior still need to be checked on a Dreamcast.
