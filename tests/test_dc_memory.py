@@ -107,6 +107,17 @@ class Contract(Sources):
         self.assertEqual(problems('stg13', LINKED, contract()),
                          ['CAMLIN_AREA_1, 0x0cbfe000 to 0x0cc04000, overlaps heap, 0x0cc00000 to 0x0d000000'])
 
+    def test_overlay_land_runs_from_the_aligned_image_end_to_the_messages(self):
+        terms = contract()
+        for name in ('chaostgneut', 'chaostghero', 'chaostgentrance', 'chaostgkinder'):
+            with self.subTest(image=name):
+                symbol = '_kinder_sg_bss_end' if name == 'chaostgkinder' else '_end'
+                elf = SimpleNamespace(loads=[(terms.chao_slot, 0x0cad0004)], entry=terms.chao_slot,
+                                      defined={symbol: 0x0cad0004})
+                linked = {**LINKED, name: extent(name, elf, terms)}
+                self.assertIn(Owner('CHAO_LAND_BUFFER', 0x0cad0020, 0x0cbd0000), state(name, linked, terms)[1])
+                self.assertEqual(problems(name, linked, terms), [])
+
     def test_the_land_build_area_in_the_race_fails(self):
         self.plant(*LAND_IN_THE_RACE)
         terms = contract()

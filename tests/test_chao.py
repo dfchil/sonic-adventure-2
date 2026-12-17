@@ -10,6 +10,16 @@ from csource import parse
 from support import ROOT, compile_host
 
 
+class ChaoPerception(unittest.TestCase):
+    def test_descending_slots_and_shared_toy_storage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'perception'
+            compile_host(program, '-std=c89', '-O2', '-Dinline=__inline__', '-I.', '-Isrc', '-Imodules',
+                         'modules/chao/perception.c', 'modules/chao/world.c', 'modules/chao/world_slots.c',
+                         '-D_builtin_fabsf=__builtin_fabsf', 'src/system/util.c', 'tests/chao/perception.c', '-lm')
+            subprocess.run([program], check=True)
+
+
 class ChaoAdmission(unittest.TestCase):
     """The garden may publish an area only after both its image and its tasks are ready, and stops the game where
     one of its textures won't load."""

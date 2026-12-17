@@ -4,7 +4,7 @@ console that does otherwise goes unseen.
 
 It knows the moves, loads and stores of MOV, MOV.L, MOVCA.L, FMOV and FMOV.S, with FPSCR.SZ deciding whether FMOV
 moves one float or a pair, which lies on 8 bytes in memory, and MOV.W's loads; MOVA, ADD, NEG, AND, OR, XOR, SHLD,
-EXTU.B, MOVT and MUL.L, which writes MACL; CMP/EQ, CMP/HI, TST and DT; the steps of a division, DIV0U, DIV0S and
+EXTU.B, MOVT, MULU.W and MUL.L, which write MACL; CMP/EQ, CMP/HI, TST and DT; the steps of a division, DIV0U, DIV0S and
 DIV1, through SR's Q, M and T, and ROTCL and ROTCR, which shift a quotient's bits through T; BT, BF, BT/S, BF/S, BRA,
 JSR and RTS, the last five with their delay slots; LDS and STS of FPUL and FPSCR, STS of MACL, and STS.L and LDS.L of
 PR; FLDS and FSTS; FLDI0, FLDI1, FNEG, FMUL, FADD, FSUB, FDIV and FMAC; FSCA, FSRRA, FIPR and FTRV; FRCHG and FSCHG;
@@ -373,6 +373,9 @@ class Machine:
 
     def do_mul_l(self, source, target):
         self.macl = self.r[self.number(source)] * self.r[self.number(target)] & 0xffffffff
+
+    def do_mulu_w(self, source, target):
+        self.macl = (self.r[self.number(source)] & 0xffff) * (self.r[self.number(target)] & 0xffff)
 
     def do_mov_w(self, source, target):
         # a load, sign-extended: from a pool, whose address objdump gives in place of @(disp,PC), or as MOV.L addresses

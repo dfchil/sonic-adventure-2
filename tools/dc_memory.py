@@ -40,12 +40,11 @@ fix them, as make dc's GCC compiles each:
 
 An image's ELF gives the image, from the lowest start of its LOAD segments
 to the highest end. CHAO's archives are no part of CHAO: their segments lie
-where areas.h places the archives. An image that defines end compiles its
-land from there, rounded up to 32. In the 0x8c view, where the stages link,
-world_build_land stops before DEMO_AREA, and the land is an owner,
-STAGE_MODEL_BUILD_AREA, up to there. In the 0x0c view, where the Chao
-areas link, that bound never holds (world.c's @bug), so no owner holds the
-land.
+where areas.h places the archives. Stages and bosses compile land
+from end, rounded up to 32, up to DEMO_AREA. The Neutral and Hero Gardens
+and the race entrance start at end too, and the kindergarten starts at
+kinder_sg_bss_end. Those four overlays can use the demo workspace up to
+MESSAGE_AREA. The builders compare addresses in the same view of RAM.
 
 A state is a set of owners live together. Each holds the main executable,
 the stack and the heap. No source lists the states: the contract writes
@@ -137,9 +136,9 @@ PLAYER_1_CAMERA_AREAS = {'CAMSET_AREA_1': 'CAMSET_AREA_0', 'CAMLIN_AREA_1': 'CAM
 ENDS = ('WORK_AREA_END', 'CAMLIN_AREA_END', 'STACK_TOP', 'MAIN_MEMORY_END')
 # the area each Chao area that reads a land file reads it to, by image
 LAND_FILES = {'chaostgrace': 'CHAO_RACE_LAND_AREA', 'chaostglobby': 'CHAO_LOBBY_LAND_AREA'}
-# the bit the 0x8c view sets, and the boundary world_build_land rounds a
-# land's start up to
-VIEW_BIT = 0x80000000
+# The Chao overlays whose land starts after the last loaded section.
+CHAO_LAND = {'chaostgneut', 'chaostghero', 'chaostgentrance', 'chaostgkinder'}
+# world_build_land rounds the start of each buffer up to a cache line.
 LAND_ALIGN = 32
 # a cast in a macro's body, as csource.macro_directives() spells its tokens:
 # to an integer, or to a pointer. Arithmetic on a pointer to bytes counts
@@ -312,11 +311,11 @@ def extent(name, elf, terms):
             spans.remove(span)
         if not spans:
             raise ValueError(f'{elf.path}: holds no LOAD segment but the Chao archives')
-    land = elf.defined.get('_end')
-    if land is not None and land & VIEW_BIT:
-        land = aligned(physical(land), LAND_ALIGN)
-    else:
-        land = None
+    land = None
+    if name in CHAO_LAND or name.startswith(('stg', 'boss_')):
+        symbol = '_kinder_sg_bss_end' if name == 'chaostgkinder' else '_end'
+        if symbol in elf.defined:
+            land = aligned(physical(elf.defined[symbol]), LAND_ALIGN)
     return Extent(physical(elf.entry), min(start for start, _ in spans), max(end for _, end in spans), land)
 
 
@@ -347,6 +346,8 @@ def state(image, extents, terms):
     owners.append(held(image))
     if image in LAND_FILES:
         owners += [terms.owners[LAND_FILES[image]], terms.owners['CHAO_LAND_BUILD_AREA']]
+    elif image in CHAO_LAND and extents[image].land is not None:
+        owners.append(Owner('CHAO_LAND_BUFFER', extents[image].land, terms.owners['MESSAGE_AREA'].start))
     return image, owners
 
 

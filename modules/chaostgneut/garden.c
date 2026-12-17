@@ -127,8 +127,14 @@ void chaostgneut_step(struct task *task)
     GARDEN_LOAD_TEXTURES("AL_NEUT_OBJ_TEX", &neutral_garden_texlist);
     walk_load_textures();
     GARDEN_SET_LIGHTING(neutral_lights);
+#ifdef NONMATCHING
+    /* This overlay owns the demo workspace up to MESSAGE_AREA. */
+    world_build_chao_land(&neutral_land,
+                          (Uint32)CHAO_LAND_BUFFER(neutral_land_buffer));
+#else
     world_build_land(&neutral_land,
                      (Uint32)CHAO_LAND_BUFFER(neutral_land_buffer));
+#endif
     GARDEN_START_VIEW("chao_g_bgm_n.adx");
     garden_animals_start();
     garden_control_start();

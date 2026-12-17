@@ -32,6 +32,13 @@ DC_ADDED += 1st_read:engine/dc/unfused.c
 # the split frame, the readout and 16:9 (engine/dc/port.h).
 DC_ADDED += 1st_read:engine/dc/port.c 1st_read:engine/dc/pace.c
 DC_ADDED += 1st_read:engine/dc/readout.c 1st_read:engine/dc/wide.c
+# The normal game has no recorder. Only a command line can enable it,
+# so a developer's environment cannot change a release build.
+DC_PICTURES :=
+ifneq ($(filter dc-pictures,$(MAKECMDGOALS)),)
+DC_ADDED += 1st_read:engine/dc/pictures.c
+DC_PICTURES := engine/dc/pace.c sdk/ninja/kmsurfac_kamui_lib.c sdk/ninja/interupt_kamui_lib.c
+endif
 # The resident installs the crash screen and its vblank watchdog.
 dc_crash_sources := engine/dc/crash.c engine/dc/crash_report.c engine/dc/crash_watch.c
 DC_ADDED += $(addprefix 1st_read:,$(dc_crash_sources))

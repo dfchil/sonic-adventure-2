@@ -1732,11 +1732,10 @@ Bool collision_mesh_init(void)
 }
 
 #ifdef NONMATCHING
-/* faster: open-addressed lookup table for collision_mesh_update so checking
- * resident meshes against world_objects takes O(N) instead of O(N^2). each
- * update advances mesh_finds_era; slots of an older era are empty. a slot of
- * the current era holds a resident mesh's object and its first occurrence in
- * world_objects (or NULL if absent). MESH_FINDS (256) exceeds MESHES (192) */
+/* One lookup per world entry serves both the queue and the free
+ * walk. Each slot records the first entry for a resident object.
+ * Advancing mesh_finds_era empties the table. MESH_FINDS exceeds
+ * MESHES so a probe always ends. */
 #define MESH_FINDS 256
 struct mesh_find {
     NJS_OBJECT *object;
@@ -1759,11 +1758,23 @@ static struct mesh_find *mesh_find(NJS_OBJECT *object)
     }
 }
 
-static void mesh_finds_fill(void)
+static Bool mesh_reusable(const struct world_object *entry)
+{
+    return !(entry->flags & WORLD_MOVING) && entry->object != mesh_stale_object;
+}
+
+/* Only the first MESHES world entries can add meshes. The first
+ * entry for an object decides whether to keep its old meshes, even
+ * past that limit. Count residents still awaiting that decision. */
+static int mesh_select(NJS_OBJECT **objects, Uint32 *flags)
 {
     struct collision_mesh *mesh;
+    struct collision_mesh *next;
     struct world_object *entry;
     struct mesh_find *find;
+    int count = world_count;
+    int pending = 0;
+    int wanted = 0;
     int i;
 
     if (++mesh_finds_era == 0) {
@@ -1772,21 +1783,59 @@ static void mesh_finds_fill(void)
         }
         mesh_finds_era = 1;
     }
-    if (collision_mesh_list == NULL) {
-        return;
-    }
     for (mesh = collision_mesh_list; mesh != NULL; mesh = mesh->next) {
         find = mesh_find(mesh->object);
         find->object = mesh->object;
         find->first = NULL;
         find->era = mesh_finds_era;
+        pending++;
     }
-    for (i = world_count, entry = world_objects; i > 0; i--, entry++) {
+    if (count > MESHES) {
+        count = MESHES;
+    }
+    for (i = 0, entry = world_objects; i < count; i++, entry++) {
+        find = collision_mesh_list == NULL ? NULL : mesh_find(entry->object);
+        if (find != NULL && find->era == mesh_finds_era) {
+            if (find->first == NULL) {
+                find->first = entry;
+                /* Queuing a stationary object clears its stale mark
+                 * before the free walk. Its old mesh will stay. */
+                if (!(entry->flags & WORLD_MOVING) && entry->object != NULL) {
+                    pending--;
+                }
+            }
+            if (mesh_reusable(entry)) {
+                continue;
+            }
+        }
+        if (!(entry->flags & WORLD_MOVING) &&
+            entry->object == mesh_stale_object) {
+            mesh_stale_object = NULL;
+        }
+        objects[wanted] = entry->object;
+        flags[wanted++] = entry->flags;
+    }
+    /* The game skips the free walk when the queue fills. We can
+     * also skip it if every resident stays. Two meshes of one
+     * object share a first match, leaving one pending. In that
+     * case let the ordinary walk decide. */
+    if (wanted == MESHES || pending == 0) {
+        return wanted;
+    }
+    for (; i < world_count; i++, entry++) {
         find = mesh_find(entry->object);
         if (find->era == mesh_finds_era && find->first == NULL) {
             find->first = entry;
         }
     }
+    for (mesh = collision_mesh_list; mesh != NULL; mesh = next) {
+        next = mesh->next;
+        entry = mesh_find(mesh->object)->first;
+        if (entry == NULL || !mesh_reusable(entry)) {
+            collision_mesh_free(mesh);
+        }
+    }
+    return wanted;
 }
 #endif
 
@@ -1814,10 +1863,9 @@ Bool collision_mesh_update(void)
 
     world_collect_near_players();
 #ifdef NONMATCHING
-    /* faster: index resident meshes and their first world_objects matches once
-     * per update */
-    mesh_finds_fill();
-#endif
+    /* Share the lookup between new meshes and those already here. */
+    wanted = mesh_select(objects, flags);
+#else
     /* @hack spelling: the block as a loop of one pass, which a break leaves
      * once the list is full, where an if around the loop that frees meshes
      * would do */
@@ -1845,10 +1893,6 @@ Bool collision_mesh_update(void)
                 *flag = entry->flags;
                 flag++;
             } else {
-#ifdef NONMATCHING
-                /* faster: O(1) resident lookup via mesh_finds */
-                found = mesh_find(entry->object)->era == mesh_finds_era;
-#else
                 found = FALSE;
                 for (mesh = collision_mesh_list; mesh != NULL;
                      mesh = mesh->next) {
@@ -1857,7 +1901,6 @@ Bool collision_mesh_update(void)
                         break;
                     }
                 }
-#endif
                 if (found) {
                     continue;
                 }
@@ -1875,14 +1918,6 @@ Bool collision_mesh_update(void)
         }
         for (mesh = collision_mesh_list; mesh != NULL; mesh = next) {
             found = FALSE;
-#ifdef NONMATCHING
-            /* faster: O(1) first-entry lookup via mesh_finds */
-            entry = mesh_find(mesh->object)->first;
-            if (entry != NULL) {
-                found = !((entry->flags & WORLD_MOVING) ||
-                          mesh_stale_object == entry->object);
-            }
-#else
             for (i = world_count, entry = world_objects; i > 0; i--, entry++) {
                 if (mesh->object == entry->object) {
                     if ((entry->flags & WORLD_MOVING) ||
@@ -1894,13 +1929,13 @@ Bool collision_mesh_update(void)
                     break;
                 }
             }
-#endif
             next = mesh->next;
             if (!found) {
                 collision_mesh_free(mesh);
             }
         }
     } while (0);
+#endif
     njPushMatrix(&_nj_unit_matrix_);
     flag = flags;
     /* @hack spelling: the loop as a do inside an if, which counts i down

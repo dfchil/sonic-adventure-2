@@ -2111,9 +2111,16 @@ void player_start_push(struct task_work *work, struct player_motion *motion,
     record->anim.next = ANIM_PUSH_START;
     work->flags &=
         ~(PLAYER_WORK_BALL | PLAYER_WORK_ATTACK | PLAYER_WORK_ON_PATH);
+#ifdef NONMATCHING
+    /* The push can start on the step contact ends. Keep the aim then. */
+    if (!player_push_direction(work, record, &away, TRUE)) {
+        return;
+    }
+#else
     if (!player_dir_from_offer(work, record, &away)) {
         collision_get_normal(work, &away);
     }
+#endif
     motion->aim_y = (Angle)(atan2f(-away.z, -away.x) * ANGLE_PER_RADIAN);
 }
 

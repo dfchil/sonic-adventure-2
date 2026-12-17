@@ -117,7 +117,13 @@ void chaostghero_step(struct task *task)
 #endif
     GARDEN_LOAD_TEXTURES("AL_HERO_OBJ_TEX", &hero_garden_texlist);
     GARDEN_SET_LIGHTING(hero_lights);
+#ifdef NONMATCHING
+    /* This overlay owns the demo workspace up to MESSAGE_AREA. */
+    world_build_chao_land(&hero_land,
+                          (Uint32)CHAO_LAND_BUFFER(hero_land_buffer));
+#else
     world_build_land(&hero_land, (Uint32)CHAO_LAND_BUFFER(hero_land_buffer));
+#endif
     GARDEN_START_VIEW("chao_g_bgm_h.adx");
     garden_control_start();
     garden_animals_start();

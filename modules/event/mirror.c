@@ -26,12 +26,29 @@ Bool event_motion_position(NJS_MOTION *motion, int frame, NJS_POINT3 *pos)
             frame = motion->nbFrame - 1;
         }
         if (((NJS_MDATA1 *)motion->mdata)->p[0]) {
+#ifdef NONMATCHING
+            /* Leave Ninja where a root lookup would. The key search
+             * starts after njGetCnkMotionTranslate takes the entry.
+             * Linear interpolation writes only the caller's point,
+             * and the current matrix stays fixed throughout. */
+            if (pos == NULL) {
+                njSetCnkCurrentMotion(motion, frame);
+                TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
+                return TRUE;
+            }
+#endif
             njPushMatrix(NULL);
             njSetCnkCurrentMotion(motion, frame);
             njGetCnkMotionTranslate(&pos->x, 0);
             njPopMatrix(1);
             return TRUE;
         }
+#ifdef NONMATCHING
+        /* No root keys means the current motion stays put. */
+        if (pos == NULL) {
+            return FALSE;
+        }
+#endif
         pos->x = 0.0F;
         pos->y = 0.0F;
         pos->z = 0.0F;

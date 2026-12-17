@@ -90,6 +90,26 @@ class ModelBurstTrail(unittest.TestCase):
             subprocess.run([program], check=True, timeout=10)
 
 
+class Reflections(unittest.TestCase):
+    def test_drawer_selection_keeps_the_root_entry_without_interpolating(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'entry'
+            compile_host(program, '-std=c89', '-O2', '-fno-strict-aliasing', '-I.', '-Isrc', '-Imodules',
+                         'tests/events/root_entry.c', 'modules/event/mirror.c', '-lm')
+            subprocess.run([program], check=True, timeout=10)
+
+    def test_both_scenes_keep_motion_and_lights_even_without_a_mirror(self):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            program = d / 'reflections'
+            subprocess.run([sys.executable, ROOT / 'tools/body_data.py', 'event', 'modules/event/scene.c',
+                            d, '--stub'], cwd=ROOT, check=True, timeout=10)
+            compile_host(program, '-std=c89', '-O2', '-I.', '-Isrc', '-Imodules', '-I', d / 'modules',
+                         'tests/events/reflections.c', 'sdk/ninja/njCnkEasyMultiLight.c',
+                         'sdk/ninja/njCnkSimpleMultiLight.c', '-lm')
+            subprocess.run([program], check=True, timeout=10)
+
+
 class SceneViewFirst(unittest.TestCase):
     """Cull an event's still entity in a split frame's first picture, and leave the second step the cull before it."""
 

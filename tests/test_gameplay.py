@@ -72,6 +72,23 @@ class PlayerRepairs(unittest.TestCase):
         self.run_harness('ricochet.c', 'src/player/walker_weapons.c', ('struct ricochet', 'ricochet_draw'),
                          ('#define RICOCHET_',))
 
+    def test_first_touch_wins_an_offer_tie(self):
+        self.run_harness('offer.c', 'src/player/player.c',
+                         ('task_action_flags', 'nearest_touched_within', 'player_offer_flags', 'player_action_flags'),
+                         ('#define PLAYER_CHARACTER_8 ', '#define OFFER_RANGE ', '#define TOUCHED_FAR '),
+                         '-ffp-contract=off',
+                         more=[('turn.inc', 'src/system/util.c', ('angle_distance',), ())])
+
+    def test_push_with_an_offer_a_side_contact_or_neither(self):
+        self.run_harness('push.c', 'src/player/player.c',
+                         ('player_dir_from_offer', 'player_push_direction', 'player_face_offer',
+                          'player_stick_into_offer', 'player_move_into_offer', 'player_accel_push'),
+                         ('#define TURN_',), '-ftrivial-auto-var-init=pattern', '-fsanitize=float-cast-overflow',
+                         '-fno-sanitize-recover=all',
+                         more=[('contact.inc', 'src/collision/collision.c', ('collision_get_normal',), ()),
+                               ('turn.inc', 'src/system/util.c', ('angle_distance',), ()),
+                               ('start.inc', 'src/player/action.c', ('player_start_push',), ())])
+
     def test_wall_slide_normal_takes_the_y_a_mech_s_step_left(self):
         # each local without an initializer starts as a pattern, so a y no path sets is no zero
         self.run_harness('wall_slide.c', 'src/player/player.c', ('player_slide_along_wall',), ('#define TURN_AWAY ',),

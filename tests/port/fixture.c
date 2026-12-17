@@ -207,7 +207,9 @@ void fixture_run_tasks(Uint32 held, Uint32 later)
 
 /* Kamui's statistics, whose last TA and render lengths the split's engage
  * test reads */
+#ifndef PORT_PICTURES
 struct kmi_interrupt_statistics kmiIntStatisticData;
+#endif
 
 /* the PVR's last TA and last render, in syTmrGetCount's counts */
 void fixture_set_pvr(Uint32 ta, Uint32 render)
@@ -273,6 +275,9 @@ void syTmrGenStart(void)
 
 void njRenderStart(void)
 {
+#ifdef PORT_PICTURES
+    kmRender();
+#endif
 }
 
 /* TRUE where the game's timer stood still at the last flip */
@@ -280,6 +285,9 @@ int fixture_flipped_stopped;
 
 void njFlipFrameBuffer(void)
 {
+#ifdef PORT_PICTURES
+    kmFlipFrameBuffer();
+#endif
     fixture_flips++;
     fixture_flipped_stopped = !fixture_timer_runs;
 }

@@ -209,6 +209,33 @@ void njCnkMotionObjScale(NJS_CNK_OBJECT *object);
     _nj_mot_data_type_ = (motion)->type;                                       \
     _nj_motion_data_info_.mdata = (motion)->mdata;                             \
     _nj_motion_data_info_.nbFrame = (motion)->nbFrame;
+/* point _nj_motion_data_info_.p and .nb at the entry's arrays without
+ * advancing the walk. _nj_mot_data_cnt_ selects NJS_MDATA1 through
+ * NJS_MDATA4. any other count leaves the pointers alone */
+#define TAKE_MOTION_ENTRY(mdata)                                               \
+    switch (_nj_mot_data_cnt_) {                                               \
+    case 1: {                                                                  \
+        NJS_MDATA1 *entry = (mdata);                                           \
+        _nj_motion_data_info_.p = entry->p;                                    \
+        _nj_motion_data_info_.nb = entry->nb;                                  \
+    } break;                                                                   \
+    case 2: {                                                                  \
+        NJS_MDATA2 *entry = (mdata);                                           \
+        _nj_motion_data_info_.p = entry->p;                                    \
+        _nj_motion_data_info_.nb = entry->nb;                                  \
+    } break;                                                                   \
+    case 3: {                                                                  \
+        NJS_MDATA3 *entry = (mdata);                                           \
+        _nj_motion_data_info_.p = entry->p;                                    \
+        _nj_motion_data_info_.nb = entry->nb;                                  \
+    } break;                                                                   \
+    case 4: {                                                                  \
+        NJS_MDATA4 *entry = (mdata);                                           \
+        _nj_motion_data_info_.p = entry->p;                                    \
+        _nj_motion_data_info_.nb = entry->nb;                                  \
+    } break;                                                                   \
+    }
+
 /* set the steps a draw of object runs, as the comment on
  * _nj_cnk_motion_data_func_ says */
 #define SET_MOTION_STEPS(object)                                               \

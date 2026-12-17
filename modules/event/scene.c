@@ -1,4 +1,8 @@
 #include <ninja.h>
+#ifdef NONMATCHING
+/* Set the four event lights together in each drawer's mode word. */
+#include <nj_light_state.h>
+#endif
 #include <nj_motion.h>
 #include <sg_xpt.h>
 #include <shinobi.h>
@@ -203,17 +207,26 @@ static Float cull_distance(NJS_POINT3 *pos)
 
 static enum event_draw_kind draw_kind(struct event_entity *entity)
 {
+#ifdef NONMATCHING
+#else
     NJS_POINT3 pos;
+#endif
     Float distance;
 
     if (entity->object == NULL) {
         return EVENT_CULLED;
     }
     if (entity->motion != NULL) {
+#ifdef NONMATCHING
+        /* Leave the current motion and root entry for Ninja. Only a
+         * still entity takes the distance test below. */
+        event_motion_position(entity->motion, event_scene_frame, NULL);
+#else
         if (event_motion_position(entity->motion, event_scene_frame, &pos) ==
             FALSE) {
             pos = entity->position;
         }
+#endif
         if (entity->flags & EVENT_SHADOW_VOLUME) {
             return EVENT_MODIFIER_MOTION;
         }
@@ -248,6 +261,30 @@ static void draw_reflections(Sint32 scene)
 {
     Sint32 i;
     draw_control_set(DRAW_CONTROL_SHADOW);
+#ifdef NONMATCHING
+    /* Even a scene without mirrors can change the current motion and
+     * the lights the next scene inherits. Skip the distance test only
+     * for still objects that can neither reflect nor switch lights. */
+    for (i = 0; i < event_scenes[scene].entity_count; i++) {
+        struct event_entity *entity = &ENTITY;
+        Bool reflected = (entity->flags & EVENT_REFLECTED) &&
+                         event_scene_file->mirrors->count;
+        enum event_draw_kind kind;
+
+        if (!reflected && !entity->motion &&
+            !(entity->flags & EVENT_LIGHT_MASK)) {
+            continue;
+        }
+        kind = draw_kind(entity);
+        if (kind == EVENT_MULTI_OBJECT || kind == EVENT_MULTI_MOTION ||
+            kind == EVENT_MULTI_SHAPE) {
+            event_select_lights(entity->flags);
+        }
+        if (reflected && kind != EVENT_CULLED && kind != EVENT_UNFOGGED) {
+            MIRROR(kind);
+        }
+    }
+#else
     event_mirrors_init();
     for (i = 0; i < event_scenes[scene].entity_count; i++) {
         switch (draw_kind(&ENTITY)) {
@@ -282,6 +319,7 @@ static void draw_reflections(Sint32 scene)
             break;
         }
     }
+#endif
     draw_control_clear(DRAW_CONTROL_SHADOW);
 }
 
@@ -529,10 +567,29 @@ static void set_lighting(void)
     }
 void event_select_lights(Uint32 flags)
 {
+#ifdef NONMATCHING
+    /* Ninja gives each light three bits. Only the low bit switches it
+     * on. Leave the point and last bits and both extra lights alone.
+     * Easy and Simple need the same four switches, but the rest of
+     * their mode words can differ. */
+#define SWITCH_BIT(n) (1U << (3 * ((n) - 1)))
+#define SELECT(n) ((flags & EVENT_LIGHT(n)) ? SWITCH_BIT(n) : 0U)
+    Uint32 keep =
+        ~(SWITCH_BIT(1) | SWITCH_BIT(2) | SWITCH_BIT(3) | SWITCH_BIT(4));
+    Uint32 on = SELECT(1) | SELECT(2) | SELECT(3) | SELECT(4);
+    Uint32 *easy = &_nj_cnk_easy_multilight_buffer_mdst_.modes;
+    Uint32 *simple = &_nj_cnk_simple_multilight_buffer_mdst_.modes;
+
+    *easy = (*easy & keep) | on;
+    *simple = (*simple & keep) | on;
+#undef SELECT
+#undef SWITCH_BIT
+#else
     LIGHT_SWITCH(1)
     LIGHT_SWITCH(2)
     LIGHT_SWITCH(3)
     LIGHT_SWITCH(4)
+#endif
 }
 
 static void draw_scenes(void)
@@ -840,6 +897,9 @@ int event_step(void)
             goto finish;
         }
 #ifdef NONMATCHING
+        /* Every cut shares the global scene's mirror quads. Rewinds
+         * keep them too. Only loading another file replaces them. */
+        event_mirrors_init();
 #else
         select_messages(event_number);
 #endif

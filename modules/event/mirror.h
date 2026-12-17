@@ -30,7 +30,8 @@ struct event_key_span {
 /* set pos to the translation of motion's root at frame, and return TRUE. a
  * frame past the last, or below 0, takes the last. a root with no position
  * keys sets pos to the origin and returns FALSE. a null motion returns FALSE,
- * and leaves pos as it was */
+ * and leaves pos as it was. GCC accepts a null pos to select the same
+ * motion and root entry without interpolating the position */
 Bool event_motion_position(NJS_MOTION *motion, int frame, NJS_POINT3 *pos);
 /* find the keys around the interval. span->first becomes the first key at or
  * after its low end. span->last becomes the first at or after its high end,

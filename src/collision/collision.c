@@ -18,6 +18,7 @@
  * vector shorter than 10^38 they come near the shipped floats, as turn.h
  * says */
 #include "engine/dc/turn.h"
+#include "system/math.h"
 #endif
 
 /* the checks list a target near a player within NEAR_REACH of it. they
@@ -5684,9 +5685,13 @@ int collision_get_guard(struct task *task, int index)
 }
 
 #ifdef NONMATCHING
-/* faster: compare squared distances via SH4ZAM FIPR across all 14
- * collision_nearest_* helpers instead of calling njDistanceP2P (FSQRT) */
-#define NEAREST_REACH2 (NEAREST_REACH * NEAREST_REACH)
+/* The port's inline njDistanceP2P uses a reciprocal estimate. A tie
+ * decides which task the player turns to, so keep the rounded root. */
+#define HIT_DISTANCE(a, b)                                                     \
+    nearest_distance(                                                          \
+        shz_vec3_distance_sqr(shz_vec3_deref(a), shz_vec3_deref(b)))
+#else
+#define HIT_DISTANCE(a, b) njDistanceP2P(a, b)
 #endif
 
 struct task *collision_nearest(struct task *task)
@@ -5701,38 +5706,17 @@ struct task *collision_nearest(struct task *task)
 
     end = collision->hits + COLLISION_HITS;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                return nearest;
-            }
-            distance = shz_vec3_distance_sqr(
-                origin, shz_vec3_deref(&hit->task->work->pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
         }
-        distance = njDistanceP2P(pos, &hit->task->work->pos);
+        distance = HIT_DISTANCE(pos, &hit->task->work->pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_player(struct task *task)
@@ -5750,30 +5734,6 @@ struct task *collision_nearest_player(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            if (hit_work->collision->kind != COLLISION_PLAYER) {
-                continue;
-            }
-            distance =
-                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -5783,14 +5743,13 @@ struct task *collision_nearest_player(struct task *task)
             continue;
         }
         hit_pos = &hit_work->pos;
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_item_or_enemy(struct task *task)
@@ -5809,31 +5768,6 @@ struct task *collision_nearest_item_or_enemy(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                return nearest;
-            }
-            hit_work = hit->task->work;
-            kind = hit_work->collision->kind;
-            if (kind != COLLISION_ITEM && kind != COLLISION_ENEMY) {
-                continue;
-            }
-            distance =
-                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
@@ -5844,14 +5778,13 @@ struct task *collision_nearest_item_or_enemy(struct task *task)
             continue;
         }
         hit_pos = &hit_work->pos;
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_object(struct task *task)
@@ -5870,31 +5803,6 @@ struct task *collision_nearest_object(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                return nearest;
-            }
-            hit_work = hit->task->work;
-            kind = hit_work->collision->kind;
-            if (kind != COLLISION_OBJECT && kind != COLLISION_OBJECT_MUTUAL) {
-                continue;
-            }
-            distance =
-                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
@@ -5905,14 +5813,13 @@ struct task *collision_nearest_object(struct task *task)
             continue;
         }
         hit_pos = &hit_work->pos;
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_pickup(struct task *task)
@@ -5931,31 +5838,6 @@ struct task *collision_nearest_pickup(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                return nearest;
-            }
-            hit_work = hit->task->work;
-            kind = hit_work->collision->kind;
-            if (kind != COLLISION_PICKUP && kind != COLLISION_PICKUP_TARGET) {
-                continue;
-            }
-            distance =
-                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             return nearest;
@@ -5966,14 +5848,13 @@ struct task *collision_nearest_pickup(struct task *task)
             continue;
         }
         hit_pos = &hit_work->pos;
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_unk_9(struct task *task)
@@ -5991,30 +5872,6 @@ struct task *collision_nearest_unk_9(struct task *task)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            if (hit_work->collision->kind != COLLISION_UNK_9) {
-                continue;
-            }
-            distance =
-                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6024,14 +5881,13 @@ struct task *collision_nearest_unk_9(struct task *task)
             continue;
         }
         hit_pos = &hit_work->pos;
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_with_id(struct task *task, Sint16 id)
@@ -6049,30 +5905,6 @@ struct task *collision_nearest_with_id(struct task *task, Sint16 id)
     end = collision->hits + COLLISION_HITS;
     least = NEAREST_REACH;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            if ((Uint8)hit_work->collision->shapes[hit->hit_shape].id != id) {
-                continue;
-            }
-            distance =
-                shz_vec3_distance_sqr(origin, shz_vec3_deref(&hit_work->pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6082,14 +5914,13 @@ struct task *collision_nearest_with_id(struct task *task, Sint16 id)
             continue;
         }
         hit_pos = &hit_work->pos;
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 /* the direction of (dx, dz) across x and z, as an angle about y */
@@ -6113,32 +5944,6 @@ struct task *collision_nearest_within(struct task *task, Angle ang, Angle range)
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_pos = &hit->task->work->pos;
-            dx = hit_pos->x - origin.x;
-            dz = hit_pos->z - origin.z;
-            bearing = BEARING(dx, dz);
-            if (range < angle_distance(ang, bearing)) {
-                continue;
-            }
-            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6150,14 +5955,13 @@ struct task *collision_nearest_within(struct task *task, Angle ang, Angle range)
         if (range < angle_distance(ang, bearing)) {
             continue;
         }
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_player_within(struct task *task, Angle ang,
@@ -6180,36 +5984,6 @@ struct task *collision_nearest_player_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            if (hit_work->collision->kind != COLLISION_PLAYER) {
-                continue;
-            }
-            hit_pos = &hit_work->pos;
-            dx = hit_pos->x - origin.x;
-            dz = hit_pos->z - origin.z;
-            bearing = BEARING(dx, dz);
-            if (range < angle_distance(ang, bearing)) {
-                continue;
-            }
-            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6225,14 +5999,13 @@ struct task *collision_nearest_player_within(struct task *task, Angle ang,
         if (range < angle_distance(ang, bearing)) {
             continue;
         }
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_item_or_enemy_within(struct task *task,
@@ -6256,37 +6029,6 @@ struct task *collision_nearest_item_or_enemy_within(struct task *task,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            kind = hit_work->collision->kind;
-            if (kind != COLLISION_ITEM && kind != COLLISION_ENEMY) {
-                continue;
-            }
-            hit_pos = &hit_work->pos;
-            dx = hit_pos->x - origin.x;
-            dz = hit_pos->z - origin.z;
-            bearing = BEARING(dx, dz);
-            if (range < angle_distance(ang, bearing)) {
-                continue;
-            }
-            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6303,14 +6045,13 @@ struct task *collision_nearest_item_or_enemy_within(struct task *task,
         if (range < angle_distance(ang, bearing)) {
             continue;
         }
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_object_within(struct task *task, Angle ang,
@@ -6334,37 +6075,6 @@ struct task *collision_nearest_object_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            kind = hit_work->collision->kind;
-            if (kind != COLLISION_OBJECT && kind != COLLISION_OBJECT_MUTUAL) {
-                continue;
-            }
-            hit_pos = &hit_work->pos;
-            dx = hit_pos->x - origin.x;
-            dz = hit_pos->z - origin.z;
-            bearing = BEARING(dx, dz);
-            if (range < angle_distance(ang, bearing)) {
-                continue;
-            }
-            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6381,14 +6091,13 @@ struct task *collision_nearest_object_within(struct task *task, Angle ang,
         if (range < angle_distance(ang, bearing)) {
             continue;
         }
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_pickup_within(struct task *task, Angle ang,
@@ -6412,37 +6121,6 @@ struct task *collision_nearest_pickup_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            kind = hit_work->collision->kind;
-            if (kind != COLLISION_PICKUP && kind != COLLISION_PICKUP_TARGET) {
-                continue;
-            }
-            hit_pos = &hit_work->pos;
-            dx = hit_pos->x - origin.x;
-            dz = hit_pos->z - origin.z;
-            bearing = BEARING(dx, dz);
-            if (range < angle_distance(ang, bearing)) {
-                continue;
-            }
-            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6459,14 +6137,13 @@ struct task *collision_nearest_pickup_within(struct task *task, Angle ang,
         if (range < angle_distance(ang, bearing)) {
             continue;
         }
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_unk_9_within(struct task *task, Angle ang,
@@ -6489,36 +6166,6 @@ struct task *collision_nearest_unk_9_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            if (hit_work->collision->kind != COLLISION_UNK_9) {
-                continue;
-            }
-            hit_pos = &hit_work->pos;
-            dx = hit_pos->x - origin.x;
-            dz = hit_pos->z - origin.z;
-            bearing = BEARING(dx, dz);
-            if (range < angle_distance(ang, bearing)) {
-                continue;
-            }
-            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6534,14 +6181,13 @@ struct task *collision_nearest_unk_9_within(struct task *task, Angle ang,
         if (range < angle_distance(ang, bearing)) {
             continue;
         }
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 struct task *collision_nearest_with_id_within(struct task *task, Angle ang,
@@ -6564,36 +6210,6 @@ struct task *collision_nearest_with_id_within(struct task *task, Angle ang,
     least = NEAREST_REACH;
     nearest = NULL;
     pos = &task->work->pos;
-#ifdef NONMATCHING
-    /* faster: squared distance avoids FSQRT per hit */
-    {
-        shz_vec3_t origin = shz_vec3_deref(pos);
-
-        least = NEAREST_REACH2;
-        for (hit = collision->hits; hit < end; hit++) {
-            if (!hit->task) {
-                break;
-            }
-            hit_work = hit->task->work;
-            if ((Uint8)hit_work->collision->shapes[hit->hit_shape].id != id) {
-                continue;
-            }
-            hit_pos = &hit_work->pos;
-            dx = hit_pos->x - origin.x;
-            dz = hit_pos->z - origin.z;
-            bearing = BEARING(dx, dz);
-            if (range < angle_distance(ang, bearing)) {
-                continue;
-            }
-            distance = shz_vec3_distance_sqr(origin, shz_vec3_deref(hit_pos));
-            if (distance < least) {
-                nearest = hit->task;
-                least = distance;
-            }
-        }
-        return nearest;
-    }
-#else
     for (hit = collision->hits; hit < end; hit++) {
         if (!hit->task) {
             break;
@@ -6609,14 +6225,13 @@ struct task *collision_nearest_with_id_within(struct task *task, Angle ang,
         if (range < angle_distance(ang, bearing)) {
             continue;
         }
-        distance = njDistanceP2P(pos, hit_pos);
+        distance = HIT_DISTANCE(pos, hit_pos);
         if (distance < least) {
             nearest = hit->task;
             least = distance;
         }
     }
     return nearest;
-#endif
 }
 
 int collision_get_kind(struct task *task)

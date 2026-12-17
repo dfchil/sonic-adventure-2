@@ -266,6 +266,11 @@ int world_load_block_grid(char *name, struct land_block_color *colors,
  * NJD_EVAL_HIDE */
 Uint32 world_build_land(struct land_table *land, Uint32 buf);
 Uint32 world_build_land_at_origin(struct land_table *land, Uint32 buf);
+#ifdef NONMATCHING
+/* The port checks both RAM views. Areas that load their land with the
+ * overlay can compile up to MESSAGE_AREA instead of DEMO_AREA. */
+Uint32 world_build_chao_land(struct land_table *land, Uint32 buf);
+#endif
 /* destroy the land's task and return 1. without a task it does nothing, and
  * the result is undefined */
 int world_land_stop(void);

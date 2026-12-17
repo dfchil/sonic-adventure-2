@@ -265,7 +265,7 @@ endif
 gcc_defines = $(addprefix -D,$(filter-out DREAMCAST,$(subst $(comma), ,$(patsubst -define=%,%,$(filter -define=%,$1)))))
 gcc_flags = $(GCCFLAGS) $(call gcc_optimize,$1) \
 	$(call gcc_link_time,$1) $(call gcc_defines,$2) \
-	-frandom-seed=$1
+	-frandom-seed=$1$(if $(filter $1,$(DC_PICTURES)), -DPORT_PICTURES)
 # $(call compile,FLAGS,C) has GCC compile C to $@ under FLAGS. GCC runs in
 # the C locale with plain diagnostics, so its log reads the same on any
 # host. It writes the .d file as a .tmp, which replaces the last one once
@@ -756,12 +756,16 @@ SH_ELF_PREFIX := $(call quoted,$(CURDIR)/tools/sh-elf.part)
 # names the checkout: GCC takes the directory of a compile from PWD, and
 # sh_elf_map's path must open it, where a symlink led to the checkout too. No
 # make that COMMAND runs inherits this make's flags, its jobserver among them.
+# Binutils reads REGION as a memory region when it writes linker scripts.
+# A release name there leaves a bare jp, us or eu after output sections.
+# Keep libgcc's flags independent of a caller's CFLAGS_FOR_TARGET too.
 # SH_ELF_MAKE and SH_ELF_INSTALL run this make's own executable, $(MAKE). The
 # first builds a package with this make's -j, if it has one, and the second
 # installs it with one job. MAKEINFO=true keeps each from writing a manual,
 # which would need makeinfo
-sh_elf = (mkdir -p build/toolchain/$1.build && cd -P build/toolchain/$1.build && unset MAKEFLAGS MFLAGS MAKELEVEL && \
-	$2) >> build/toolchain/$1.log 2>&1 || (echo 'build/toolchain/$1.log: $1 failed'; false)
+sh_elf = (mkdir -p build/toolchain/$1.build && cd -P build/toolchain/$1.build && \
+	unset MAKEFLAGS MFLAGS MAKELEVEL REGION CFLAGS_FOR_TARGET && $2) >> build/toolchain/$1.log 2>&1 || \
+	(echo 'build/toolchain/$1.log: $1 failed'; false)
 SH_ELF_MAKE = $(MAKE) $(filter -j%,$(MAKEFLAGS))
 SH_ELF_INSTALL = $(MAKE)
 # libgcc_tm.h is made before libgcc: its t-sh doesn't make

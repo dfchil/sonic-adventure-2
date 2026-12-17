@@ -33,6 +33,36 @@ class CollisionAllocation(unittest.TestCase):
             subprocess.run([program], check=True)
 
 
+class LandBuild(unittest.TestCase):
+    def test_stage_and_chao_limits_in_both_ram_views(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'land'
+            compile_host(program, '-std=gnu17', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc',
+                         '-Imodules', 'tests/collision/land_build.c', '-lm')
+            subprocess.run([program], check=True)
+
+
+class LandVisibility(unittest.TestCase):
+    def test_draw_order_across_views_and_reloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'land-visibility'
+            compile_host(program, '-std=gnu17', '-O2', '-ffp-contract=off', '-D_builtin_fabsf=__builtin_fabsf',
+                         '-fsanitize=address,bounds', '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules',
+                         'tests/collision/land_visibility.c', '-lm')
+            subprocess.run([program], check=True)
+
+
+class Nearest(unittest.TestCase):
+    def test_rail_coordinates_and_hit_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'nearest'
+            compile_host(program, '-std=gnu17', '-O2', '-ffp-contract=off', '-include', 'stdint.h',
+                         '-D_builtin_fabsf=__builtin_fabsf', '-I.', '-Isrc', '-Imodules',
+                         'tests/collision/nearest.c', 'src/collision/collision.c', 'src/stage/path.c',
+                         'src/system/math.c', 'src/system/util.c', '-lm')
+            subprocess.run([program], check=True)
+
+
 class GameBoundaries(unittest.TestCase):
     """Exercise the physical pad slots and the stage visibility grid through their normal readers."""
 
@@ -45,6 +75,16 @@ class GameBoundaries(unittest.TestCase):
                                  '-fsanitize=address,bounds', '-fno-sanitize-recover=all', '-I.', '-Isrc',
                                  '-Imodules', f'tests/game_bounds/{name}.c', '-lm')
                     subprocess.run([program], check=True)
+
+
+class MeshSelection(unittest.TestCase):
+    def test_world_order_and_resident_meshes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'mesh-selection'
+            compile_host(program, '-std=c89', '-O2', '-D_builtin_fabsf=__builtin_fabsf', '-fsanitize=address,bounds',
+                         '-fno-sanitize-recover=all', '-I.', '-Isrc', '-Imodules', 'tests/collision/mesh_selection.c',
+                         '-lm')
+            subprocess.run([program], check=True)
 
 
 class MeshPoolOut(unittest.TestCase):

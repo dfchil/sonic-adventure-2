@@ -44,6 +44,8 @@
  * zam_vec3_turn_zxy, in place of Ninja's matrices. for a vector shorter than
  * 10^38 they come near the shipped floats, as turn.h says */
 #include "engine/dc/turn.h"
+/* nearest_touched_within shares collision_nearest's distance test. */
+#include "system/math.h"
 #endif
 
 /* the steps of each player's past that past_pos and past_ang keep */
@@ -783,7 +785,15 @@ static struct task *nearest_touched_within(struct task *task, Angle ang,
         dz = hit_pos->z - pos->z;
         heading = (Angle)(atan2f(dx, dz) * ANGLE_PER_RADIAN);
         if (range >= angle_distance(ang, heading)) {
+#ifdef NONMATCHING
+            /* Two equally close hits can offer different actions.
+             * Keep the first on a rounded tie, as collision_nearest
+             * does. The inline njDistanceP2P estimate can split it. */
+            distance = nearest_distance(shz_vec3_distance_sqr(
+                shz_vec3_deref(pos), shz_vec3_deref(hit_pos)));
+#else
             distance = njDistanceP2P(pos, hit_pos);
+#endif
             if (least > distance) {
                 nearest = hit->task;
                 least = distance;
@@ -1313,6 +1323,25 @@ Bool player_count_jump_hold(struct task_work *work, struct player *record)
     return FALSE;
 }
 
+#ifdef NONMATCHING
+/* An offer directly above or below the player can grade a motion
+ * but gives no heading. In that case use the side normal for yaw.
+ * Looking for a new offer walks the player's collision hits. */
+Bool player_push_direction(struct task_work *work, struct player *record,
+                           NJS_VECTOR *away, Bool horizontal)
+{
+    if ((record->hold_offer != NULL || work->collision != NULL) &&
+        player_dir_from_offer(work, record, away) &&
+        (!horizontal || away->x != 0.0F || away->z != 0.0F)) {
+        return TRUE;
+    }
+    /* collision_get_normal writes only x and z. */
+    away->y = 0.0F;
+    return work->collision != NULL && collision_get_normal(work, away) &&
+           (away->x != 0.0F || away->z != 0.0F);
+}
+#endif
+
 int player_face_offer(struct task_work *work, struct player_motion *motion,
                       struct player *record)
 {
@@ -1320,9 +1349,16 @@ int player_face_offer(struct task_work *work, struct player_motion *motion,
     Angle ang = work->ang.y;
     Angle turn;
 
+#ifdef NONMATCHING
+    /* Without a contact the image takes atan2f of two unset words. */
+    if (!player_push_direction(work, record, &away, TRUE)) {
+        return PLAYER_WALL_NONE;
+    }
+#else
     if (!player_dir_from_offer(work, record, &away)) {
         collision_get_normal(work, &away);
     }
+#endif
     turn = angle_distance(ang,
                           (Angle)(atan2f(-away.z, -away.x) * ANGLE_PER_RADIAN));
     if (turn > TURN_AWAY) {
@@ -1410,9 +1446,16 @@ int player_stick_into_offer(struct task_work *work, struct player *record)
         !player_read_stick(work, record, &angle, NULL)) {
         return PLAYER_WALL_NONE;
     }
+#ifdef NONMATCHING
+    /* Without a direction even a full stroke cannot start a push. */
+    if (!player_push_direction(work, record, &away, TRUE)) {
+        return PLAYER_WALL_NONE;
+    }
+#else
     if (!player_dir_from_offer(work, record, &away)) {
         collision_get_normal(work, &away);
     }
+#endif
     turn = angle_distance(angle,
                           (Angle)(atan2f(-away.z, -away.x) * ANGLE_PER_RADIAN));
     if (turn > TURN_AWAY) {
@@ -1430,33 +1473,38 @@ int player_stick_into_offer(struct task_work *work, struct player *record)
 int player_move_into_offer(struct task_work *work, struct player_motion *motion,
                            struct player *record)
 {
-#ifdef NONMATCHING
-    /* inlined njInnerProduct exposes -Werror=uninitialized on dir, which no
-     * retail path initializes */
-    NJS_VECTOR dir = {0.0F, 0.0F, 0.0F};
-#else
     NJS_VECTOR dir;
-#endif
     NJS_VECTOR back;
     Angle turn;
 
+#ifdef NONMATCHING
+    /* Keep the direction in dir. Reversing the velocity overwrites
+     * all three components of back. */
+    if (!player_push_direction(work, record, &dir, FALSE)) {
+        return PLAYER_WALL_NONE;
+    }
+#else
     if (!player_dir_from_offer(work, record, &back)) {
         collision_get_normal(work, &back);
     }
+#endif
     back.x = -motion->spd.x;
     back.y = -motion->spd.y;
     back.z = -motion->spd.z;
 #ifdef NONMATCHING
-    /* faster: compare squared magnitude without FSQRT */
-    if (njScalor2(&back) != 0.0F) {
+    /* A stationary player has no approach angle. */
+    if (njScalor2(&back) == 0.0F) {
+        return PLAYER_WALL_NONE;
+    }
+    njUnitVector(&back);
 #else
     if (njScalor(&back) != 0.0F) {
-#endif
         njUnitVector(&back);
     }
-    /* @bug uninitialized: the motion is measured against dir, which no path
-     * sets. the way from the offer or the wall went into back, and the
-     * motion's reverse then overwrote it (0x8c03a3c0) */
+#endif
+    /* @bug uninitialized: the image measures motion against an unset
+     * dir. The direction went into back, which the reversed velocity
+     * overwrote at 0x8c03a3c0. */
     /* NOLINTBEGIN(clang-diagnostic-uninitialized) */
     turn = (Angle)(acosf(njInnerProduct(&dir, &back)) * ANGLE_PER_RADIAN);
     /* NOLINTEND(clang-diagnostic-uninitialized) */
@@ -2790,11 +2838,39 @@ void player_accel_push(struct task_work *work, struct player_motion *motion,
     NJS_VECTOR acc;
     Float limit;
     int dir;
+#ifdef NONMATCHING
+    /* One sample supplies both the grade and the acceleration. */
+    Angle stick;
+    Bool active;
+#else
     int grade;
+#endif
 
     if (work->flags & PLAYER_WORK_NO_CONTROL) {
         return;
     }
+#ifdef NONMATCHING
+    /* Read the stroke with the stick and take the heading once. The
+     * same turn decides whether to push or pull and where to face.
+     * With no contact, keep facing the same way and apply drag. */
+    active = player_read_stick(work, record, &stick, &accel);
+    dir = 0;
+    if (player_push_direction(work, record, &acc, TRUE)) {
+        Angle heading = (Angle)(atan2f(-acc.z, -acc.x) * ANGLE_PER_RADIAN);
+
+        if (active) {
+            Angle turn = angle_distance(stick, heading);
+
+            if (turn <= TURN_ASKEW) {
+                dir = 1;
+            } else if (turn > TURN_AWAY) {
+                dir = -1;
+            }
+        }
+        motion->aim_y = heading & ANGLE_MASK;
+        work->ang.y = motion->aim_y;
+    }
+#else
     grade = player_stick_into_offer(work, record);
     if (grade >= PLAYER_WALL_HEAD_ON) {
         dir = 1;
@@ -2809,6 +2885,7 @@ void player_accel_push(struct task_work *work, struct player_motion *motion,
     motion->aim_y =
         (Angle)(atan2f(-acc.z, -acc.x) * ANGLE_PER_RADIAN) & ANGLE_MASK;
     work->ang.y = motion->aim_y;
+#endif
     acc.x = acc.y = acc.z = 0.0F;
     acc.x += world_gravity.x * record->consts.gravity;
     acc.y += world_gravity.y * record->consts.gravity;
@@ -2816,17 +2893,17 @@ void player_accel_push(struct task_work *work, struct player_motion *motion,
     turn_from_world(work, &acc);
     acc.x += record->consts.resist.x * record->spd.x;
 #ifdef NONMATCHING
-    /* GCC can't see that player_read_stick sets accel. dir is other than 0
-     * only where player_stick_into_offer's call of it returned TRUE, and
-     * nothing it tests changes between the two calls */
-    accel = 0.0F;
-#endif
+    /* A nonzero dir already has the stroke from player_read_stick. */
+    accel =
+        dir ? record->consts.ground_accel * accel : record->consts.ground_drag;
+#else
     if (dir == 0) {
         accel = record->consts.ground_drag;
     } else {
         player_read_stick(work, record, NULL, &accel);
         accel = record->consts.ground_accel * accel;
     }
+#endif
     acc.x += accel;
     if (record->spd.x == 0.0F) {
         limit = acc.y * record->consts.still_grip;

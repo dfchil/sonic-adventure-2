@@ -232,7 +232,12 @@ static void load_room(struct task *task)
     land = room->land;
     if (land) {
         world_land_start(land);
+#ifdef NONMATCHING
+        /* This overlay owns the demo workspace up to MESSAGE_AREA. */
+        world_build_chao_land(land, (Uint32)LAND_BUILD_AREA);
+#else
         world_build_land(land, (Uint32)LAND_BUILD_AREA);
+#endif
     }
     if (room->player_active) {
         if (room_flags & PLAYER_PAUSED) {

@@ -11,6 +11,9 @@
 #include <kamui_internal.h>
 #include <machine.h>
 #include <sg_xpt.h>
+#ifdef PORT_PICTURES
+#include "engine/dc/pictures.h"
+#endif
 
 /* the store queue address control registers. a store to SQ_ADDRESS(address)
  * goes to a store queue. a prefetch of that address then writes the queue's
@@ -341,6 +344,9 @@ KMSTATUS kmFlipFrameBuffer(void)
     KMBOOLEAN timeout;
     KMUINT32 bank;
     if (!direct_render) {
+#ifdef PORT_PICTURES
+        picture_flip(kmiDeviceExtension.write_slot);
+#endif
         if (kmiDeviceExtension.latency_model == KM_LATENCYMODEL_3V) {
             kmiDeviceExtension.slot_state[kmiDeviceExtension.write_slot] =
                 KMI_FRAME_QUEUED;
@@ -538,6 +544,9 @@ KMSTATUS kmRender(void)
         kmiSetOpaqueDummy();
     }
     slot = kmiDeviceExtension.write_slot;
+#ifdef PORT_PICTURES
+    picture_request(slot);
+#endif
     start[KM_OPAQUE_POLYGON] =
         (KMDWORD **)&kmiDeviceExtension.list_start.list.opaque.slot[slot];
     opaque = &start[KM_OPAQUE_POLYGON];

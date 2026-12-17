@@ -51,6 +51,7 @@ COMMANDS = {
     'keeps': ([], outside('config/')),
     'link': (['a.obj', 'stg01'], 'a.obj: no such object'),
     'names': ([], outside('config/')),
+    'pictures': (['pictures.bin'], 'pictures.bin: No such file or directory'),
     'polygon_lists': (['src/a.c', 'out.c'], 'src/a.c: No such file or directory'),
     'progress': ([], outside('config/')),
     'regions': (['us', 'build/sums/us.txt'], 'config/regions.txt: No such file or directory'),

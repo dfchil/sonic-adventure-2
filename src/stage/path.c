@@ -9,8 +9,7 @@
 #include "stage/path_task.h"
 #include "system/angle.h"
 #ifdef NONMATCHING
-/* faster: point_segment_distance2 avoids per-segment FSQRT in
- * path_find_nearest */
+/* Reject distant segments before taking their square roots. */
 #include "system/math.h"
 #endif
 #include "system/task.h"
@@ -24,6 +23,13 @@ struct nearest_search {
     Float start; /* how far along the path the segment starts */
     Float length; /* of the segment */
     Float best; /* how far pos lies from the nearest place so far */
+#ifdef NONMATCHING
+    /* Save the winning projection for the final distance along the path. */
+    Float best2;
+    Float best_start;
+    NJS_POINT3 *best_from;
+    NJS_POINT3 best_on;
+#endif
     /* the segment's ends */
     NJS_POINT3 *from;
     NJS_POINT3 *to;
@@ -452,6 +458,30 @@ Float path_wrap(struct path *path, Float distance)
 static void nearest_measure(struct nearest_search *search)
 {
     NJS_POINT3 on;
+#ifdef NONMATCHING
+    NJS_LINE segment;
+    Float square;
+    Float away;
+
+    segment.px = search->from->x;
+    segment.py = search->from->y;
+    segment.pz = search->from->z;
+    segment.vx = search->to->x - segment.px;
+    segment.vy = search->to->y - segment.py;
+    segment.vz = search->to->z - segment.pz;
+    square = point_segment_distance2(search->pos, &segment, &on);
+    /* A larger square cannot win. A smaller one can still tie. */
+    if (search->start == 0.0F || square < search->best2) {
+        away = nearest_distance(square);
+        if (search->start == 0.0F || away < search->best) {
+            search->best = away;
+            search->best2 = square;
+            search->best_start = search->start;
+            search->best_from = search->from;
+            search->best_on = on;
+        }
+    }
+#else
     Float away;
 
     /* @hack spelling: the else arm's assignment inside its test, where a
@@ -476,6 +506,7 @@ static void nearest_measure(struct nearest_search *search)
             *search->along = njDistanceP2P(search->from, &on) + search->start;
         }
     }
+#endif
     search->start += search->length;
 }
 
@@ -502,92 +533,11 @@ Float path_find_nearest(struct path *path, NJS_POINT3 *pos, NJS_POINT3 *nearest,
         last = 1;
     }
 #ifdef NONMATCHING
-    /* faster: compare squared segment distances via point_segment_distance2
-     * across all segments so no square root runs on losing segments (only on
-     * the winning segment, plus along when requested) */
-    {
-        NJS_LINE segment;
-        NJS_POINT3 on;
-        NJS_POINT3 best_on;
-        NJS_POINT3 *best_from = NULL;
-        Float best_start = 0.0F;
-        Float best2 = 0.0F;
-        Float start = 0.0F;
-        Bool have_best = FALSE;
-
-        switch (path->flags & PATH_LAYOUT_BITS) {
-        case PATH_LAYOUT_SLOPES:
-            for (i = path->count, point = path->points; i > last; i--) {
-                NJS_POINT3 *from = &point->pos;
-                NJS_POINT3 *to;
-                Float seg_len = point->length;
-                Float dist2;
-
-                point++;
-                to = i != 1 ? &point->pos
-                            : &((struct path_point *)path->points)->pos;
-                segment.px = from->x;
-                segment.py = from->y;
-                segment.pz = from->z;
-                segment.vx = to->x - from->x;
-                segment.vy = to->y - from->y;
-                segment.vz = to->z - from->z;
-                dist2 = point_segment_distance2(pos, &segment, &on);
-                if (!have_best || dist2 < best2) {
-                    have_best = TRUE;
-                    best2 = dist2;
-                    best_on = on;
-                    best_from = from;
-                    best_start = start;
-                }
-                start += seg_len;
-            }
-            break;
-        case PATH_LAYOUT_UPS:
-            for (i = path->count, up_point = path->points; i > last; i--) {
-                NJS_POINT3 *from = &up_point->pos;
-                NJS_POINT3 *to;
-                Float seg_len = up_point->length;
-                Float dist2;
-
-                up_point++;
-                to = i != 1 ? &up_point->pos
-                            : &((struct path_up_point *)path->points)->pos;
-                segment.px = from->x;
-                segment.py = from->y;
-                segment.pz = from->z;
-                segment.vx = to->x - from->x;
-                segment.vy = to->y - from->y;
-                segment.vz = to->z - from->z;
-                dist2 = point_segment_distance2(pos, &segment, &on);
-                if (!have_best || dist2 < best2) {
-                    have_best = TRUE;
-                    best2 = dist2;
-                    best_on = on;
-                    best_from = from;
-                    best_start = start;
-                }
-                start += seg_len;
-            }
-            break;
-        default:
-            return 0.0F;
-        }
-        if (have_best) {
-            if (nearest != NULL) {
-                *nearest = best_on;
-            }
-            if (along != NULL) {
-                *along =
-                    shz_sqrtf(shz_vec3_distance_sqr(shz_vec3_deref(best_from),
-                                                    shz_vec3_deref(&best_on))) +
-                    best_start;
-            }
-            return shz_sqrtf(best2);
-        }
+    /* With no segment, leave the projected point and distance alone. */
+    if (path->count <= last) {
         return 0.0F;
     }
-#else
+#endif
     switch (path->flags & PATH_LAYOUT_BITS) {
     case PATH_LAYOUT_SLOPES:
         for (i = path->count, point = path->points; i > last; i--) {
@@ -610,11 +560,16 @@ Float path_find_nearest(struct path *path, NJS_POINT3 *pos, NJS_POINT3 *nearest,
             if (i != 1) {
                 search.to = &up_point->pos;
             } else {
+#ifdef NONMATCHING
+                /* Close the loop at the first up point's own position. */
+                search.to = &((struct path_up_point *)path->points)->pos;
+#else
                 /* @bug logic: ends the closing segment at the place a struct
                  * path_point keeps its pos, 8 bytes into the first point. it
                  * reads the first point's up.z, length and pos.x as a point
                  * (ADD #8,R3 at 0x8c051f22) */
                 search.to = &((struct path_point *)path->points)->pos;
+#endif
             }
             nearest_measure(&search);
         }
@@ -622,8 +577,19 @@ Float path_find_nearest(struct path *path, NJS_POINT3 *pos, NJS_POINT3 *nearest,
     default:
         return 0.0F;
     }
-    return search.best;
+#ifdef NONMATCHING
+    /* Only the winning segment needs a distance along it. */
+    if (along != NULL) {
+        Float square = shz_vec3_distance_sqr(shz_vec3_deref(search.best_from),
+                                             shz_vec3_deref(&search.best_on));
+
+        *along = search.best_start + nearest_distance(square);
+    }
+    if (nearest != NULL) {
+        *nearest = search.best_on;
+    }
 #endif
+    return search.best;
 }
 
 /* set *part to distance's share of the way through its segment, and return

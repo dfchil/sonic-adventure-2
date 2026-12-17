@@ -3,33 +3,6 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 
-/* take the entry at mdata: point _nj_motion_data_info_.p and .nb at its
- * arrays. the entry is an NJS_MDATA1 to NJS_MDATA4 by _nj_mot_data_cnt_.
- * any other count takes nothing */
-#define TAKE_ENTRY(mdata)                                                      \
-    switch (_nj_mot_data_cnt_) {                                               \
-    case 1: {                                                                  \
-        NJS_MDATA1 *entry = (mdata);                                           \
-        _nj_motion_data_info_.p = entry->p;                                    \
-        _nj_motion_data_info_.nb = entry->nb;                                  \
-    } break;                                                                   \
-    case 2: {                                                                  \
-        NJS_MDATA2 *entry = (mdata);                                           \
-        _nj_motion_data_info_.p = entry->p;                                    \
-        _nj_motion_data_info_.nb = entry->nb;                                  \
-    } break;                                                                   \
-    case 3: {                                                                  \
-        NJS_MDATA3 *entry = (mdata);                                           \
-        _nj_motion_data_info_.p = entry->p;                                    \
-        _nj_motion_data_info_.nb = entry->nb;                                  \
-    } break;                                                                   \
-    case 4: {                                                                  \
-        NJS_MDATA4 *entry = (mdata);                                           \
-        _nj_motion_data_info_.p = entry->p;                                    \
-        _nj_motion_data_info_.nb = entry->nb;                                  \
-    } break;                                                                   \
-    }
-
 /* pose object as njCnkMotionData1 to njCnkMotionData4 do, but with rotate as
  * the angle step. the entry at _nj_motion_data_info_.mdata is an NJS_MDATAn of
  * n factors. mdata then moves to the next entry */
@@ -183,7 +156,7 @@ void njCnkMotionTranslate(NJS_MATRIX *m, NJS_CNK_OBJECT *object,
     _nj_motion_int_f_func_ = _nj_cnk_motion_int_f_func_table_[spline_flag];
     _nj_motion_data_info_.factor = 0;
     _nj_motion_data_info_.m = m;
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     _nj_cnk_motion_translate_(object);
 }
 
@@ -194,7 +167,7 @@ void njCnkMotionRotateXYZ(NJS_MATRIX *m, NJS_CNK_OBJECT *object,
     _nj_motion_data_info_.factor =
         (_nj_mot_data_type_ & NJD_MTYPE_POS_0) ? 1 : 0;
     _nj_motion_data_info_.m = m;
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     _nj_cnk_motion_rotate_(object);
 }
 
@@ -205,7 +178,7 @@ void njCnkMotionRotateZXY(NJS_MATRIX *m, NJS_CNK_OBJECT *object,
     _nj_motion_data_info_.factor =
         (_nj_mot_data_type_ & NJD_MTYPE_POS_0) ? 1 : 0;
     _nj_motion_data_info_.m = m;
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     _nj_cnk_motion_rotate_zxy_(object);
 }
 
@@ -215,7 +188,7 @@ void njCnkMotionQuaternion(NJS_MATRIX *m, NJS_CNK_OBJECT *object,
     _nj_motion_data_info_.factor =
         (_nj_mot_data_type_ & NJD_MTYPE_POS_0) ? 1 : 0;
     _nj_motion_data_info_.m = m;
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     _nj_cnk_motion_rotate_qua_(object);
 }
 
@@ -233,7 +206,7 @@ void njCnkMotionScale(NJS_MATRIX *m, NJS_CNK_OBJECT *object, Int spline_flag)
     if (_nj_mot_data_type_ & NJD_MTYPE_QUAT_1) {
         _nj_motion_data_info_.factor++;
     }
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     _nj_cnk_motion_scale_(object);
 }
 
@@ -246,7 +219,7 @@ void njGetCnkMotionTranslate(Float *pos, Int spline_flag)
     Uint32 upper;
     Uint32 middle;
 
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     keys = _nj_motion_data_info_.p[0];
     nb = _nj_motion_data_info_.nb[0];
     lower = 0;
@@ -277,7 +250,7 @@ void njGetCnkMotionRotate(Angle *ang, Int spline_flag)
     if (_nj_mot_data_type_ & NJD_MTYPE_POS_0) {
         factor++;
     }
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     keys = _nj_motion_data_info_.p[factor];
     nb = _nj_motion_data_info_.nb[factor];
     lower = 0;
@@ -308,7 +281,7 @@ void njGetCnkMotionQuaternion(NJS_QUATERNION *qua, Int spline_flag)
     if (_nj_mot_data_type_ & NJD_MTYPE_POS_0) {
         factor++;
     }
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     keys = _nj_motion_data_info_.p[factor];
     nb = _nj_motion_data_info_.nb[factor];
     lower = 0;
@@ -345,7 +318,7 @@ void njGetCnkMotionScale(Float *scl, Int spline_flag)
     if (_nj_mot_data_type_ & NJD_MTYPE_QUAT_1) {
         factor++;
     }
-    TAKE_ENTRY(_nj_motion_data_info_.mdata)
+    TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
     keys = _nj_motion_data_info_.p[factor];
     nb = _nj_motion_data_info_.nb[factor];
     lower = 0;

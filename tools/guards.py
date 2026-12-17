@@ -50,7 +50,7 @@ EXPLAINED = ('src/', 'engine/', 'sdk/', 'modules/')
 # fails a file that holds more, and one that holds fewer, whose count is stale
 UNEXPLAINED = {
     'sdk/ninja/bgplane_kamui_lib.c': 1, 'sdk/ninja/dma_kamui_lib.c': 1, 'sdk/ninja/fballoc_kamui_lib.c': 8,
-    'sdk/ninja/inifile_kamui_lib.c': 1, 'sdk/ninja/interupt_kamui_lib.c': 1, 'sdk/ninja/kmglobal_kamui_lib.c': 1,
+    'sdk/ninja/inifile_kamui_lib.c': 1, 'sdk/ninja/kmglobal_kamui_lib.c': 1,
     'sdk/ninja/kmsurfac_kamui_lib.c': 1, 'sdk/ninja/kmtex_kamui_lib.c': 1, 'sdk/ninja/kmvertex_kamui_lib.c': 2,
     'sdk/ninja/kmvtxbuf_kamui_lib.c': 7, 'sdk/ninja/njDirectClipD8.c': 1, 'sdk/ninja/njDirectClipLit.c': 2}
 # what a comment opens with where it is a tag or a tool's control, not a reason

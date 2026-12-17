@@ -16,9 +16,9 @@ import unittest
 from pathlib import Path
 
 import split
-from support import ROOT, SH_ELF as TOOLCHAIN
+from support import MAKE, ROOT, SH_ELF as TOOLCHAIN
 from test_make import (COMMANDS, COMPILERS, DEFINED, LINUX, MACS, MOVED, PORT_GOALS, RAN, RELEASES, append, checkout,
-                       host, macos_sha256sum, make, replace, settle, stand_in, touch)
+                       host, macos_sha256sum, make, placing, replace, settle, stand_in, touch)
 
 # the toolchain's files make dc's stamps hash and its checks look for, by
 # their paths in SH_ELF
@@ -523,7 +523,7 @@ class Compile(unittest.TestCase):
             status, output = make(root, 'dc', SH_ELF)
             self.assertEqual(status, 0, output)
             status, output = make(root, 'dc', SH_ELF)
-        self.assertEqual((status, output), (0, "make: Nothing to be done for 'dc'.\n"))
+        self.assertEqual((status, output), (0, f"{Path(MAKE).name}: Nothing to be done for 'dc'.\n"))
 
     def test_builds_again_what_an_edit_reaches_and_nothing_else(self):
         # a route's flags reach its sources' objects, a .src file's its object, the warnings every C object, and
@@ -1176,7 +1176,7 @@ class Sh4zam(unittest.TestCase):
                 self.assertEqual({path: (root / path).stat().st_mtime_ns for path in LIBRARY if path not in fetched},
                                  {path: date for path, date in dates.items() if path not in fetched})
                 self.assertEqual((root / 'tools/sh4zam/fetched.txt').read_text(), pinned(library))
-                self.assertEqual(make(root, 'dc', SH_ELF), (0, "make: Nothing to be done for 'dc'.\n"))
+                self.assertEqual(make(root, 'dc', SH_ELF), (0, f"{Path(MAKE).name}: Nothing to be done for 'dc'.\n"))
 
     def test_fetches_after_a_run_cut_short_each_file_the_run_left_and_none_it_put_in_place(self):
         # the copy's LICENSE holds another hash and curl fails, so the run stops there, after the guide
@@ -1283,6 +1283,7 @@ class Toolchain(unittest.TestCase):
             status, output = make(root, '-nB', target)
             self.assertEqual(status, 0, output)
             self.assertIn('--target=sh-elf', output)
+            self.assertIn('unset MAKEFLAGS MFLAGS MAKELEVEL REGION CFLAGS_FOR_TARGET &&', output)
             self.assertFalse((root / target).exists())
 
     def test_writes_the_host_into_the_toolchains_receipt(self):
@@ -1358,6 +1359,36 @@ class Toolchain(unittest.TestCase):
 
 
 class Composition(unittest.TestCase):
+    def test_pictures_adds_the_recorder_and_rebuilds_only_its_three_callers_both_ways(self):
+        # Keep the port's rules for pace.c and the recorder. Give its two
+        # Kamui sources a place beside them in this one small resident.
+        kamui = ('sdk/ninja/kmsurfac_kamui_lib.c', 'sdk/ninja/interupt_kamui_lib.c')
+        callers = ('engine/dc/pace.c', *kamui)
+        recorder = 'engine/dc/pictures.c'
+        rules = ((ROOT / 'config/dreamcast.mk').read_text() + '\nDC_REPLACED :=\n'
+                 'DC_SOFDEC_LAYOUT :=\nDC_TERRAIN_LAYOUT :=\n'
+                 'DC_ADDED := $(filter 1st_read:engine/dc/pace.c 1st_read:engine/dc/pictures.c,$(DC_ADDED))\n')
+        files = {name: name + '\n' for name in (*callers, recorder)}
+        slots = placing(f'{kamui[0]} P 0x8c010100 0x8c010120\n{kamui[1]} P 0x8c010120 0x8c010140\n')
+        with stood_in({**SOURCES, **files, **slots, 'config/dreamcast.mk': rules,
+                       'config/images.mk': 'dc-disc: dc\n'}) as root:
+            initialized = False
+            for goal in ('dc', 'dc-pictures', 'dc'):
+                with self.subTest(goal=goal):
+                    recording = goal == 'dc-pictures'
+                    status, output = make(root, goal, SH_ELF)
+                    self.assertEqual(status, 0, output)
+                    linked = (root / 'build/dc/census/1st_read.o').read_text().splitlines()
+                    self.assertEqual(recorder in linked, recording)
+                    self.assertEqual('  gcc    src/main.c\n' in output, not initialized)
+                    initialized = True
+                    for name in ('src/main.c', *callers):
+                        if name in callers:
+                            self.assertIn(f'  gcc    {name}\n', output)
+                        receipt = (root / 'build/dc' / Path(name).with_suffix('.cmd')).read_text()
+                        self.assertEqual('-DPORT_PICTURES' in receipt.split(), recording and name in callers, name)
+                    settle(root)
+
     def test_compiles_a_replacement_in_its_sources_place_and_an_addition_into_its_images_census(self):
         composed = {'config/dreamcast.mk': 'DC_REPLACED := modules/stg13/b.src:engine/b.c\nDC_ADDED := stg13:engine/c.c\n',
                     'engine/b.c': 'b in C\n', 'engine/c.c': 'c\n'}
@@ -1589,7 +1620,7 @@ class ChaoArchives(unittest.TestCase):
         # build/gdi takes the archives again
         discs = {f'{disc}/{archive}': f'{disc}\n' for disc in ('first', 'second') for archive in ARCHIVES}
         stand_ins = {'tools/check_chao_banks.py': "print('checked')\n", 'build/prskit': '', 'build/gdi': GDI}
-        checked, done = '  chao   checked\n', "make: 'build/dc/chao/banks.txt' is up to date.\n"
+        checked, done = '  chao   checked\n', f"{Path(MAKE).name}: 'build/dc/chao/banks.txt' is up to date.\n"
         extracted = f'  gdi    two.gdi\n{checked}'
         with stood_in({**SOURCES, **CHAO, **discs, **stand_ins}) as root:
             for setting, output, held in (('DISC_FILES=first', checked, 'first'), ('DISC_FILES=first', done, 'first'),
@@ -1650,7 +1681,7 @@ class ChaoResident(unittest.TestCase):
             kept = ((root / record).stat().st_mtime_ns, (root / record).read_bytes())
             status, output = make(root, '-n', *args)
             self.assertEqual(status, 0, output)
-            self.assertEqual(output, ''.join(f"make: '{path}' is up to date.\n" for path in produced))
+            self.assertEqual(output, ''.join(f"{Path(MAKE).name}: '{path}' is up to date.\n" for path in produced))
             self.assertEqual(((root / record).stat().st_mtime_ns, (root / record).read_bytes()), kept)
             self.assertEqual(list(root.glob('build/.stamps.*')), [])
 

@@ -10,6 +10,8 @@
 #include "system/task.h"
 
 #ifdef NONMATCHING
+#include "chao/world_slots.h"
+
 /* the plain form the hack tag names: all_toys's 32 objects */
 #define TOY_SLOTS(senses, group) ((senses)->tail.all_toys.objects)
 #else
@@ -161,13 +163,29 @@ static int see_player(struct task *chao)
 #endif
 } /* NOLINT(clang-diagnostic-return-type) */
 
+#ifdef NONMATCHING
+/* Each active index would start a new search at slot zero. Walk the row
+ * once from the high end so the same task wins a distance tie. Check
+ * the category because toy slots 16 through 31 can hold seeds. */
+#define SCAN_LIMIT(kind)                                                       \
+    (garden_object_counts[kind] ? garden_object_capacities[kind] : 0)
+#define GARDEN_SLOT(kind, slot)                                                \
+    garden_entries[(kind) * GARDEN_ROW_SLOTS + (slot)]
+#define SCAN_OBJECT(kind, slot)                                                \
+    (GARDEN_SLOT(kind, slot).category == (kind) ? GARDEN_SLOT(kind, slot).task \
+                                                : NULL)
+#else
+#define SCAN_LIMIT garden_object_count
+#define SCAN_OBJECT garden_active_object
+#endif
+
 /* each object in sight takes the group's next entry, which nearest indexes */
 #define SCAN_GARDEN(category, accepts, within_range, measure_heading)          \
-    remaining = garden_object_count(category);                                 \
+    remaining = SCAN_LIMIT(category);                                          \
     while (remaining > 0) {                                                    \
         seen = 0;                                                              \
         remaining--;                                                           \
-        other = garden_active_object((category), remaining);                   \
+        other = SCAN_OBJECT((category), remaining);                            \
         if (accepts) {                                                         \
             other_work = other->work;                                          \
             if (other_work != NULL) {                                          \
@@ -336,7 +354,13 @@ int chao_notice_objects(struct task *chao)
 {
     int seen = 0;
 
+#ifdef NONMATCHING
+    /* Each scan clears its own group. Clear sound before see_toys fills
+     * the slots that overlap it. */
+    clear_perceived_group(&SENSES(chao)->tail.groups.sound);
+#else
     clear_perception(chao);
+#endif
     seen |= see_player(chao);
     seen |= see_chao(chao);
     seen |= see_fruit(chao);

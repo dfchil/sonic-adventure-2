@@ -47,10 +47,10 @@ void sea_waves_step(Float dx, Float dy);
 /* start a wave, with age 0, and return it for the caller to set the rest. it
  * returns null where SEA_WAVES waves are in use */
 struct sea_wave *sea_wave_add(void);
-/* draw sea_object's model at the current matrix, with its vertices copied to
- * WORK_AREA, over what was there. the model's vertex list must be one
- * NJD_CV_D8 chunk, then its end. the chunk must hold a square grid of
- * vertices, row by row.
+/* draw sea_object's model at the current matrix, overwriting WORK_AREA as
+ * needed. GCC keeps the calm 11 by 11 grid across views of a step. the stage
+ * supplies one fixed NJD_CV_D8 chunk, then its end. the chunk must hold a
+ * square grid of vertices, row by row.
  *
  * the copy takes the waves' heights. its colors are the model's, scrolled a
  * row each 50 steps. they blend toward white at alpha 0xd0. the blend is half

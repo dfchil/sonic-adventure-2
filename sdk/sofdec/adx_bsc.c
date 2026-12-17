@@ -434,6 +434,17 @@ static void ADXB_EndDecode(ADXB adxb)
     Sint16 *buffer = step->obuf;
     Sint32 size = adxb->pcmbsize;
     Sint32 distance = adxb->pcmbdist;
+#ifdef NONMATCHING
+    /* Count every input block in dec_dtlen. Only complete stereo pairs
+     * advance the two PCM rings. The last block's padding costs samples
+     * only on the step that reaches the trap or the end of the stream. */
+    Sint32 blocks = ADXPD_GetNumBlk(adxb->xpd);
+    Sint32 samples = (step->nch == 2 ? blocks / 2 : blocks) * block_samples;
+
+    if (samples > left) {
+        samples = left > 0 ? left : 0;
+    }
+#else
     Sint32 left_blocks = (left + block_samples - 1) / block_samples;
     Sint32 padding =
         block_samples - ((left + block_samples - 1) % block_samples) - 1;
@@ -448,6 +459,7 @@ static void ADXB_EndDecode(ADXB adxb)
     if (left_blocks <= blocks) {
         samples -= padding;
     }
+#endif
     /* @hack spelling: position = position + samples, where += would do */
     position = position + samples;
     adxb->dec_nsmpl = samples;

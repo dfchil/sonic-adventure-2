@@ -570,6 +570,41 @@ class Unfused(unittest.TestCase):
                 self.assertEqual(unfused[2], ZERO)
                 self.assertNotEqual(fused[2] & sh4.MAGNITUDE, ZERO)
 
+    def test_white_jungle_sweep_keeps_the_cross_product_through_the_link(self):
+        # The sweep inlines its own cross product. Give it the two prism faces above and move one vertex four
+        # floats either way. Two faces touch the ball. The second is the one whose tilt should reach the player.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = 'src/collision/polygon.c'
+            # Only polygon_distance2 uses the inline assembly. Leave its definition out of this link.
+            assembly = root / 'polygon_inline.s'
+            assembly.touch()
+            c, _ = split.split(source, (ROOT / source).read_text('latin-1'), str(assembly))
+            (root / 'collision').mkdir()
+            (root / 'collision/polygon.c').write_text('\n'.join(c), 'latin-1')
+            code, image, names = link_game_test(root, 'sweep_prism', 'tests/collision/prism.c',
+                                                'src/collision/sweep_statistics.c')
+            console = Alignment.console(root)
+            for step, (origin, a, b) in WHITE_JUNGLE.items():
+                for tilt in (0, -4, 4):
+                    with self.subTest(step=step, tilt=tilt):
+                        machine = Machine(console)
+                        machine.code, machine.memory = code, dict(image)
+                        machine.r[15] = STACK
+                        corner = (b[0], b[1] + tilt, b[2])
+                        for i, word in enumerate(origin + a + corner):
+                            machine.store(V1 + 4 * i, word)
+                        selected = machine.run(names['sweep_prism'], arguments=(V1, V2))
+                        self.assertEqual(selected, 1)
+                        z = sh4.fadd(sh4.fmul(a[0], corner[1]), sh4.fmul(a[1], corner[0]) ^ sh4.SIGN)
+                        normal, cross, hit = machine.words(V2 + 8, 3)
+                        self.assertEqual((normal, cross), (z, z))
+                        if tilt:
+                            self.assertNotEqual(hit & sh4.MAGNITUDE, ZERO)
+                            self.assertEqual(hit & sh4.SIGN, z & sh4.SIGN)
+                        else:
+                            self.assertEqual(hit, ZERO)
+
     def test_gcc_unfused_names_the_source_that_defines_polygon_normal(self):
         # as config/gcc.mk gives it to make: a source it doesn't name joins the link-time compile, and its products
         # may fuse
@@ -2196,6 +2231,16 @@ def linked(obj, stubs):
     return read_linked(elf, names)
 
 
+def link_game_test(root, entry, *sources):
+    """Compile the game sources together under the link-time optimizer. The caller supplies inputs from memory."""
+    elf = root / (entry + '.elf')
+    subprocess.run([SH_ELF / 'bin/sh-elf-gcc', *gcc_flags(SH_ELF), '-Isdk/include', '-I.', '-I', root, '-Isrc',
+                    '-Imodules', '-isystem', SH4ZAM / 'include', *gcc_flags(SH_ELF, 'GCC_LTO_LINK'), '-nostdlib',
+                    '-Wl,--gc-sections', f'-Wl,-Ttext,{TEXT:#x}', f'-Wl,-e,_{entry}', '-o', elf, *sources, '-lgcc'],
+                   cwd=ROOT, check=True)
+    return read_linked(elf, {})
+
+
 def read_linked(elf, names):
     """Read the SH-4 instructions and memory actually placed in the final ELF."""
     tools = SH_ELF / 'bin'
@@ -3454,6 +3499,85 @@ class Arcs(Specials):
             self.r[n] = signed(self.r[n]) >> 1 + (~count & 31) & 0xffffffff
         else:
             self.r[n] = self.r[n] << (count & 31) & 0xffffffff
+
+
+class TextureBounce(unittest.TestCase):
+    """Read the polygon list at the instant a three-key animation turns around."""
+
+    def test_texture_and_coordinates_at_the_peak(self):
+        toolchain()
+        with tempfile.TemporaryDirectory() as scratch:
+            code, image, names = link_game_test(Path(scratch), 'texture_anim_apply', 'src/draw/texture_anim.c',
+                                               'engine/dc/divide.s')
+            console = Alignment.console(scratch)
+            model, anim, uvs, textures = V1, V1 + 64, V1 + 128, V1 + 192
+            for frames, stepped, coordinates in product(range(2, 257), (False, True), (False, True)):
+                with self.subTest(frames=frames, stepped=stepped, coordinates=coordinates):
+                    machine = Machine(console)
+                    machine.code, machine.memory = code, dict(image)
+                    machine.stubs[names['__udivsi3_i4i']] = udivide
+                    machine.r[15] = STACK
+                    machine.store(model + 4, V2)
+                    # Bounce, optionally stepped. Each frame lasts three ticks.
+                    descriptor = (5 if stepped else 1, frames, 3, 0, uvs if coordinates else 0, textures, 0)
+                    for i, word in enumerate(descriptor):
+                        machine.store(anim + 4 * i, word)
+                    for address, shorts in ((textures, (1, 3, 0, 100, 101, 102)),
+                                            (uvs, (1, 3, 0, 1, 0, 0, 64, -64, 128, -128)),
+                                            (V2, (17, 23, 5, 7))):
+                        for i, value in enumerate(shorts):
+                            machine.store_sized(address + 2 * i, value, 2)
+                    machine.run(names['texture_anim_apply'], arguments=(model, anim, frames * 3))
+                    # Blending takes the texture from the first key of the final pair even at weight one.
+                    texture = 101 if coordinates and not stepped else 102
+                    uv = (128, -128 & 0xffff) if coordinates else (5, 7)
+                    self.assertEqual(tuple(machine.load_sized(V2 + 2 * i, 2) for i in range(4)), (texture, 23, *uv))
+
+
+class NinjaFraction(unittest.TestCase):
+    """Check the returned fraction and the integral part Ninja leaves in FracInt, including both signs of zero."""
+
+    def test_split(self):
+        toolchain()
+        with tempfile.TemporaryDirectory() as scratch:
+            for level in LEVELS:
+                obj = Path(scratch) / 'fraction.o'
+                self.assertIsNone(compile_sh4(obj, 'sdk/ninja/njFraction.c', level))
+                code, memory, names = linked(obj, {'_modff'})
+                symbols = subprocess.check_output([SH_ELF / 'bin/sh-elf-nm', obj.with_suffix('.elf')], text=True)
+                whole = int(next(line.split()[0] for line in symbols.splitlines() if line.endswith(' _FracInt')), 16)
+                for word in (0x7fc01234, 0xff800001):
+                    calls = []
+                    machine = Machine(None)
+                    machine.code, machine.memory = code, dict(memory)
+                    machine.r[15] = STACK
+                    machine.stubs[names['_modff']] = lambda cpu: calls.append((cpu.front[4], cpu.r[4]))
+                    machine.run(names['njFraction'], floats=[word])
+                    self.assertEqual(calls, [(word, whole)])
+                for word in self.cases():
+                    machine = Machine(None)
+                    machine.code, machine.memory = code, dict(memory)
+                    machine.r[15] = STACK
+                    machine.run(names['njFraction'], floats=[word])
+                    sign = word & 0x80000000
+                    if (word & 0x7fffffff) >= 0x4b000000:
+                        integral, fraction = word, sign
+                    else:
+                        value = float(sh4.exact(word))
+                        integral = bits(int(value)) | sign
+                        fraction = bits(value - int(value)) | sign
+                    self.assertEqual((machine.load(whole), machine.front[0]), (integral, fraction), (level, hex(word)))
+                    self.assertEqual({p for p in machine.written if p not in CALL_STACK}, set(range(whole, whole + 4)))
+
+    @staticmethod
+    def cases():
+        # Either side of every power of two, from the smallest normal through 2^23, and the large integral inputs.
+        for sign in (0, 0x80000000):
+            yield sign
+            for exponent in range(1, 255):
+                for mantissa in (0, 1, 0x400000, 0x7fffff):
+                    yield sign | (exponent << 23) | mantissa
+            yield sign | 0x7f800000
 
 
 class RuntimeArcs(unittest.TestCase):

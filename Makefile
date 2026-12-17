@@ -100,9 +100,11 @@ COMPILING  := $(filter-out accept clean format help lint review stub-includes te
 # which dc.mk alone builds or fetches. A fault in dc.mk stops only a run
 # that names one of these goals. SHC_GOALS is the rest of this run's goals
 # that compile, a file among them: those that may run SHC's tools
-DC_GOALS   := $(filter dc dc-check dc-images dc-files dc-disc build/dc/%,$(MAKECMDGOALS))
+# dc-pictures uses dc-disc's image rules and adds the recorder.
+DC_GOALS   := $(filter dc dc-check dc-images dc-files dc-disc build/dc/%,\
+                       $(patsubst dc-pictures,dc-disc,$(MAKECMDGOALS)))
 DC_MK_GOALS := $(strip $(DC_GOALS) $(filter tools/sh-elf/% tools/sh4zam/%,$(MAKECMDGOALS)))
-SHC_GOALS  := $(filter-out dc dc-check dc-images dc-files dc-disc build/dc/% tools/sh-elf/% tools/sh4zam/%,$(COMPILING))
+SHC_GOALS  := $(filter-out dc dc-check dc-images dc-files dc-disc dc-pictures build/dc/% tools/sh-elf/% tools/sh4zam/%,$(COMPILING))
 # The US and EU builds override the Japanese hashes for 1ST_READ.BIN
 # and the link for src/main.c.
 SUMS       := SHA256SUMS
@@ -1105,6 +1107,9 @@ dc-files:
 ## build a GDI of the port in build/dc/disc/
 dc-disc:
 
+## build a disc with picture timing and display history
+dc-pictures: dc-disc
+
 # HEAD's commit, then a line for each path where the tree differs from it.
 # git status lists the tracked files that differ, but neither it nor git
 # diff sees an edit to a file whose index entry is flagged skip-worktree or
@@ -1166,7 +1171,7 @@ accept:
 		{ echo 'changed  HEAD or the tree, as accept ran' | tee -a build/accept.txt; exit 1; }; \
 	echo "$$sums" | sed 's/^/sum      /' >> build/accept.txt && echo accepted >> build/accept.txt && cat build/accept.txt
 
-.PHONY: all check relink shift offsets test progress lint format review stub-includes source clean help unpack dc dc-check dc-images dc-files dc-disc accept FORCE
+.PHONY: all check relink shift offsets test progress lint format review stub-includes source clean help unpack dc dc-check dc-images dc-files dc-disc dc-pictures accept FORCE
 .DELETE_ON_ERROR:
 
 ifneq ($(stamp_batch),)

@@ -14,6 +14,12 @@
 
 #include "engine/dc/port.h"
 #include "system/frame.h"
+#ifdef PORT_PICTURES
+#include "engine/dc/pictures.h"
+#define PLAN(reason) picture_result((reason), late)
+#else
+#define PLAN(reason) ((void)0)
+#endif
 
 /* syTmrGetCount's counts in a vertical blank, at 1.28 microseconds a count:
  * at 59.94 blanks a second, and at DISPLAY_PAL's 50. every display but
@@ -143,6 +149,9 @@ void present_step(int done, void (*draw)(void))
     unsigned long seed;
     Int pillarbox;
 
+#ifdef PORT_PICTURES
+    picture_step(done, frame_step_count);
+#endif
     if (draw == NULL || frame_interval != HELD_BLANKS) {
         frame.refused = TRUE;
         return;
@@ -192,6 +201,38 @@ static int pvr_fits(Uint32 blank)
     return timed->ta_time <= most && timed->render_time <= most;
 }
 
+#ifdef PORT_PICTURES
+/* A refusal on the second step ends engagement for the next frame.
+ * It cannot take back a picture sent on the first. */
+static enum picture_result disabled(void)
+{
+    if (frame.shown) {
+        return PLAN_SPLIT;
+    }
+    if (!frame.asked || frame.refused) {
+        return PLAN_UNOFFERED;
+    }
+    return frame_render_off == TRUE ? PLAN_RENDER_OFF : PLAN_OFF;
+}
+
+/* Name the first test the frame failed. A second read of the PVR's
+ * times could already describe a different picture. */
+static enum picture_result missed(Uint32 blank, Uint32 draw, Uint32 room,
+                                  int late)
+{
+    if (late) {
+        return PLAN_LATE;
+    }
+    if (frame.first + draw + room > blank) {
+        return PLAN_FIRST;
+    }
+    if (frame.steps - frame.first + draw + room > blank) {
+        return PLAN_SECOND;
+    }
+    return PLAN_PVR;
+}
+#endif
+
 /* engage or end the split by the frame ending, as port.h says. busy is how
  * long the frame ran up to its wait, and overlay how long its end then took
  * to draw pillarbox's bands and the readout, which the first picture draws
@@ -208,14 +249,17 @@ static void split_plan(Uint32 busy, Uint32 overlay, int late)
 
     if (!port_toggles[TOGGLE_FAST] || !frame.asked || frame.refused ||
         frame_render_off == TRUE) {
+        PLAN(disabled());
         engaged = FALSE;
         fit_run = 0;
         return;
     }
     if (frame.count != SPLIT_STEPS) {
+        PLAN(frame.shown ? PLAN_SPLIT : PLAN_OTHER_STEPS);
         return;
     }
     if (engaged) {
+        PLAN(frame.shown ? PLAN_SPLIT : PLAN_UNOFFERED);
         lasted++;
         if (lasted == SETTLE_FRAMES) {
             wait_next = SETTLE_FRAMES;
@@ -235,6 +279,7 @@ static void split_plan(Uint32 busy, Uint32 overlay, int late)
         return;
     }
     if (wait_left > 0) {
+        PLAN(PLAN_RETRY);
         wait_left--;
         fit_run = 0;
         return;
@@ -252,7 +297,9 @@ static void split_plan(Uint32 busy, Uint32 overlay, int late)
             memset(late_at, 0, sizeof(late_at));
             late_slot = 0;
         }
+        PLAN(engaged ? PLAN_ENGAGED : PLAN_WARMING);
     } else {
+        PLAN(missed(blank, draw, room, late));
         fit_run = 0;
     }
 }

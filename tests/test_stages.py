@@ -12,6 +12,15 @@ from support import ROOT, SH4ZAM, compile_host
 from test_kernels import HOST_FLAGS
 
 
+class Sea(unittest.TestCase):
+    def test_both_views_over_a_full_scroll_and_waves_at_a_stopped_clock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / 'sea'
+            compile_host(program, '-std=c89', '-O2', '-fno-strict-aliasing', '-D_builtin_fabsf=__builtin_fabsf',
+                         '-I.', '-Isrc', '-Imodules', 'tests/stages/sea.c', 'src/effect/particle.c', '-lm')
+            subprocess.run([program], check=True)
+
+
 class LandClip(unittest.TestCase):
     """Step Cannon's Core's land blocks in Eggman's and Tails's routes while slot 0 holds no player."""
 

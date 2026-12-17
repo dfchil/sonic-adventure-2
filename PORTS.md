@@ -155,6 +155,8 @@ Array kinds take counts; record kinds take pointer targets in field order (`-` f
 
 Bytes can change owners across states: boot releases `CONFIG_WORK` at `0x8c900000` after reading language and sound settings, allowing the garden to reuse that RAM for the Chao motion archive.
 
+The land builders compare both RAM views in P1 and return the next address in the caller's view. Stages, bosses, the Chao Race and the lobby stop before a model would reach `DEMO_AREA`. The Neutral and Hero Gardens, race entrance and kindergarten can use that space up to `MESSAGE_AREA`. Their maps show the buffer from the first 32-byte boundary after the overlay through the byte before the messages.
+
 ### Drivers' buffers
 
 Disc read buffers reserve whole 2,048-byte sectors, and asynchronous GD reads require 32-byte-aligned destinations. [`tools/dc_loads.py`](tools/dc_loads.py) validates `config/loads.txt` bounds (`make test` checks the tree; `make dc-disc` checks the rebuilt disc's files and refuses publication if any file outgrows its room). To check an extraction without building a disc, run `make build/prskit` and `python3 tools/dc_loads.py DIRECTORY`. [Checked loading](ENGINE.md#checked-loading) covers runtime buffer reuse and overlay hand-off.

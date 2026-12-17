@@ -102,6 +102,29 @@ Start skips movies and most story events, even on first viewing. The hero story'
 
 ## Diagnostics
 
+### Display timing
+
+The readout counts the last picture of a frame before [`frame_wait`](src/system/frame.c) requests it. A split can submit two pictures and still leave the old one on screen. Use `make dc-pictures` to record which ones reach the display. The normal disc omits the recorder.
+
+1. Run `python3 tools/pictures.py --locate build/dc/images/1st_read.elf` on the build you booted. It prints a debugger command to dump the 2,076 bytes of `port_pictures`. Use the CPU's cached view.
+2. Dump the range between interrupts at two checkpoints on the same run. Run `python3 tools/pictures.py --since start.bin end.bin`. A request from before the interval can reach the display inside it.
+3. Run `python3 tools/pictures.py end.bin` for the longest hold run since boot and the last 32 foreground and 64 interrupt events. If a writer stopped mid-update, let it finish and dump again.
+
+To stop recording automatically, write **1** to the first 32-bit word for a late frame, **2** for a hold with a busy tile accelerator or renderer, or **3** for either. Between interrupts, write **4** to freeze or **0** to resume. Leave recording on between checkpoints.
+
+Follow a picture by its request number. A slot can hold several pictures in one trace.
+
+| Event | Meaning |
+|---|---|
+| `step`, `result` | [The presenter](engine/dc/pace.c) counts simulation steps, then records a split or the first reason it kept the frame together. A split can finish late. |
+| `request`, `flip` | Kamui assigns a number at `kmRender`. A flip ends the first or last picture of a frame. |
+| `lists`, `start`, `finish` | The last list arrives, rendering starts and the picture that was rendering at interrupt entry finishes. |
+| `blank`, `hold`, `select` | After field and countdown skips, each check either holds the old picture or selects a slot. Count only selections with a fresh render end. The report separates overflows and recoveries. |
+
+The [interrupt test](tests/port/pictures.c) delivers a blank and render end together. Kamui checks the slot first. Even on the eleventh check, the port waits for the pending end and selects the picture on the next blank. A stalled render still times out.
+
+Age counts ticks from request to selection, about 13,034 per blank at 60 Hz. Keep events within half a timer period of each other. Equal timestamps across histories leave their order unknown. Compare completed selections per blank on the same route with one camera and two. Repeat with the recorder and task page off to check their cost.
+
 ### The readout
 
 The readout chord cycles through four states: pictures per second (top right), the times page, the tasks page, and off; AICAflow builds add a sound page before off ([`readout.c`](engine/dc/readout.c)). The rate averages pictures over at least the last half second (a split frame counts as two pictures; 50 Hz PAL reads 50 at one picture per blank, non-PAL reads 60). A frame running at least a second late restarts the window; shorter stalls count against the rate. The readout stays off during movies and doesn't count their pictures.

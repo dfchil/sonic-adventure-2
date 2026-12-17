@@ -6,10 +6,16 @@
 #include <kamui.h>
 #include <kamui_internal.h>
 #include <sg_xpt.h>
+#ifdef PORT_PICTURES
+#include "engine/dc/pictures.h"
+#endif
 
+/* The host fixture maps these same addresses into RAM. */
+#ifndef REG32
 #define REG32(address) (*(volatile KMUINT32 *)(address))
 /* @hack type: a register read or written as a KMDWORD, where REG32 would do */
 #define REG_LONG(address) (*(volatile KMDWORD *)(address))
+#endif
 
 /* the system bus's interrupt status. a set bit marks an interrupt pending, and
  * writing 1 to the bit clears it */
@@ -66,7 +72,9 @@
 #define CHCR_ENABLE 1
 #define CHCR_TRANSFER_END 2
 #ifdef NONMATCHING
-#define TCNT0 (*(volatile KMDWORD *)0xffd8000c)
+/* Each interrupt needs the timer at the point it measures. REG_LONG
+ * makes the load volatile so GCC cannot reuse an earlier count. */
+#define TCNT0 REG_LONG(0xffd8000c)
 #else
 /* @hack type: TCNT0 read through a plain word, where volatile would do */
 #define TCNT0 (*(KMDWORD *)0xffd8000c)
@@ -162,6 +170,11 @@ static void show_rendered_frame(void)
     for (slot = 0; slot < KMI_FRAME_SLOTS; slot++) {
         if (kmiDeviceExtension.slot_state[slot] == KMI_FRAME_RENDERED ||
             kmiDeviceExtension.slot_state[slot] == KMI_FRAME_OVERFLOW) {
+#ifdef PORT_PICTURES
+            /* SHOWN overwrites the one bit of evidence for an overflow. */
+            int overflow =
+                kmiDeviceExtension.slot_state[slot] == KMI_FRAME_OVERFLOW;
+#endif
             kmiDeviceExtension.slot_state[slot] = KMI_FRAME_SHOWN;
             if (KMI_FLICKER_FREE) {
                 FB_READ_START1 = kmiDeviceExtension.fb_start[0] +
@@ -180,9 +193,17 @@ static void show_rendered_frame(void)
                 FB_READ_CONTROL = kmiDeviceExtension.fb_read_control;
                 kmiDeviceExtension.display_changed = 0;
             }
+#ifdef PORT_PICTURES
+            picture_select(slot, overflow);
+#endif
             break;
         }
     }
+#ifdef PORT_PICTURES
+    if (slot == KMI_FRAME_SLOTS) {
+        picture_hold(HOLD_EMPTY);
+    }
+#endif
 }
 
 /* while common_modifier is set, the common modifier volume goes ahead of
@@ -315,6 +336,9 @@ static void start_render_frame(void)
             kmiDeviceExtension.render_slot = slot;
             render_started = TRUE;
             START_RENDER = START_VALUE;
+#ifdef PORT_PICTURES
+            picture_start(slot, current_field);
+#endif
             break;
         }
     }
@@ -370,11 +394,22 @@ static KMINT32 vsync_wait(void)
         }                                                                      \
     }
 
+#ifdef NONMATCHING
+/* Pass the slot whose end the interrupt already sampled through both
+ * blank checks. A second read of NORMAL_STATUS could see a later end. */
+#define BLANK_PARAMETER KMINT32 ending
+#define BLANK_ARGUMENT ending
+#else
+#define BLANK_PARAMETER void
+#define BLANK_ARGUMENT
+#endif
+
 /* 1 to hold the slots at this blank, and 0 to let them move. a TA transfer is
  * stopped once more than vertex_timeout checks find it running. a render is
- * stopped once more than render_timeout checks find it running. while
- * render_timeout is 0, the first check stops it */
-static KMINT32 frames_busy(void)
+ * stopped once more than render_timeout checks find it running. with
+ * render_timeout at 0, one check is enough. The port treats a pending
+ * end as a completion even at that boundary. */
+static KMINT32 frames_busy(BLANK_PARAMETER)
 {
     KMINT32 slot;
     KMINT32 busy;
@@ -402,6 +437,16 @@ static KMINT32 frames_busy(void)
             continue;
         } else if (!(kmiDeviceExtension.slot_state[slot] & 1)) {
             /* an even state is a stage under way */
+#ifdef NONMATCHING
+            /* Hold the blank until Kamui handles the TSP end below.
+             * A reset here could start a successor that would receive
+             * this slot's end. Keep checking the TA. */
+            if (slot == ending) {
+                slot_busy = 1;
+                busy = 1;
+                continue;
+            }
+#endif
             if (kmiDeviceExtension.render_timeout == 0) {
                 if (kmiDeviceExtension.slot_state[slot] ==
                     KMI_FRAME_RENDERING) {
@@ -450,7 +495,7 @@ static KMINT32 frames_busy(void)
 
 /* returns KMI_FATAL_DMA_QUEUE_FULL where start_ta_frame finds the DMA queue
  * full, and else 0 */
-static KMINT32 handle_vblank(void)
+static KMINT32 handle_vblank(BLANK_PARAMETER)
 {
     NORMAL_STATUS = VBLANK;
     kmiDeviceExtension.callback_pending |= CALLBACK_BIT(VSYNC_CALLBACK);
@@ -462,7 +507,10 @@ static KMINT32 handle_vblank(void)
         current_field = field_toggle;
     }
     if (!vsync_wait()) {
-        if (!frames_busy()) {
+#ifdef PORT_PICTURES
+        Uint32 reason = picture_busy(ending);
+#endif
+        if (!frames_busy(BLANK_ARGUMENT)) {
             show_rendered_frame();
             if (!start_ta_frame()) {
                 return KMI_FATAL_DMA_QUEUE_FULL;
@@ -470,7 +518,20 @@ static KMINT32 handle_vblank(void)
             start_render_frame();
             kmiDeviceExtension.flip_pending = 0;
         }
+#ifdef PORT_PICTURES
+        else {
+            picture_hold(reason);
+        }
+#endif
     }
+#ifdef PORT_PICTURES
+    else {
+        picture_hold((kmiDeviceExtension.display_mode & KMI_INTERLACE) &&
+                             current_field == 1
+                         ? HOLD_FIELD
+                         : HOLD_INTERVAL);
+    }
+#endif
     return 0;
 }
 
@@ -518,6 +579,15 @@ void kmiFinalizeRender(void)
     }
     kmiDeviceExtension.ta_busy = 0;
     kmiIntStatisticData.ta_time = kmiIntStatisticData.ta_start - TCNT0;
+#ifdef PORT_PICTURES
+    /* Leave the cost of recording out of the TA time the split reads. */
+    if (!kmiDeviceExtension.texture_render &&
+        kmiDeviceExtension.slot_state[kmiDeviceExtension.ta_slot] ==
+            KMI_FRAME_TA_DONE) {
+        picture_lists(kmiDeviceExtension.ta_slot,
+                      kmiDeviceExtension.lists_done);
+    }
+#endif
 }
 
 /* grow_ta_area's areas and the bytes it moves an area's limit by. it keeps
@@ -639,8 +709,23 @@ KMINT32 kmiInterruptHandlerSH(void)
     KMDWORD error;
     KMDWORD control;
     status = NORMAL_STATUS;
+#ifdef NONMATCHING
+    /* Only the active display render can be spared a timeout. A texture
+     * end belongs to a different path. */
+    KMINT32 ending = -1;
+    if ((status & RENDER_END) && !kmiDeviceExtension.texture_render) {
+        KMINT32 render = kmiDeviceExtension.render_slot;
+
+        if (kmiDeviceExtension.slot_state[render] == KMI_FRAME_RENDERING) {
+            ending = render;
+        }
+    }
+#endif
     if (status & VBLANK) {
-        HANDLE_EVENT(handle_vblank());
+#ifdef PORT_PICTURES
+        picture_blank(status);
+#endif
+        HANDLE_EVENT(handle_vblank(BLANK_ARGUMENT));
     }
     if (status & HBLANK) {
         NORMAL_STATUS = HBLANK;
@@ -659,6 +744,11 @@ KMINT32 kmiInterruptHandlerSH(void)
         } else {
             kmiDeviceExtension.slot_state[kmiDeviceExtension.render_slot] =
                 KMI_FRAME_RENDERED;
+#ifdef PORT_PICTURES
+            if (ending >= 0) {
+                picture_finish(ending, kmiIntStatisticData.render_time);
+            }
+#endif
         }
         kmiDeviceExtension.callback_pending |=
             CALLBACK_BIT(END_RENDER_CALLBACK);
@@ -708,6 +798,9 @@ KMINT32 kmiInterruptHandlerSH(void)
     if (status & STRIP_OVERRUN) {
         HANDLE_EVENT(strip_overrun());
     }
+#ifdef PORT_PICTURES
+    picture_irq_end();
+#endif
     for (slot = 0; slot < KMI_CALLBACKS; slot++) {
         if (kmiDeviceExtension.callback_pending & CALLBACK_BIT(slot)) {
             kmiDeviceExtension.callback_pending &= ~CALLBACK_BIT(slot);

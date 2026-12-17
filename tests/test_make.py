@@ -117,7 +117,7 @@ def make(root, *args, path=None, timeout=120, uname=LINUX, environ=None):
     to the rules of the host it names, x86-64 Linux by default, whichever
     machine runs it."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', *VARIABLES)}
+           if name not in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'RETRY_WIBO_TIMEOUT', *VARIABLES)}
     env.update(environ or {})
     env['LC_ALL'] = 'C'
     env['PATH'] = os.pathsep.join((uname_for(uname), os.environ['PATH'] if path is None else path))
@@ -331,7 +331,7 @@ class Host(unittest.TestCase):
 
 # the goals a person types and the variables a person sets
 GOALS = {'all', 'check', 'relink', 'shift', 'offsets', 'test', 'lint', 'format', 'review', 'stub-includes',
-         'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'accept'}
+         'progress', 'source', 'clean', 'help', 'dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'dc-pictures', 'accept'}
 VARIABLES = {'V', 'CC', 'PYTHON', 'WIBO', 'R08', 'R11', 'R13', 'R26', 'R32', 'SH_ELF', 'SH4ZAM', 'SOURCE', 'GDI', 'DISC_FILES',
              'REGION', 'HUNG', 'GRACE', 'DC_LTO_JOBS', 'FETCH_TIMEOUT', 'AICAFLOW',
              'AICAFORGE'}
@@ -422,7 +422,7 @@ MATCHING_GOALS = ('all', 'check', 'offsets', 'progress', 'relink', 'shift', 'sou
 NO_SHC = ("the matching build needs Linux on x86, where wibo runs SHC's tools, and this is macOS; "
           'see README.md#build')
 # the port's goals, which build with GCC
-PORT_GOALS = ('dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc')
+PORT_GOALS = ('dc', 'dc-check', 'dc-images', 'dc-files', 'dc-disc', 'dc-pictures')
 # the files lint reads besides the C, each empty
 LINT_INPUTS = {path: '' for path in ('.clang-format', '.clang-tidy', 'compile_flags.txt', 'config/intrinsics.h',
                                      'config/intrinsics_machine.h', 'config/asms.txt')}
@@ -1295,8 +1295,7 @@ echo final-attempt-output
 ''')
             first_run(root / 'tools/wibo-i686')
             # CI sets RETRY_WIBO_TIMEOUT in make's environment
-            with mock.patch.dict(os.environ, {'RETRY_WIBO_TIMEOUT': '1'}):
-                status, output = make(root, obj, 'HUNG=5', 'GRACE=1')
+            status, output = make(root, obj, 'HUNG=5', 'GRACE=1', environ={'RETRY_WIBO_TIMEOUT': '1'})
             self.assertEqual(status, 0, output)
             self.assertEqual((root / 'calls').read_text().splitlines(), ['attempt', 'attempt'])
             self.assertIn('first-attempt-output', (root / (target_log + '.timeout.asmsh.exe')).read_text())
@@ -1316,8 +1315,7 @@ echo final-attempt-output
                                                                   tool: (ROOT / tool).read_text()}) as root:
                 stand_in(root, 'tools/wibo-i686', '#!/bin/sh\necho attempt >> calls\n'
                          + 'echo "' + diagnostic + '" >&2\nexit ' + str(code) + '\n')
-                with mock.patch.dict(os.environ, {'RETRY_WIBO_TIMEOUT': '1'}):
-                    status, output = make(root, obj)
+                status, output = make(root, obj, environ={'RETRY_WIBO_TIMEOUT': '1'})
                 self.assertEqual(status, expected, output)
                 self.assertEqual((root / 'calls').read_text().splitlines(), ['attempt'])
 
@@ -1331,8 +1329,8 @@ echo final-attempt-output
             time.sleep(2)
             survived = (root / 'survived').exists()
         self.assertNotEqual(status, 0, output)
-        for sent in ('TERM', 'KILL'):
-            self.assertIn(f"timeout: sending signal {sent} to command 'tools/wibo-i686'", output)
+        for sent in (r'(TERM|term\(15\))', r'(KILL|kill\(9\))'):
+            self.assertRegex(output, f"timeout: sending signal {sent} to command 'tools/wibo-i686'")
         self.assertFalse(survived)
 
 
