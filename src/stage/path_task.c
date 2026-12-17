@@ -444,6 +444,12 @@ static void path_rail_step(struct task *task)
     Float distance;
     int slot;
 
+#ifdef NONMATCHING
+    /* Neither rail orientation can project onto a path without a segment. */
+    if (path->count < 2 || path->length <= 0.0F) {
+        return;
+    }
+#endif
     if (ptask->mode != PATH_SET_UP) {
         if (njInnerProduct(&ptask->up, &world_gravity) > RAIL_FLIP) {
             ptask->mode = PATH_RAIL_BENEATH;
@@ -496,8 +502,19 @@ static void path_rail_step(struct task *task)
                 if (player->pos.z < ptask->low.z) {
                     continue;
                 }
+#ifdef NONMATCHING
+                /* No projection leaves along untouched and returns zero,
+                 * which would otherwise look like a hit. */
+                along = -1.0F;
                 distance =
                     path_find_nearest(path, &player->pos, &nearest, &along);
+                if (along < 0.0F) {
+                    continue;
+                }
+#else
+                distance =
+                    path_find_nearest(path, &player->pos, &nearest, &along);
+#endif
                 /* @hack spelling: player_records[slot] read again for
                  * stick_lock and ground.below_y, where record, which holds it,
                  * would do */
@@ -577,7 +594,17 @@ static void path_rail_step(struct task *task)
                 head.x -= world_gravity.x * RAIL_HEAD;
                 head.y -= world_gravity.y * RAIL_HEAD;
                 head.z -= world_gravity.z * RAIL_HEAD;
+#ifdef NONMATCHING
+                /* No projection leaves along untouched and returns zero,
+                 * which would otherwise look like a hit. */
+                along = -1.0F;
                 distance = path_find_nearest(path, &head, &nearest, &along);
+                if (along < 0.0F) {
+                    continue;
+                }
+#else
+                distance = path_find_nearest(path, &head, &nearest, &along);
+#endif
                 if (distance > RAIL_REACH) {
                     continue;
                 }

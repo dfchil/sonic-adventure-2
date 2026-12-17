@@ -1134,7 +1134,7 @@ ACCEPT_STATE = git rev-parse --verify HEAD && git status --porcelain --untracked
 ACCEPT_MAKE = $(strip $(MAKE) $(filter -j%,$(MAKEFLAGS)))
 ACCEPT_GATES = lint all check $(foreach g,dc-check dc dc-images dc-files dc-disc,$(call quoted,$g SH_ELF=$(SH_ELF))) \
 	$(call quoted,test SH_ELF=$(SH_ELF) SH4ZAM=tools/sh4zam)
-ACCEPT_UNSET = MAKEFLAGS MFLAGS MAKELEVEL $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v))
+ACCEPT_UNSET = MAKEFLAGS MFLAGS MAKELEVEL AICAFLOW AICAFORGE $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $v)),$v))
 # Pass the disc and its region to each acceptance gate.
 ACCEPT_DISC = $(foreach v,GDI DISC_FILES,$(if $($v),$v=$(call quoted,$($v)))) $(if $(FOREIGN),REGION=$(call quoted,$(FOREIGN)))
 # What the record sums once the gates pass: the manifest, which holds the
@@ -1159,16 +1159,25 @@ accept:
 	commit=$$(echo "$$state" | head -n 1); echo "commit   $$commit" > build/accept.txt || exit 1; \
 	if [ "$$state" != "$$commit" ]; then echo "$$state" | sed '1d; s/^/changed  /' | tee -a build/accept.txt; \
 		echo "build/accept.txt: the tree differs from $$commit"; exit 1; fi; \
+	flow=$(call quoted,$(AICAFLOW)); forge=$(call quoted,$(AICAFORGE)); \
 	for gate in $(ACCEPT_GATES); do \
+		case "$$gate" in dc*|test*) audio="$$flow"; notes="$$forge";; *) audio=; notes=;; esac; \
 		printf '  %-6s %s\n' gate "$(ACCEPT_MAKE) $$gate"; \
 		env $(addprefix -u ,$(ACCEPT_UNSET)) $(ACCEPT_DISC) $(if $(value PYTHON),PYTHON=$(python_cmd)) \
-			$(ACCEPT_MAKE) $$gate; status=$$?; \
+			AICAFLOW="$$audio" AICAFORGE="$$notes" $(ACCEPT_MAKE) $$gate; status=$$?; \
 		echo "gate     $$status  $(ACCEPT_MAKE) $$gate" >> build/accept.txt || exit 1; \
 		[ $$status = 0 ] || exit $$status; \
 	done; \
 	$(ACCEPT_WHOLE) || exit 1; sums=$$(sha256sum $(ACCEPT_SUMS)) || exit 1; \
 	state=$$($(ACCEPT_STATE)) || exit 1; [ "$$state" = "$$commit" ] || \
 		{ echo 'changed  HEAD or the tree, as accept ran' | tee -a build/accept.txt; exit 1; }; \
+	echo "sound    $(if $(AICAFLOW),AICAflow,stock) notes=$(if $(and $(AICAFLOW),$(AICAFORGE),$(DISC_FILES)),converted,$(if $(AICAFLOW),controls,stock))" >> build/accept.txt || exit 1; \
+	for name in AICAFLOW AICAFORGE; do \
+		case $$name in AICAFLOW) dir="$$flow";; *) dir="$$forge";; esac; \
+		[ -n "$$dir" ] || continue; \
+		rev=$$(git -C "$$dir" rev-parse --verify HEAD 2>/dev/null || echo unknown); \
+		printf 'source   %s %s %s\n' "$$name" "$$rev" "$$dir" >> build/accept.txt || exit 1; \
+	done; \
 	echo "$$sums" | sed 's/^/sum      /' >> build/accept.txt && echo accepted >> build/accept.txt && cat build/accept.txt
 
 .PHONY: all check relink shift offsets test progress lint format review stub-includes source clean help unpack dc dc-check dc-images dc-files dc-disc dc-pictures accept FORCE

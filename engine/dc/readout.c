@@ -33,7 +33,7 @@
 #define TASK_NAME_CHARS 18
 #define TASKS_LINES (1 + TASK_DRAWS + TASK_STEPS)
 /* the sound page: the rate, the streams, and AICAflow */
-#define SOUND_LINES 3
+#define SOUND_LINES 4
 /* each of the tasks page's two tables holds TASK_ROWS rows. a task finds its
  * row within TASK_PROBES rows on from its key's slot, or sums into OTHER */
 #define TASK_ROWS 64
@@ -264,6 +264,11 @@ static void sound_write(void)
             (unsigned)at_most(afx_mw_counts.init_ms, 9999),
             (unsigned)at_most(afx_mw_counts.uploads, 999),
             (unsigned)at_most(afx_mw_counts.upload_failures, 999));
+    sprintf(sound_lines[3], "SQF %u/%u BAD %u E%d",
+            (unsigned)at_most(afx_mw_counts.attached, 999),
+            (unsigned)at_most(afx_mw_counts.requested, 999),
+            (unsigned)at_most(afx_mw_counts.bad_files, 999),
+            (int)afx_mw_counts.last_error);
 }
 #endif
 

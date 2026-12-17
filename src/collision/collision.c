@@ -341,6 +341,10 @@ void collision_reset(struct task *task)
     struct collision_hit *end = &collision->hits[COLLISION_HITS];
 
     collision->hit_count = 0;
+#ifdef NONMATCHING
+    /* A side contact need not produce a push or write a new normal. */
+    collision->normal.x = collision->normal.z = 0.0F;
+#endif
     collision->flags &= ~COLLISION_CHECKS_FLAGS;
     collision->own_shape = -1;
     collision->hit_shape = -1;

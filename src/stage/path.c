@@ -219,6 +219,14 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
     Float rest;
     int i;
 
+#ifdef NONMATCHING
+    /* GCC cannot prove each search sets length before use. Reject a
+     * sample with no two ends or no positive period before wrapping. */
+    length = 0.0F;
+    if (path->count < 2 || path->length <= 0.0F) {
+        return FALSE;
+    }
+#endif
     distance = sample->distance;
     switch (path->flags & PATH_CLOSED) {
     case 0:
@@ -230,11 +238,6 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
         sample->distance = float_wrap(distance, path->length);
         break;
     }
-#ifdef NONMATCHING
-    /* this side sets length first, since GCC can't see that each loop below
-     * sets it. path.h requires 2 points, so each loop runs */
-    length = 1.0F;
-#endif
     switch (path->flags & PATH_LAYOUT_BITS) {
     case PATH_LAYOUT_SLOPES: {
         struct path_point ends[2];
@@ -252,12 +255,23 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
         for (i = 0, sum = 0.0F; i < path->count; i++, point++, sum += length) {
             length = point->length;
             if (length == 0.0F) {
+#ifdef NONMATCHING
+                /* A repeated point consumes no distance and has no heading. */
+                continue;
+#else
                 length = 1.0F;
+#endif
             }
             if (distance <= sum + length) {
                 break;
             }
         }
+#ifdef NONMATCHING
+        /* No segment spans this distance. */
+        if (i >= path->count || length == 0.0F) {
+            return FALSE;
+        }
+#endif
         segment_ends(path, i, ends);
 #ifdef NONMATCHING
         /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over
@@ -302,6 +316,12 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
         sample->up.y = njCos(sample->ang_z) * njCos(sample->ang_x);
         sample->up.z = njSin(sample->ang_x);
 #endif
+#ifdef NONMATCHING
+        /* Even a positive stored length can join coincident ends. */
+        if (delta.x == 0.0F && delta.y == 0.0F && delta.z == 0.0F) {
+            return FALSE;
+        }
+#endif
         njUnitVector(&delta);
         sample->ahead = delta;
         break;
@@ -315,12 +335,23 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
         for (i = 0, sum = 0.0F; i < path->count; i++, point++, sum += length) {
             length = point->length;
             if (length == 0.0F) {
+#ifdef NONMATCHING
+                /* A repeated point consumes no distance and has no heading. */
+                continue;
+#else
                 length = 1.0F;
+#endif
             }
             if (distance <= sum + length) {
                 break;
             }
         }
+#ifdef NONMATCHING
+        /* No segment spans this distance. */
+        if (i >= path->count || length == 0.0F) {
+            return FALSE;
+        }
+#endif
         segment_ends(path, i, ends);
 #ifdef NONMATCHING
         /* faster: SH4ZAM multiplies by FSRRA of the divisor's square, 1 over
@@ -348,6 +379,12 @@ Bool path_get_sample(struct path *path, struct path_sample *sample)
         sample->up.y = (ends[0].up.y * part) + (ends[1].up.y * rest);
         sample->up.z = (ends[0].up.z * part) + (ends[1].up.z * rest);
         njUnitVector(&sample->up);
+#ifdef NONMATCHING
+        /* Even a positive stored length can join coincident ends. */
+        if (delta.x == 0.0F && delta.y == 0.0F && delta.z == 0.0F) {
+            return FALSE;
+        }
+#endif
         njUnitVector(&delta);
         sample->ahead = delta;
         sample->slope_x = (Angle)(asinf(sample->point_up.z) * ANGLE_PER_RADIAN);
@@ -381,6 +418,12 @@ Bool path_segment_at(struct path *path, Float distance, unsigned int *index)
         point = path->points;
         for (i = 0, sum = 0.0F; i < count; i++, point++, sum += length) {
             length = point->length;
+#ifdef NONMATCHING
+            /* Skip repeated points as path_get_sample does. */
+            if (length == 0.0F) {
+                continue;
+            }
+#endif
             if (distance <= sum + length) {
                 break;
             }
@@ -390,6 +433,12 @@ Bool path_segment_at(struct path *path, Float distance, unsigned int *index)
         up_point = path->points;
         for (i = 0, sum = 0.0F; i < count; i++, up_point++, sum += length) {
             length = up_point->length;
+#ifdef NONMATCHING
+            /* Skip repeated points as path_get_sample does. */
+            if (length == 0.0F) {
+                continue;
+            }
+#endif
             if (distance <= sum + length) {
                 break;
             }
@@ -463,6 +512,9 @@ static void nearest_measure(struct nearest_search *search)
     Float square;
     Float away;
 
+    if (search->length == 0.0F) {
+        return;
+    }
     segment.px = search->from->x;
     segment.py = search->from->y;
     segment.pz = search->from->z;
@@ -471,9 +523,9 @@ static void nearest_measure(struct nearest_search *search)
     segment.vz = search->to->z - segment.pz;
     square = point_segment_distance2(search->pos, &segment, &on);
     /* A larger square cannot win. A smaller one can still tie. */
-    if (search->start == 0.0F || square < search->best2) {
+    if (search->best_from == NULL || square < search->best2) {
         away = nearest_distance(square);
-        if (search->start == 0.0F || away < search->best) {
+        if (search->best_from == NULL || away < search->best) {
             search->best = away;
             search->best2 = square;
             search->best_start = search->start;
@@ -534,7 +586,8 @@ Float path_find_nearest(struct path *path, NJS_POINT3 *pos, NJS_POINT3 *nearest,
     }
 #ifdef NONMATCHING
     /* With no segment, leave the projected point and distance alone. */
-    if (path->count <= last) {
+    search.best_from = NULL;
+    if (path->count < 2) {
         return 0.0F;
     }
 #endif
@@ -578,6 +631,9 @@ Float path_find_nearest(struct path *path, NJS_POINT3 *pos, NJS_POINT3 *nearest,
         return 0.0F;
     }
 #ifdef NONMATCHING
+    if (search.best_from == NULL) {
+        return 0.0F;
+    }
     /* Only the winning segment needs a distance along it. */
     if (along != NULL) {
         Float square = shz_vec3_distance_sqr(shz_vec3_deref(search.best_from),

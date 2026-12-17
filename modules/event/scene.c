@@ -1,8 +1,5 @@
 #include <ninja.h>
-#ifdef NONMATCHING
-/* Set the four event lights together in each drawer's mode word. */
-#include <nj_light_state.h>
-#endif
+
 #include <nj_motion.h>
 #include <sg_xpt.h>
 #include <shinobi.h>
@@ -567,29 +564,10 @@ static void set_lighting(void)
     }
 void event_select_lights(Uint32 flags)
 {
-#ifdef NONMATCHING
-    /* Ninja gives each light three bits. Only the low bit switches it
-     * on. Leave the point and last bits and both extra lights alone.
-     * Easy and Simple need the same four switches, but the rest of
-     * their mode words can differ. */
-#define SWITCH_BIT(n) (1U << (3 * ((n) - 1)))
-#define SELECT(n) ((flags & EVENT_LIGHT(n)) ? SWITCH_BIT(n) : 0U)
-    Uint32 keep =
-        ~(SWITCH_BIT(1) | SWITCH_BIT(2) | SWITCH_BIT(3) | SWITCH_BIT(4));
-    Uint32 on = SELECT(1) | SELECT(2) | SELECT(3) | SELECT(4);
-    Uint32 *easy = &_nj_cnk_easy_multilight_buffer_mdst_.modes;
-    Uint32 *simple = &_nj_cnk_simple_multilight_buffer_mdst_.modes;
-
-    *easy = (*easy & keep) | on;
-    *simple = (*simple & keep) | on;
-#undef SELECT
-#undef SWITCH_BIT
-#else
     LIGHT_SWITCH(1)
     LIGHT_SWITCH(2)
     LIGHT_SWITCH(3)
     LIGHT_SWITCH(4)
-#endif
 }
 
 static void draw_scenes(void)

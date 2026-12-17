@@ -29,8 +29,11 @@ struct afx_sfx_counts {
     uint32_t flows; /* the flows of the attached program banks */
     /* splits that can't play: a sample outside its bank, or no flow */
     uint32_t bad_splits;
+    uint32_t partial_banks;
 };
 extern struct afx_sfx_counts afx_sfx_counts;
+void afx_sfx_limit(uint32_t channels);
+int afx_sfx_room(uint32_t channels);
 
 /* program bank number, size bytes at data, which asset holds in sound
  * memory, in place of the one there was. asset must stay until the bank is

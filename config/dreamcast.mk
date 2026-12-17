@@ -50,6 +50,9 @@ DC_ADDED += $(addprefix mcwarn:,$(dc_crash_sources))
 # (engine/dc/aicaflow/aicaflow_sound.h)
 ifneq ($(AICAFLOW),)
 GCC_TARGET += -DAICAFLOW_SOUND
+ifneq ($(and $(AICAFORGE),$(strip $(DISC_FILES))),)
+GCC_TARGET += -DAICAFORGE_NOTES
+endif
 endif
 
 # Downloaded kart models are checked against the SimpleDraw chunk format.

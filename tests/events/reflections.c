@@ -1,6 +1,7 @@
 /* The two scene walks share a mirror table. Even entities that never
  * reach a mirror can change the lights or the current motion. */
 #include <assert.h>
+#include <nj_light_state.h>
 #include "event/scene.c"
 
 struct nj_multilight_parameters _nj_cnk_easy_multilight_buffer_mdst_;

@@ -37,7 +37,9 @@
 #include <engine/dc/aicaflow/aicaflow_sound.h>
 
 #include <aicaflow/stream.h>
+#include <platform_shim.h>
 
+#include <machine.h>
 #include <mw_sdsb.h>
 #include <sg_xpt.h>
 #include <shinobi.h>
@@ -91,8 +93,6 @@ struct afx_mw_sb {
     Bool resyncing;
     afx_stream_t *stream;
     /* the open stream's channels and rate */
-    Sint32 stream_chan;
-    Sint32 stream_rate;
     /* the stream's underruns counted so far */
     Uint32 underruns_seen;
     /* the level last given the stream: its volume less the master
@@ -106,6 +106,14 @@ struct afx_mw_sb {
     volatile Bool live;
     /* afx_mw_server's: TRUE from afx_stream_start until afx_stream_stop */
     Bool started;
+    volatile Uint32 request;
+    Uint32 attempts;
+    /* A movie must still drain its decoded audio if the driver can't play it.
+     */
+    Bool silent;
+    Uint32 silent_at;
+    Uint32 silent_frames;
+    Uint32 fraction;
 };
 
 static struct afx_mw_sb sound_buffers[MW_SB_NUM];
@@ -186,14 +194,18 @@ static void resync(struct afx_mw_sb *sb)
     if (!sb->resyncing) {
         return;
     }
-    sb->resyncing = FALSE;
     if ((Sint32)(sb->resync - sb->sent) <= 0) {
+        sb->resyncing = FALSE;
         return;
     }
     for (i = 0; i < sb->num_chan; i++) {
-        if ((Sint32)(sb->written[i] - sb->resync) < 0) {
+        if ((Sint32)(sb->written[i] - sb->resync) <= 0) {
             return;
         }
+    }
+    sb->resyncing = FALSE;
+    if ((Sint32)(sb->resync - played(sb)) > 0) {
+        return;
     }
     afx_mw_counts.gaps++;
     sb->sent = sb->resync;
@@ -259,7 +271,20 @@ static void sb_close_port(void *mwsnd)
 
 static void sb_play(void *mwsnd)
 {
-    ((struct afx_mw_sb *)mwsnd)->want_play = TRUE;
+    struct afx_mw_sb *sb = mwsnd;
+    Sint32 i;
+    Sint32 mask = held();
+
+    sb->request++;
+    sb->attempts = 0;
+    sb->live = sb->playing = sb->silent = FALSE;
+    sb->resyncing = FALSE;
+    sb->sent = 0;
+    for (i = 0; i < sb->num_chan; i++) {
+        sb->written[i] = sb->end[i];
+    }
+    sb->want_play = TRUE;
+    set_imask(mask);
 }
 
 /* the position goes to 0, as the hardware's did, and the interrupt writes
@@ -303,6 +328,14 @@ static Sint32 sb_get_play_pos(void *mwsnd, Sint32 ch)
     (void)ch;
     if (!sb->playing) {
         return 0;
+    }
+    if (sb->silent) {
+        Uint32 now = (Uint32)afx_host_timer_ms_gettime64();
+        Uint32 elapsed = (now - sb->silent_at) * sb->sfreq + sb->fraction;
+        sb->silent_at = now;
+        sb->fraction = elapsed % 1000;
+        sb->silent_frames += elapsed / 1000;
+        return ring_index((Sint32)sb->silent_frames);
     }
     return ring_index((Sint32)played(sb));
 }
@@ -410,7 +443,7 @@ static void sb_trns(void *mwsnd, Sint32 ch, Sint32 ofs, void *src, Sint32 nsmpl)
     }
     memcpy(&sb->ring[ch][ofs], src, (size_t)nsmpl * sizeof(Sint16));
     sb->end[ch] = ofs + nsmpl;
-    if (!sb->live) {
+    if (!sb->want_play || sb->silent) {
         return;
     }
     expected = ring_index((Sint32)sb->written[ch]);
@@ -419,14 +452,13 @@ static void sb_trns(void *mwsnd, Sint32 ch, Sint32 ofs, void *src, Sint32 nsmpl)
         sb->written[ch] += ring_index(ofs - expected);
         /* the renderer ran dry and moved on to the play position: the
          * stream goes on from this write */
-        if ((Sint32)(sb->written[ch] - played(sb)) <= 0 &&
-            (!sb->resyncing || (Sint32)(sb->written[ch] - sb->resync) < 0)) {
+        if (!sb->resyncing || (Sint32)(sb->written[ch] - sb->resync) < 0) {
             sb->resync = sb->written[ch];
             sb->resyncing = TRUE;
         }
     }
     sb->written[ch] += nsmpl;
-    if (ch == sb->num_chan - 1) {
+    if (sb->live) {
         resync(sb);
         send(sb);
     }
@@ -463,26 +495,26 @@ static void rotate(struct afx_mw_sb *sb, Sint32 from)
     }
 }
 
-/* as mw_sdsb.c's: rotate the rings to start at nsmpl rounded up to a block,
- * give the rounded count in *adjusted, and return what the rounding added.
- * the renderer calls it with play off, its read position in nsmpl, and its
- * write position then moves back by *adjusted, as each channel's end does.
- * mw_rna.c's mwRnaAdjustBuf calls it only with data in the rings, so an end
- * that meets an unrounded from ends a full ring, not an empty one */
+/* mwRnaAdjustBuf supplies the occupied length, including flushed silence.
+ * A modular write cursor alone can't distinguish a full ring from an empty one.
+ */
 static Sint32 sb_adjst_buf_pause(void *mwsnd, Sint32 nsmpl, Sint32 *adjusted)
 {
     struct afx_mw_sb *sb = mwsnd;
     Sint32 rest = (BLOCK_SAMPLES - nsmpl % BLOCK_SAMPLES) % BLOCK_SAMPLES;
-    Sint32 from = ring_index(nsmpl + rest);
+    Sint32 count = *adjusted;
     Sint32 i;
 
-    rotate(sb, from);
-    for (i = 0; i < sb->num_chan; i++) {
-        Sint32 end = ring_index(sb->end[i] - from);
-
-        sb->end[i] = end == 0 && rest == 0 ? RING_SAMPLES : end;
+    if (rest > count) {
+        rest = count;
     }
     *adjusted = nsmpl + rest;
+    if (count > rest) {
+        rotate(sb, ring_index(*adjusted));
+    }
+    for (i = 0; i < sb->num_chan; i++) {
+        sb->end[i] = count - rest;
+    }
     return rest;
 }
 
@@ -544,32 +576,16 @@ static void close_stream(struct afx_mw_sb *sb)
     sb->started = FALSE;
 }
 
-/* open a stream for sb's channels and rate, unless the open one has them */
-static Bool open_stream(struct afx_mw_sb *sb)
+static int open_stream(struct afx_mw_sb *sb)
 {
-    afx_stream_config_t config;
-
-    if (sb->stream != NULL && sb->stream_chan == sb->num_chan &&
-        sb->stream_rate == sb->sfreq) {
-        return TRUE;
-    }
-    close_stream(sb);
-    memset(&config, 0, sizeof(config));
+    afx_stream_config_t config = {0};
     config.channels = (uint32_t)sb->num_chan;
     config.rate_hz = (uint32_t)sb->sfreq;
     config.format = AFX_STREAM_PCM16;
     config.ring_frames = STREAM_FRAMES;
-    if (afx_stream_open(&config, &sb->stream) != 0) {
-        sb->stream = NULL;
-        afx_mw_counts.refused++;
-        return FALSE;
-    }
-    sb->stream_chan = sb->num_chan;
-    sb->stream_rate = sb->sfreq;
     sb->underruns_seen = 0;
-    /* a level the stream can't have, so the first pass sets it */
-    sb->stream_vol = 1;
-    return TRUE;
+    sb->stream_vol = 0;
+    return afx_stream_open(&config, &sb->stream);
 }
 
 /* give the stream sb's volume less the master volume's fall, where it
@@ -589,38 +605,49 @@ static void set_level(struct afx_mw_sb *sb)
     }
 }
 
-/* start the stream with what the rings hold from offset 0, as a play of the
- * hardware's ring did */
+/* The driver ignores a failed gain command during activation. Start muted
+ * requests on a silent ring and hold their PCM until the live gain sticks. */
 static void start(struct afx_mw_sb *sb)
 {
+    Uint32 request = sb->request;
     Sint32 mask;
-    Sint32 i;
+    int error = open_stream(sb);
 
-    if (sb->sfreq <= 0 || !open_stream(sb)) {
-        return;
+    if (!error) {
+        mask = held();
+        if (request == sb->request && sb->want_play &&
+            gain_of(sb->vol - master_down)) {
+            send(sb);
+        }
+        set_imask(mask);
+        error = afx_stream_start(sb->stream);
     }
-    set_level(sb);
-    mask = held();
-    for (i = 0; i < sb->num_chan; i++) {
-        sb->written[i] = sb->end[i];
-    }
-    sb->sent = 0;
-    sb->resyncing = FALSE;
-    send(sb);
-    set_imask(mask);
-    if (afx_stream_start(sb->stream) != 0) {
-        /* drop what was sent, which the next start sends again */
-        afx_stream_stop(sb->stream);
+    if (error) {
+        afx_mw_counts.last_error = error;
         afx_mw_counts.refused++;
+        close_stream(sb);
+    }
+    mask = held();
+    if (request != sb->request || !sb->want_play) {
+        set_imask(mask);
+        close_stream(sb);
         return;
     }
-    sb->started = TRUE;
-    mask = held();
-    if (sb->want_play) {
-        sb->playing = TRUE;
-        sb->live = TRUE;
-        send(sb);
+    if (error) {
+        sb->sent = 0;
+        if ((error == -AFX_NO_CHANNELS || error == -AFX_NO_FLOW_SLOTS ||
+             error == -AFX_IPC_FULL || error == -AFX_BUSY) &&
+            ++sb->attempts < 8) {
+            set_imask(mask);
+            return;
+        }
+        sb->silent = TRUE;
+        sb->fraction = sb->silent_frames = 0;
+        sb->silent_at = (Uint32)afx_host_timer_ms_gettime64();
+    } else {
+        sb->started = TRUE;
     }
+    sb->playing = TRUE;
     set_imask(mask);
 }
 
@@ -630,37 +657,37 @@ void afx_mw_master(int level)
         level == 0 ? -MW_SB_VOL_MIN : MASTER_STEP * (MASTER_MOST - level);
 }
 
-/* the main loop's part, once a frame: close the streams of closed buffers,
- * start and stop the streams as the renderer asked, keep their levels, and
- * move staged data on */
-void afx_mw_server(void)
+/* Close waits for the stream's DMA. Drain in the foreground before shutting
+ * down the driver, without servicing unrelated play requests. */
+void afx_mw_drain(void)
 {
-    Uint32 underruns;
-    Sint32 mask;
     Sint32 i;
-    Sint32 ch;
-
     for (i = 0; i < MW_SB_NUM; i++) {
         struct afx_mw_sb *sb = &sound_buffers[i];
-
-        if (!sb->used) {
-            continue;
-        }
         if (sb->closed) {
+            Sint32 ch;
             close_stream(sb);
-            for (ch = 0; ch < MW_SB_CHAN_MAX; ch++) {
-                if (sb->ring[ch] != NULL) {
-                    syFree(sb->ring[ch]);
-                }
+            for (ch = 0; ch < sb->max_chan; ch++) {
+                syFree(sb->ring[ch]);
             }
             memset(sb, 0, sizeof(*sb));
-            continue;
         }
+    }
+}
+
+void afx_mw_server(void)
+{
+    Sint32 i;
+
+    afx_mw_drain();
+    for (i = 0; i < MW_SB_NUM; i++) {
+        struct afx_mw_sb *sb = &sound_buffers[i];
+        Uint32 underruns;
+        Sint32 mask;
         if (sb->started && !sb->playing) {
-            afx_stream_stop(sb->stream);
-            sb->started = FALSE;
+            close_stream(sb);
         }
-        if (!sb->started && sb->want_play) {
+        if (!sb->started && sb->want_play && !sb->silent && sb->sfreq > 0) {
             start(sb);
         }
         if (!sb->started) {
@@ -668,9 +695,13 @@ void afx_mw_server(void)
         }
         set_level(sb);
         mask = held();
-        if (sb->want_play) {
-            sb->live = TRUE;
-            send(sb);
+        if (sb->playing) {
+            sb->live = sb->stream_vol == sb->vol - master_down ||
+                       gain_of(sb->vol - master_down) != 0 || sb->sent != 0;
+            if (sb->live) {
+                resync(sb);
+                send(sb);
+            }
             afx_stream_poll(sb->stream);
             underruns = afx_stream_underruns(sb->stream);
             afx_mw_counts.underruns += underruns - sb->underruns_seen;

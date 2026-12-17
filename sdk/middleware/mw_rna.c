@@ -815,6 +815,28 @@ void mwRnaAdjustBuf(ADXRNA rna)
         }
         rna->copying = FALSE;
     }
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+    if (mwg_sndlib_vtbl == afx_mw_sound_library()) {
+        /* Keep decoded audio and any trailing silence in the same coordinates.
+         * Supply the occupied length even at a block boundary or on empty. */
+        adjusted = rna->ndata + rna->nflsh;
+        dropped =
+            rna->snd->vtbl->adjst_buf_pause(rna->snd, rna->rdpos, &adjusted);
+        if (dropped > rna->ndata) {
+            rna->nflsh -= dropped - rna->ndata;
+            rna->ndata = 0;
+        } else {
+            rna->ndata -= dropped;
+        }
+        rna->rdpos = 0;
+        rna->wrpos = rna->ndata % rna->bufsize;
+        rna->flshpos = (rna->ndata + rna->nflsh) % rna->bufsize;
+        mwRnaUnlockCs(&mask);
+        return;
+    }
+#endif
+#endif
     /* @hack spelling: an empty branch for rdpos 0, where rdpos != 0 in the
      * test would do */
     if (rna->rdpos == 0) {

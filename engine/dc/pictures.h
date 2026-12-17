@@ -78,6 +78,7 @@ extern volatile struct picture_history port_pictures;
 void picture_step(Uint32 done, Uint32 total);
 void picture_result(enum picture_result result, int late);
 void picture_request(Uint32 slot);
+void picture_overflow(Uint32 slot);
 void picture_flip(Uint32 slot);
 
 /* Interrupt. Each blank has one outcome, including a deliberate skip

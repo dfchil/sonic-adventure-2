@@ -82,6 +82,11 @@ void *fake_syMalloc(size_t size)
     return aligned_alloc(32, (size + 31) & ~(size_t)31);
 }
 
+void syFree(void *ptr)
+{
+    free(ptr);
+}
+
 void *syMalloc(Uint32 size)
 {
     return fake_syMalloc(size);

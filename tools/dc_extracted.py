@@ -40,6 +40,8 @@ def verify_track(directory, extents, expected, bootstrap):
 def additions_of(directory, catalog):
     """The files under directory, each by its path there, which is its path on the disc, as a dict of those paths to
     the files. Each must be a disc path none of catalog's names is, whatever their case."""
+    if not directory.is_dir():
+        raise ValueError(f'{directory}: missing additions directory')
     held = {name.upper() for name in catalog}
     added = {}
     for path in sorted(directory.rglob('*')):
@@ -119,8 +121,13 @@ def main(argv=None):
     parser.add_argument('--region', default=regions.DEFAULT, help="the release the extraction is of, jp unless given")
     parser.add_argument('--additions', type=Path,
                         help='a directory of files the disc holds beside its own, each at its path there')
+    parser.add_argument('--inventory', type=Path, help='expected contents of the additions directory')
     args = parser.parse_args(argv)
     try:
+        if args.inventory:
+            from sequence_flows import inventory as flow_inventory
+            if not args.additions or flow_inventory(args.additions) != args.inventory.read_bytes():
+                raise ValueError(f'{args.inventory}: sequence files changed or missing, remove this inventory to rebuild')
         build(args.manifest, args.directory, args.output, args.region, args.additions)
     except (OSError, ValueError) as error:
         fail(error)

@@ -3554,10 +3554,16 @@ class NinjaFraction(unittest.TestCase):
                     machine.stubs[names['_modff']] = lambda cpu: calls.append((cpu.front[4], cpu.r[4]))
                     machine.run(names['njFraction'], floats=[word])
                     self.assertEqual(calls, [(word, whole)])
+                def modff(cpu):
+                    fraction, integral = math.modf(float_of(cpu.front[4]))
+                    cpu.store(cpu.r[4], bits(integral))
+                    cpu.front[0] = bits(fraction)
+
                 for word in self.cases():
                     machine = Machine(None)
                     machine.code, machine.memory = code, dict(memory)
                     machine.r[15] = STACK
+                    machine.stubs[names['_modff']] = modff
                     machine.run(names['njFraction'], floats=[word])
                     sign = word & 0x80000000
                     if (word & 0x7fffffff) >= 0x4b000000:

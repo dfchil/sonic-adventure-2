@@ -64,10 +64,10 @@ static Sint32 decode_mono(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
             break;
         }
     }
-    st[0] = (float)(dly[0] << ADX_FRAC_BITS);
-    st[1] = (float)(dly[1] << ADX_FRAC_BITS);
-    st[2] = (float)(k0 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
-    st[3] = (float)(k1 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    st[0] = (float)dly[0] * ADX_SAMPLE_UNIT;
+    st[1] = (float)dly[1] * ADX_SAMPLE_UNIT;
+    st[2] = (float)k0 * (1.0F / (float)(1 << ADX_COEF_BITS));
+    st[3] = (float)k1 * (1.0F / (float)(1 << ADX_COEF_BITS));
     afx_adx_sh4_mono(ibuf, blk, obuf, st, BLK_BYTES);
     if (blk < nblk) {
         return blk;
@@ -96,12 +96,12 @@ static Sint32 decode_ste(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
             break;
         }
     }
-    st[0] = (float)(dlyl[0] << ADX_FRAC_BITS);
-    st[1] = (float)(dlyl[1] << ADX_FRAC_BITS);
-    st[2] = (float)(dlyr[0] << ADX_FRAC_BITS);
-    st[3] = (float)(dlyr[1] << ADX_FRAC_BITS);
-    st[4] = (float)(k0 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
-    st[5] = (float)(k1 << (ADX_FRAC_BITS - ADX_COEF_BITS)) / ADX_SAMPLE_UNIT;
+    st[0] = (float)dlyl[0] * ADX_SAMPLE_UNIT;
+    st[1] = (float)dlyl[1] * ADX_SAMPLE_UNIT;
+    st[2] = (float)dlyr[0] * ADX_SAMPLE_UNIT;
+    st[3] = (float)dlyr[1] * ADX_SAMPLE_UNIT;
+    st[4] = (float)k0 * (1.0F / (float)(1 << ADX_COEF_BITS));
+    st[5] = (float)k1 * (1.0F / (float)(1 << ADX_COEF_BITS));
     afx_adx_sh4_stereo(ibuf, pair, obufl, obufr, st);
     if (pair < npairs) {
         /* the C returns at a header that ends the data, and keeps dlyl and
@@ -132,7 +132,7 @@ Sint32 ADX_DecodeMonoFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obuf, Sint16 *dly,
 #ifdef NONMATCHING
 #ifdef ADX_ASSEMBLY
     /* this side decodes in assembly where obuf starts on a longword */
-    if (((Uint32)obuf & 3) == 0) {
+    if (((Uint32)ibuf & 1) == 0 && ((Uint32)obuf & 3) == 0) {
         return decode_mono(ibuf, nblk, obuf, dly, k0, k1);
     }
 #endif
@@ -245,7 +245,8 @@ Sint32 ADX_DecodeSteFloat(Sint8 *ibuf, Sint32 nblk, Sint16 *obufl, Sint16 *dlyl,
 #ifdef ADX_ASSEMBLY
     /* this side decodes in assembly where both outputs start on a cache
      * line */
-    if ((((Uint32)obufl | (Uint32)obufr) & (CACHE_LINE - 1)) == 0) {
+    if (((Uint32)ibuf & 1) == 0 &&
+        (((Uint32)obufl | (Uint32)obufr) & (CACHE_LINE - 1)) == 0) {
         return decode_ste(ibuf, nblk, obufl, dlyl, obufr, dlyr, k0, k1);
     }
 #endif

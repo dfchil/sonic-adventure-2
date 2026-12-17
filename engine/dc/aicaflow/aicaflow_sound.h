@@ -21,11 +21,16 @@ struct mw_sblib_vtbl;
 struct afx_mw_counts {
     Uint32 init_ms; /* how long AICAflow took to start */
     Uint32 refused; /* stream calls that failed */
+    Sint32 last_error; /* most recent stream startup error */
     Uint32 skips; /* writes not where the renderer's last one ended */
     /* times a stream went on from the renderer's write, past what it had
      * played, after the renderer ran dry */
     Uint32 gaps;
     Uint32 underruns; /* times a stream played past its data */
+    Uint32 requested;
+    Uint32 attached;
+    Uint32 failed;
+    Uint32 bad_files;
     Uint32 uploads; /* banks uploaded to sound memory */
     Uint32 upload_failures; /* banks that found no room or failed */
 };
@@ -39,9 +44,12 @@ struct mw_sblib_vtbl *afx_mw_sound_library(void);
 void afx_mw_master(int level);
 /* the sound buffers' part of aicaflow_sound_frame */
 void afx_mw_server(void);
+void afx_mw_drain(void);
 /* the main loop's part, once a frame, outside any interrupt: AICAflow's
  * reports, and the streams' starts, stops, levels and staged data */
 void aicaflow_sound_frame(void);
+void afx_movie_blank(void);
+void afx_movie_drain(void);
 /* mark the frame's aicaflow_sound_frame due, as frame_wait starts, after the
  * game's sound calls for the frame */
 void aicaflow_sound_due(void);
@@ -55,7 +63,7 @@ void aicaflow_sound_wait(void);
 /* upload the flows of a sound file's sequences, from the flow file of size
  * bytes at data that dc.mk converts beside it (sequences.h), once the file's
  * banks are downloaded */
-void aicaflow_sound_flows(const void *data, Sint32 size);
+int aicaflow_sound_flows(const void *data, Sint32 size);
 
 SDE_ERR afx_sdLibInit(void *wrk_ptr, Sint32 mem_blk_handle_max,
                       Sint32 reserved);
@@ -82,8 +90,8 @@ SDE_ERR afx_sdMidiPause(SDMIDI handle);
 SDE_ERR afx_sdMidiContinue(SDMIDI handle);
 SDE_ERR afx_sdMidiResetAllPrm(void);
 SDE_ERR afx_sdMidiGetStat(SDMIDI handle, SDS_MIDI_STAT *midi_stat);
-SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr,
-                         const Uint8 status, ...);
+SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr, int status,
+                         ...);
 SDE_ERR afx_sdMidiSendMes(SDMIDI handle, const SDS_MIDI_MES *midi_mes_ptr,
                           const Sint8 priority);
 SDE_ERR afx_sdMidiSetVol(SDMIDI handle, const Sint8 vol,

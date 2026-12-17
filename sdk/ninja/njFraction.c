@@ -10,41 +10,12 @@ Float FracInt;
 #include <ninja.h>
 
 #ifdef NONMATCHING
-#include <float_bits.h>
+/* Call the same split directly and preserve both signs of zero. */
 #include <mathf.h>
 
-/* Split the value once for both results. Below one, the integer part
- * is signed zero. From 2^23 up every finite float is already integral. */
 Float njFraction(Float n)
 {
-    union float_constant part;
-    Uint32 magnitude;
-    Uint32 sign;
-
-    part.value = n;
-    sign = part.bits & FLOAT_SIGN;
-    magnitude = part.bits & ~FLOAT_SIGN;
-    if (magnitude < (FLOAT_BIAS << FLOAT_FRACTION_BITS)) {
-        part.bits = sign;
-        FracInt = part.value;
-        return n;
-    }
-    if (magnitude >= WHOLE_EXPONENT) {
-        /* Infinity leaves a signed zero too. Preserve modff's handling
-         * of NaNs, including its write to errno. */
-        if (magnitude > FLOAT_EXPONENT) {
-            return modff(n, &FracInt);
-        }
-        FracInt = n;
-        part.bits = sign;
-    } else {
-        /* The conversion fits, and a nonzero integer keeps its sign.
-         * Put the sign back on a zero remainder under -ffast-math. */
-        FracInt = (Float)(Sint32)n;
-        part.value = n - FracInt;
-        part.bits |= sign;
-    }
-    return part.value;
+    return modff(n, &FracInt);
 }
 #else
 /* clang-format off */

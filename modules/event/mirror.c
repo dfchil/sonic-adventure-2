@@ -27,13 +27,10 @@ Bool event_motion_position(NJS_MOTION *motion, int frame, NJS_POINT3 *pos)
         }
         if (((NJS_MDATA1 *)motion->mdata)->p[0]) {
 #ifdef NONMATCHING
-            /* Leave Ninja where a root lookup would. The key search
-             * starts after njGetCnkMotionTranslate takes the entry.
-             * Linear interpolation writes only the caller's point,
-             * and the current matrix stays fixed throughout. */
+            /* Keep the motion cursor in sync for a skipped reflection. */
             if (pos == NULL) {
                 njSetCnkCurrentMotion(motion, frame);
-                TAKE_MOTION_ENTRY(_nj_motion_data_info_.mdata)
+                njGetCnkMotionTranslate(NULL, 0);
                 return TRUE;
             }
 #endif

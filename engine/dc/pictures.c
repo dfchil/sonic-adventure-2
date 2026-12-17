@@ -15,9 +15,19 @@ __attribute__((used, externally_visible))
 #endif
 volatile struct picture_history port_pictures;
 
-/* Keep identities alive across a freeze. A picture already in flight
- * can reach the screen after recording resumes. Only the foreground
- * writes the request numbers. The interrupt owns the finish marks. */
+/* One capture covers one continuous interval. A debugger clearing the
+ * control word after a stop must not join two different intervals. */
+static volatile int capture_ended;
+static volatile int failed[KMI_FRAME_SLOTS];
+
+static int recording(void)
+{
+    if (port_pictures.control == PICTURE_FROZEN) {
+        capture_ended = TRUE;
+    }
+    return !capture_ended;
+}
+
 static Uint32 steps, requests;
 static int middle;
 static volatile Uint32 pictures[KMI_FRAME_SLOTS];
@@ -59,7 +69,7 @@ void picture_step(Uint32 done, Uint32 total)
 {
     steps++;
     middle = done == 1;
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.steps++;
         MAIN(PICTURE_STEP, steps, done | (total << 8));
     }
@@ -68,7 +78,7 @@ void picture_step(Uint32 done, Uint32 total)
 void picture_result(enum picture_result result, int late)
 {
     middle = FALSE;
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.frames++;
         port_pictures.results[result]++;
         if (result == PLAN_SPLIT) {
@@ -79,6 +89,7 @@ void picture_result(enum picture_result result, int late)
         }
         MAIN(PICTURE_RESULT, steps, result | ((Uint32)late << 8));
         if (late > 0 && (port_pictures.control & PICTURE_ON_LATE)) {
+            capture_ended = TRUE;
             port_pictures.control = PICTURE_FROZEN;
         }
     }
@@ -86,16 +97,22 @@ void picture_result(enum picture_result result, int late)
 
 void picture_request(Uint32 slot)
 {
+    failed[slot] = FALSE;
     pictures[slot] = ++requests;
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.requests++;
         MAIN(AT_SLOT(PICTURE_REQUEST, slot), requests, steps);
     }
 }
 
+void picture_overflow(Uint32 slot)
+{
+    failed[slot] = TRUE;
+}
+
 void picture_flip(Uint32 slot)
 {
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.flips++;
         MAIN(AT_SLOT(PICTURE_FLIP, slot), pictures[slot], middle);
     }
@@ -103,7 +120,7 @@ void picture_flip(Uint32 slot)
 
 void picture_blank(Uint32 pending)
 {
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.blanks++;
         IRQ(PICTURE_BLANK, selected, pending);
     } else {
@@ -152,7 +169,7 @@ void picture_hold(Uint32 reason)
 {
     Uint32 kind = reason & 255;
 
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.holds[kind]++;
         if (kind != HOLD_FIELD && kind != HOLD_INTERVAL) {
             if (++held > port_pictures.longest) {
@@ -176,8 +193,8 @@ void picture_select(Uint32 slot, int overflow)
     selected = pictures[slot];
     finished[slot] = 0;
     held = 0;
-    if (port_pictures.control != PICTURE_FROZEN) {
-        if (overflow) {
+    if (recording()) {
+        if (overflow || failed[slot]) {
             port_pictures.overflows++;
             kind = 1;
         } else if (selected == 0 || completed != selected) {
@@ -193,7 +210,7 @@ void picture_select(Uint32 slot, int overflow)
 
 void picture_lists(Uint32 slot, Uint32 lists)
 {
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.lists++;
         IRQ(AT_SLOT(PICTURE_LISTS, slot), pictures[slot], lists);
     }
@@ -201,7 +218,7 @@ void picture_lists(Uint32 slot, Uint32 lists)
 
 void picture_start(Uint32 slot, Uint32 field)
 {
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.starts++;
         IRQ(AT_SLOT(PICTURE_START, slot), pictures[slot], field);
     }
@@ -210,7 +227,7 @@ void picture_start(Uint32 slot, Uint32 field)
 void picture_finish(Uint32 slot, Uint32 duration)
 {
     finished[slot] = pictures[slot];
-    if (port_pictures.control != PICTURE_FROZEN) {
+    if (recording()) {
         port_pictures.finishes++;
         IRQ(AT_SLOT(PICTURE_FINISH, slot), finished[slot], duration);
     }
@@ -221,6 +238,7 @@ void picture_irq_end(void)
 {
     if (stop) {
         stop = FALSE;
+        capture_ended = TRUE;
         port_pictures.control = PICTURE_FROZEN;
     }
 }

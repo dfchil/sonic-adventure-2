@@ -93,16 +93,18 @@ Uint32 ADXT_IdleRoomMicro(void)
 
 void ADXT_ExecIdleServer(void)
 {
-    Sint32 blank = BLANKS;
+    Sint32 blank;
 
-    if (adxt_chain == 0 || adxt_covered > blank ||
+    ADXCRS_Lock();
+    blank = BLANKS;
+    if (adxt_chain == 0 || adxt_idle || adxt_covered > blank ||
         ADXT_IdleRoomMicro() < IDLE_ROOM_MICRO) {
+        ADXCRS_Unlock();
         return;
     }
     adxt_idle = TRUE;
-    /* a blank between the read of the count and here ran its own pass, and
-     * this one covers the blank after that */
-    adxt_covered = BLANKS + 1;
+    adxt_covered = blank + 1;
+    ADXCRS_Unlock();
     ADXT_ExecServer();
     adxt_idle = FALSE;
 }
@@ -117,7 +119,9 @@ void ADXT_VsyncProc(void)
      * long the frame has left */
     Uint32 now = syTmrGetCount();
 
-    adxt_blank_period = syTmrDiffCount(adxt_blank_at, now);
+    if (adxt_vsync_cnt != 0) {
+        adxt_blank_period = syTmrDiffCount(adxt_blank_at, now);
+    }
     adxt_blank_at = now;
 #endif
 #endif
@@ -167,6 +171,8 @@ void ADXT_Init(void)
          * covered: one left from before would hold the interrupt's passes
          * off until the new count reached it */
         adxt_covered = 0;
+        adxt_idle = FALSE;
+        adxt_blank_at = adxt_blank_period = 0;
 #endif
 #endif
         ADXCRS_Unlock();

@@ -1,15 +1,14 @@
 """AICAflow's decoding of ADX in SH-4 assembly beside the C it stands in for. In dc.mk's AICAFLOW builds,
-sdk/sofdec/adx_dcd3.c's port decodes in AICAflow's driver/sh4/src/adx_sh4.s where its outputs start where the assembly
+sdk/sofdec/adx_dcd3.c's port decodes in AICAflow's driver/sh4/src/adx_sh4.s with even input and outputs where the assembly
 needs them, a cache line for ADX_DecodeSteFloat's two and a longword for ADX_DecodeMonoFloat's one, and in its C
 otherwise. The assembly's sums are a fmul and two fmacs in a fixed order, and the port relies on GCC giving the C's
 sum the same three steps in that order, which no flag fixes.
 
 With an SH-4 toolchain and AICAFLOW naming an AICAflow checkout, Decode compiles adx_dcd3.c, as an AICAFLOW build
 does, and adx_qtbl.c at each level under make dc's flags, links them with the assembly, as aicaflow.mk has GNU as
-assemble it, and runs both decoders in tests/sh4.py. Each case of blocks runs twice, with outputs that take the
-assembly and with outputs 2 bytes on, which take the C. The two runs return the same count of blocks, write the same
-samples and leave the same predictor state, at blocks that saturate and at a header that ends the data among them.
-The first run reaches the assembly and the second doesn't. Each routine, called alone as GCC's code calls it, keeps
+assemble it, and runs both decoders in tests/sh4.py. Each case runs with aligned buffers, with outputs 2 bytes on, and with input 1 byte
+on. Only the aligned call reaches assembly. All three must give the same block count, PCM and predictor state,
+including saturation and end markers. Each routine, called alone as GCC's code calls it, keeps
 R8 to R15, FR12 to FR15, XMTRX and FPSCR, reads no float it didn't set, writes each byte of the cache lines MOVCA.L
 claims, and stores nothing outside its outputs, its sums and its stack."""
 
@@ -132,12 +131,12 @@ class Decode(unittest.TestCase):
         machine.r[15] = STACK
         return machine
 
-    def decoded(self, level, decoder, data, count, out, states, k0, k1):
+    def decoded(self, level, decoder, data, count, out, states, k0, k1, source=IBUF):
         """One call of decoder on count blocks of data, its left or only output at out: the count it returns, each
         output's bytes, each predictor state after it, the routines of the assembly it reached, by address, and
         the machine."""
         machine = self.machine(level)
-        machine.memory.update(enumerate(data, IBUF))
+        machine.memory.update(enumerate(data, source))
         for i, state in enumerate(states):
             for j, sample in enumerate(state):
                 machine.store_sized(DLY + 4 * i + 2 * j, sample, 2)
@@ -148,7 +147,7 @@ class Decode(unittest.TestCase):
         for i, word in enumerate(stacked):
             machine.store(STACK + 4 * i, word)
         machine.written.clear()
-        returned = machine.run(self.linked[level][2][decoder], (IBUF, count, out, DLY))
+        returned = machine.run(self.linked[level][2][decoder], (source, count, out, DLY))
         size = count // len(states) * SAMPLES * 2
         return (returned, [bytes(machine.memory.get(at + i, 0) for i in range(size)) for at in outs],
                 [machine.load_sized(DLY + 2 * i, 2) for i in range(2 * len(states))], machine.entered, machine)
@@ -173,6 +172,9 @@ class Decode(unittest.TestCase):
                     reached.add(names['afx_adx_sh4_mono'])
                 fast = self.decoded(level, decoder, data, count, OBUF, states, k0, k1)
                 plain = self.decoded(level, decoder, data, count, OBUF + 2, states, k0, k1)
+                odd = self.decoded(level, decoder, data, count, OBUF, states, k0, k1, IBUF + 1)
+                if odd[3] or odd[:3] != plain[:3]:
+                    found.append(f'{said}: odd input missed the bytewise path or gave different samples')
                 if fast[3] != reached:
                     found.append(f"{said}: outputs on the assembly's boundary reach {sorted(map(hex, fast[3]))}")
                 if plain[3]:

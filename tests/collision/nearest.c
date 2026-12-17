@@ -7,6 +7,16 @@
 #include "stage/path.h"
 #include "system/task.h"
 
+Float njUnitVector(NJS_VECTOR *v)
+{
+    Float length = __builtin_sqrtf(v->x * v->x + v->y * v->y + v->z * v->z);
+    assert(length > 0);
+    v->x /= length;
+    v->y /= length;
+    v->z /= length;
+    return length;
+}
+
 static Float distance_between(NJS_POINT3 a, NJS_POINT3 b)
 {
     Float x = a.x - b.x;
@@ -56,6 +66,8 @@ static void rails(int layout)
     NJS_POINT3 query = {0.08F, 0, 0};
     NJS_POINT3 on;
     Float along;
+    unsigned int index;
+    struct path_sample sample = {0};
     int i;
 
     for (i = 1; i <= 63; i++) {
@@ -74,8 +86,7 @@ static void rails(int layout)
         assert(along == 0 && __builtin_fabsf(on.x - query.x) < 0.000001F);
     }
 
-    /* The second segment starts at zero too. Even a worse result
-     * replaces the first answer. */
+    /* An empty span contributes neither a candidate nor distance. */
     slopes[0].length = ups[0].length = 0;
     slopes[1].length = ups[1].length = 10;
     slopes[2].pos.x = ups[2].pos.x = 20;
@@ -85,6 +96,17 @@ static void rails(int layout)
     assert(path_find_nearest(&path, &query, &on, &along) == 5);
     assert(on.x == 10 && along == 0);
 
+    slopes[0].pos.x = ups[0].pos.x = 10;
+    query.x = 10.5F;
+    assert(path_find_nearest(&path, &query, &on, &along) == 0);
+    assert(on.x == query.x && along == 0.5F);
+    ups[1].up.y = ups[2].up.y = 1;
+    assert(path_segment_at(&path, 0, &index) && index == 1);
+    sample.distance = along;
+    assert(path_get_sample(&path, &sample));
+    assert(__builtin_fabsf(sample.pos.x - query.x) < 0.001F);
+    slopes[0].pos.x = ups[0].pos.x = 0;
+    query.x = 5;
     path.flags |= PATH_CLOSED;
     slopes[2].length = ups[2].length = 20;
     path.length = 30;
@@ -92,6 +114,11 @@ static void rails(int layout)
     assert(along == 25);
     assert(path_find_nearest(&path, &query, &on, NULL) == 0);
     assert(on.x == 5);
+    for (path.count = 0; path.count < 2; path.count++) {
+        along = -1;
+        path_find_nearest(&path, &query, &on, &along);
+        assert(along == -1 && !path_get_sample(&path, &sample));
+    }
 }
 
 static void hits(void)
@@ -110,6 +137,11 @@ static void hits(void)
         records[i].shapes = &shapes[i];
         shapes[i].id = 7;
     }
+    records[0].normal.x = 1;
+    records[0].normal.z = -1;
+    collision_reset(&tasks[0]);
+    assert(records[0].normal.x == 0 && records[0].normal.z == 0);
+    records[0].hits[0].hit_shape = records[0].hits[1].hit_shape = 0;
     records[0].hits[0].task = &tasks[1];
     records[0].hits[1].task = &tasks[2];
     work[1].pos.z = 0.125F;

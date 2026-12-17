@@ -638,7 +638,8 @@ class Accept(unittest.TestCase):
             files = {name for name in written(root) if (root / name).is_file()}
         self.assertEqual(files, {Path(name) for name in (*SUMMED, 'build/accept.txt')})
         self.assertEqual(gates, [f'-j1 {gate} SH4ZAM' for gate in self.GATES])
-        self.assertEqual(record, [f'commit   {commit}', *self.passed(bin, self.GATES), *SUM_LINES, 'accepted'])
+        self.assertEqual(record, [f'commit   {commit}', *self.passed(bin, self.GATES), 'sound    stock notes=stock',
+                                  *SUM_LINES, 'accepted'])
         self.assertTrue(output.endswith('\n'.join([*record, ''])), output)
 
     def test_hands_each_gate_the_disc_its_command_line_or_its_environment_names(self):
@@ -657,6 +658,21 @@ class Accept(unittest.TestCase):
                                  [f"{disc['DISC_FILES']}|{disc['GDI']}"] * len(self.GATES))
                 self.assertEqual((bin / 'gates.txt').read_text().splitlines(),
                                  [f'-j1 {gate} SH4ZAM' for gate in self.GATES])
+
+    def test_audio_selection_is_explicit_for_the_port_and_tests(self):
+        audio = {'AICAFLOW': "/driver/it's here", 'AICAFORGE': '/convert notes'}
+        for given in ('environment', 'command', 'empty'):
+            with self.subTest(given), self.candidate() as (root, commit, path, bin):
+                stand_in(bin, 'during', f'#!/bin/sh\nprintf "%s|%s\\n" "$AICAFLOW" "$AICAFORGE" >> {bin}/audio.txt\n')
+                options = [] if given == 'environment' else [
+                    f"{key}={value if given == 'command' else ''}" for key, value in audio.items()]
+                status, output = make(root, 'accept', *options, 'DISC_FILES=/extraction', path=path,
+                                      environ=audio if given != 'command' else {})
+                self.assertEqual(status, 0, output)
+                selection = '|' if given == 'empty' else '|'.join(audio.values())
+                self.assertEqual((bin / 'audio.txt').read_text().splitlines(), ['|'] * 3 + [selection] * 6)
+                self.assertIn('sound    stock notes=stock' if given == 'empty' else
+                              'sound    AICAflow notes=converted', self.record(root))
 
     def test_hands_the_selected_python_to_each_gate(self):
         with self.candidate() as (root, commit, path, bin):

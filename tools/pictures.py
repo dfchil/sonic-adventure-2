@@ -132,7 +132,7 @@ def history(events):
     requested = {e.serial: e for e in events if e.name == 'request'}
     for tick, name, serial, slot, detail in events:
         if name == 'step':
-            text = f'simulation {serial}  step {detail & 255} of {detail >> 8}'
+            text = f'presentation step {serial}  step {detail & 255} of {detail >> 8}'
         elif name == 'result':
             reason = detail & 255
             if reason >= len(RESULTS):
@@ -152,7 +152,7 @@ def history(events):
         else:
             text = f'picture {serial}  slot {slot}'
             if name == 'request':
-                text += f'  simulation {detail}'
+                text += f'  presentation step {detail}'
             elif name == 'flip':
                 text += '  first of pair' if detail else '  final'
             elif name == 'lists':
@@ -167,7 +167,7 @@ def history(events):
                 text += f'  {SELECTIONS[detail]}'
                 request = requested.get(serial)
                 if request is not None and elapsed(tick, request.tick) >= 0:
-                    text += f'  simulation {request.detail}  age {elapsed(tick, request.tick)}'
+                    text += f'  presentation step {request.detail}  age {elapsed(tick, request.tick)}'
         yield f'{elapsed(tick, events[0].tick):8}   {name:9} {text}'
 
 

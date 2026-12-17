@@ -35,14 +35,22 @@ void njSetCnkCurrentMotion(NJS_MOTION *m, Float frame)
     _nj_motion_data_info_.frame = frame;
 }
 
-void njGetCnkMotionTranslate(Float *pos, Int spline)
+#define njSetCnkCurrentMotion unused_set_motion
+#include "sdk/ninja/njCnkMotInt.c"
+#undef njSetCnkCurrentMotion
+
+static void interpolate(NJS_MKEY_F *keys, Uint32 index, Uint32 nb, Float *pos)
 {
-    assert(depth && !spline);
+    assert(depth && nb == 1 && index == 0 && pos);
     queries++;
     pos[0] = 12.0F;
     pos[1] = 13.0F;
     pos[2] = 14.0F;
 }
+
+void (*_nj_cnk_motion_int_f_func_table_[INTERPOLATIONS])(NJS_MKEY_F *, Uint32,
+                                                         Uint32, Float *) = {
+    interpolate};
 
 static void entry(int factors, void *data, void **lists, Uint32 *counts)
 {
@@ -58,6 +66,7 @@ static void entry(int factors, void *data, void **lists, Uint32 *counts)
     assert(!event_motion_position(&motion, 4, NULL));
     assert(_nj_motion_data_info_.mdata == NULL);
     lists[0] = &pos;
+    counts[0] = 1;
     for (i = 0; i < 6; i++) {
         assert(event_motion_position(&motion, frames[i], NULL));
         assert(_nj_motion_data_info_.p == lists);

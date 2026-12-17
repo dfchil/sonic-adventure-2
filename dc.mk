@@ -97,7 +97,7 @@ SH_ELF_GCC := --target=sh-elf --enable-languages=c --with-newlib --without-heade
 # it holds each flag that shapes libgcc.a, and is one text in every checkout
 # of a host
 sh_elf_map = --with-debug-prefix-map=$1=.
-SH_ELF_REQUEST := $(strip $(SH_ELF_SOURCES) $(shell awk '$$2 ~ "^tools/sh-elf.src/"' tools/SHA256SUMS) \
+SH_ELF_REQUEST := $(strip recipe 2 $(SH_ELF_SOURCES) $(shell awk '$$2 ~ "^tools/sh-elf.src/"' tools/SHA256SUMS) \
 	host $(HOST) binutils $(SH_ELF_BINUTILS) gcc $(SH_ELF_GCC) $(call sh_elf_map,CURDIR))
 ifneq ($(wildcard $(PINNED_GCC)),)
 ifneq ($(strip $(file <tools/sh-elf/request.txt)),$(SH_ELF_REQUEST))

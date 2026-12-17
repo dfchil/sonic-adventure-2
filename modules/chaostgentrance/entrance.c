@@ -124,7 +124,14 @@ static void entrance_stop(struct task *task)
 void chaostgentrance_step(struct task *task)
 {
     music_stop();
+#ifdef NONMATCHING
+    /* The entrance cannot build collision without a land manager. */
+    if (!world_land_start(&entrance_land)) {
+        return;
+    }
+#else
     world_land_start(&entrance_land);
+#endif
     texture_load_pvm("AL_ENT_COMMON_TEX", &entrance_common_texlist);
     texture_load_pvm("AL_ENTRANCE_OBJ", &entrance_object_texlist);
     texture_load_pvm("AL_ENT_RIVAL_TEX", &entrance_rival_texlist);

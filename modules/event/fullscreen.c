@@ -24,6 +24,9 @@
 #ifdef NONMATCHING
 /* the event's file checks and texture_discard_pvm, by which this side's plane
  * loads and releases */
+#ifdef AICAFLOW_SOUND
+#include "engine/dc/aicaflow/aicaflow_sound.h"
+#endif
 #include "event/file.h"
 #include "system/texture.h"
 #endif
@@ -295,7 +298,16 @@ static void set_display(Bool movie_mode)
 
 static void movie_vblank(void)
 {
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+    /* The foreground owns AICAflow's voices during a movie too. */
+    afx_movie_blank();
+#else
     sound_update();
+#endif
+#else
+    sound_update();
+#endif
     buExecServer();
     loader_poll_drive();
 }
@@ -355,6 +367,12 @@ void event_movie_play(struct event_movie_request *request)
     }
     finish_movie();
     frame_pacing_init(FRAME_BLANKS, FRAME_STEPS);
+#ifdef NONMATCHING
+#ifdef AICAFLOW_SOUND
+    /* Finish the last updates once the movie callback is off the chain. */
+    afx_movie_drain();
+#endif
+#endif
     set_display(FALSE);
     sound_fx_on();
 #ifdef NONMATCHING

@@ -269,22 +269,8 @@ int main(void)
     check(!holds(programs, 0, 0), "the other scene in its place");
     afx_fx_program_restore();
     check(holds(programs, 0, 0), "the delay restored");
-    /* the master volume: 3 dB a step off each return's level, which runs
-     * out at 0, the pans kept */
-    afx_fx_program_master(13);
-    check(chip_register(R_RETURN) == 0x0d0f &&
-              chip_register(R_RETURN + 4) == 0x091f,
-          "master 13: the returns 2 steps lower");
-    afx_fx_program_master(0);
-    check(chip_register(R_RETURN) == 0x000f &&
-              chip_register(R_RETURN + 4) == 0x001f,
-          "master 0: no returns");
-    afx_fx_program_master(15);
-    check(holds(programs, 0, 0), "master 15: the returns as the bank's");
-    afx_fx_program_master(14);
-    check(afx_fx_program_set(1, 1) == 0 && chip_register(R_RETURN) == 0x0c00,
-          "a program set later takes the master volume");
-    afx_fx_program_master(15);
+    afx_fx_program_retry();
+    check(holds(programs, 0, 0), "no pending handoff");
     check(afx_fx_program_set(0, 0) == 0, "the delay once more");
     afx_fx_program_clear();
     check(off(), "clear turns the DSP off");

@@ -23,8 +23,7 @@ With `AICAFLOW` set, the SDK's sound driver never starts:
   AICAflow's DSP, translated from the game's banks (`fx_program.c`,
   [below](#the-effect)).
 - The master volume (`sdSndSetMasterVol`), which the game steps down 3 dB in
-  mono, lowers each voice's total level, each stream's gain and the effect's
-  returns ([below](#the-master-volume)).
+  mono, lowers each voice's total level, each stream's gain and the sequence gain ([below](#the-master-volume)).
 - ADX's blocks decode in AICAflow's SH-4 assembly (`<aicaflow/adx.h>`,
   `sdk/sofdec/adx_dcd3.c`), which gives the samples of the C it stands in for
   (`tests/test_adx_decode.py`).
@@ -87,7 +86,11 @@ an AICAflow setup as they stand.
 - A note-off mutes the flow's lane, which keys its channel off, so that the
   split's release sounds as the chip plays it. The voice stops once that
   release would have ended, and a split that doesn't loop stops once its
-  sample has.
+  sample has. A pitch change charges the samples already played at the old
+  pitch before setting the deadline for the rest.
+- Notes and sequences share the 58 MIDI channels the game requests. The
+  other six channels fit three stereo streams. A waiting note expires after
+  100 ms and a waiting sequence after one second.
 - A note that finds no channel takes one from the voice of lowest priority,
   then one released, then the oldest, but never from one of higher priority.
 - The game's calls only record, and `aicaflow_sound_frame` sends AICAflow
@@ -132,7 +135,9 @@ the kart races', are in `SONIC2`, packed as PRS files.
   converts each of those sequences that plays a note into an AFX flow with
   AICAforge's `afx_mlt`, into a flow file beside its MLT on the disc, `.SQF`
   in place of `.MLT` or `.PRS` (`tools/sequence_flows.py` says how). Make
-  writes them under `build/dc/flows`, outside the tree.
+  publishes them under `build/dc/flows/package` with a size and SHA-256
+  inventory. The disc build checks it before packing. A bank without notes
+  gets an empty table so the game can report a missing file separately.
 - A flow names its program banks by AICAforge's identity, FNV-1a of the
   bank's bytes, which `sfx.c` gives each program bank the game uploads, so
   the flow plays the samples already in sound memory. Its notes need up to
@@ -143,10 +148,13 @@ the kart races', are in `SONIC2`, packed as PRS files.
   0x4f70, and its send and direct level through the one at 0x5070, as at a
   port whose volume and effect level are 0. `sequences.c` adds those two
   through the flow's gain and its DSP-send lane.
-- The game's load of an MLT reads its flow file too (`src/sound/sound.c`),
+- In a Forge build the game also reads the flow file with each MLT (`src/sound/sound.c`),
   and `sequences.c` uploads its flows, bound to those banks. A flow whose
   banks sound memory doesn't hold is left out, and its sequence plays its
-  controls alone, as on a disc without flow files.
+  controls alone, as on a disc without flow files. The sound readout shows
+  how many requested flows attached, how many tables failed to load and
+  the last stream startup error. After repeated startup failures the port
+  drains silently on the system timer so the movie can finish.
 - A sequence's start on a port plays its flow, and `sdMidiGetStat` reports
   the port playing until the flow ends, as the game waits on it. A stop
   stops the flow.
@@ -198,15 +206,18 @@ on EFREG0 and EFREG1.
 
 The game sets the master volume, 0 to 15, to 15 in stereo and 14 in mono.
 AICAflow's firmware keeps the chip's own master volume full, so the stand-in
-takes each step below 15 off what AICAflow sets per voice, stream and
-return, 3 dB a step as the chip's would, and 0 silences them:
+applies each 3 dB step at the sources. Level 0 silences the sources.
 
 - A voice's total level gains 8 of its 0.375 dB steps a step (`sfx.c`).
 - A stream's gain falls 3 dB a step with its volume (`mw_afx.c`), from the
   sound buffers' next pass. Its gain halves every 6 dB the renderer's volume
   and the master volume take off, and 48 dB down is silent.
-- Each of the effect's returns falls a level a step, and the program goes in
-  again with them (`fx_program.c`).
+- The DSP receives those lower levels. Its returns stay at the bank's levels
+  so a volume change leaves the delay ring and any existing tail intact.
+
+The mono setting centers sound effects. The driver has no common output
+fold-down control. Movies, music, authored sequence pans and effect returns
+can still be stereo.
 
 ## The splash
 

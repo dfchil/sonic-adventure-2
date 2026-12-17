@@ -427,7 +427,13 @@ void njSetVideoMode(Uint32 cable)
     set_imask(IMASK_ALL);
     for (i = 0; i < SY_G2_DMA_NUM; i++) {
         if (_nj_img[i].start & G2_DMA_START) {
+#ifdef NONMATCHING
+            /* Suspend during the cable register write. A movie can switch
+             * video modes while the sound processor is transferring PCM. */
+            _nj_img[i].suspend = G2_DMA_SUSPEND;
+#else
             _nj_img[i].suspend = G2_DMA_RESUME;
+#endif
             running[i] = TRUE;
         } else {
             running[i] = FALSE;
@@ -445,11 +451,16 @@ void njSetVideoMode(Uint32 cable)
         /* @hack spelling: the flag tested against TRUE, where the flag alone
          * would do */
         if (running[i] == TRUE) {
+#ifdef NONMATCHING
+            /* Return each running channel to its owner before unmasking. */
+            _nj_img[i].suspend = G2_DMA_RESUME;
+#else
             /* @bug logic: a G2 DMA channel that runs at the call stays
              * suspended after it. the call resumes the channel before the
              * wait, MOV.L R13,@(28,R2) at 0x8c111aba, and suspends it here,
              * MOV.L R14,@(28,R3) at 0x8c111b50. nothing resumes it after */
             _nj_img[i].suspend = G2_DMA_SUSPEND;
+#endif
         }
     }
     set_imask(mask);

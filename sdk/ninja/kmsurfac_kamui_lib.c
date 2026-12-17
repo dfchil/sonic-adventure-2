@@ -602,6 +602,10 @@ KMSTATUS kmRender(void)
                             EMPTY_LIST(replacement);
                         }
                     }
+
+#ifdef PORT_PICTURES
+                    picture_overflow(slot);
+#endif
                     kmiFatalErrorEntry(KMI_FATAL_LIST_OVERFLOW);
                     break;
                 }
@@ -626,6 +630,10 @@ KMSTATUS kmRender(void)
                                 *size[replacement] = 0;
                             }
                         }
+
+#ifdef PORT_PICTURES
+                        picture_overflow(slot);
+#endif
                         kmiFatalErrorEntry(KMI_FATAL_LIST_OVERFLOW);
                         break;
                     }
@@ -673,6 +681,10 @@ KMSTATUS kmRender(void)
                             *size[replacement] = 0;
                         }
                     }
+
+#ifdef PORT_PICTURES
+                    picture_overflow(slot);
+#endif
                     kmiFatalErrorEntry(KMI_FATAL_LIST_OVERFLOW);
                     break;
                 }

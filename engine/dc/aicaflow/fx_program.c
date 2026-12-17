@@ -52,8 +52,7 @@ static uint32_t output_count;
 /* the program and output set, or -1 */
 static int set_program = -1;
 static int set_output = -1;
-/* the master volume's steps below full, by which each return's level falls */
-static int master_fall;
+static int restore_pending;
 
 /* the count of entries in the bank of type, size bytes at bank, each
  * entry_bytes long, and no more than most. 0, or -1 where the bank isn't
@@ -207,18 +206,6 @@ int afx_fx_outputs_attach(const void *data, uint32_t size)
     return 0;
 }
 
-/* a return's word with its level master_fall steps lower: a level of 0
- * returns nothing */
-static uint16_t return_word(uint16_t word)
-{
-    int level = (word >> RETURN_LEVEL_SHIFT) - master_fall;
-
-    if (level <= 0) {
-        return (uint16_t)(word & RETURN_PAN);
-    }
-    return (uint16_t)(level << RETURN_LEVEL_SHIFT | (word & RETURN_PAN));
-}
-
 /* install the program set with its output's returns. 0, or -1, and the DSP
  * is off */
 static int install(void)
@@ -232,9 +219,8 @@ static int install(void)
     }
     /* the program takes the output's returns in its own last two words */
     program = &programs[set_program];
-    if (afx_dsp_program_returns(
-            &program->dsp, return_word(outputs[set_output][0]),
-            return_word(outputs[set_output][1])) != AFX_OK ||
+    if (afx_dsp_program_returns(&program->dsp, outputs[set_output][0],
+                                outputs[set_output][1]) != AFX_OK ||
         afx_dsp_scene_program_ring(&program->dsp, sizeof(program->dsp),
                                    program->rbl) != AFX_OK) {
         (void)afx_dsp_scene_disable();
@@ -245,6 +231,7 @@ static int install(void)
 
 int afx_fx_program_set(int program, int output)
 {
+    restore_pending = 0;
     set_program = program;
     set_output = output;
     if (install() != 0) {
@@ -257,6 +244,7 @@ int afx_fx_program_set(int program, int output)
 
 void afx_fx_program_clear(void)
 {
+    restore_pending = 0;
     set_program = -1;
     set_output = -1;
     (void)afx_dsp_scene_disable();
@@ -264,17 +252,12 @@ void afx_fx_program_clear(void)
 
 void afx_fx_program_restore(void)
 {
-    if (set_program >= 0) {
-        (void)install();
-    }
+    restore_pending = set_program >= 0 && install() != 0;
 }
 
-void afx_fx_program_master(int level)
+void afx_fx_program_retry(void)
 {
-    int fall = RETURN_LEVEL - level;
-
-    if (fall != master_fall) {
-        master_fall = fall;
+    if (restore_pending) {
         afx_fx_program_restore();
     }
 }

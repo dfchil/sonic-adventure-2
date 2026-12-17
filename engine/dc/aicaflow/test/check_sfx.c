@@ -4,6 +4,7 @@
  * chip's channels read back. aicaflow.mk's check goal builds it with its
  * main() renamed to check_main() */
 #include <engine/dc/aicaflow/aicaflow_shinobi.h>
+#include <engine/dc/aicaflow/aicaflow_sound.h>
 #include <engine/dc/aicaflow/sequences.h>
 #include <engine/dc/aicaflow/sfx.h>
 
@@ -11,6 +12,7 @@
 #include <aicaflow/codec.h>
 #include <aicaflow/format.h>
 #include <aicaflow/host.h>
+#include <aicaflow/stream.h>
 #include <kos.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,13 +20,6 @@
 
 /* AICAflow's software sound chip */
 #include "host_chip.h"
-
-/* clang-format, which doesn't know #embed, would split its file name */
-/* clang-format off */
-static const uint8_t firmware[] = {
-#embed <aicaflow.drv>
-};
-/* clang-format on */
 
 #define BANK_NUMBER 5
 #define SEQUENCE_BANK_NUMBER 2
@@ -206,6 +201,9 @@ static void sequences_build(void)
         0x84, 0x00, 0x10, 0x00, /* tempo */
         0x05, 0x30, 0x7f, 0x10, 0x00, /* a note, skipped */
         0x35, 0x30, 0x7f, 0x00, 0x10, 0x00, 0x00, /* one with longer times */
+        0xc5, 0x83, 0x00, 0x83, /* long step ending in an end byte */
+        0x45, 0x3c, 0x63, 0x00, 0x00, 0x7d, 0x00, /* three-byte gate */
+        0x8c, 0xe5, 0x40, 0x00, /* step prefix and pitch bend */
         0xc5, 0x01, 0x00, /* program 1 */
         0x83 /* the end */
     };
@@ -441,6 +439,59 @@ static int near(uint32_t value, uint32_t expected, uint32_t room)
     return value + room >= expected && value <= expected + room;
 }
 
+static void sdk_calls(void)
+{
+    SDMIDI handle = NULL;
+    SDS_MIDI_MES message;
+    SDS_MIDI_MES empty = {0};
+    SDMEMBLK block;
+    uint32_t unit[40] = {SDE_DATA_TYPE_MULTI_UNIT, 2, 3};
+    uint32_t before = afx_mw_counts.uploads;
+    int i;
+
+    check(sdMidiOpenPort(NULL) == SDE_ERR_NOTHING &&
+              sdMidiOpenPort(&handle) == SDE_ERR_NOTHING && handle,
+          "open with and without output");
+    check(sdMidiGetStat(handle, NULL) == SDE_ERR_PTR_NULL, "null status");
+    check(sdMidiSetMes(handle, &message, 0x90, 60, 127) == SDE_ERR_NOTHING &&
+              message.m_Member[0] == 127 && message.m_Member[1] == 60,
+          "note");
+    check(sdMidiSetMes(handle, &message, 0xa0, 55) == SDE_ERR_NOTHING &&
+              message.m_Member[0] == 0 && message.m_Member[1] == 55,
+          "pressure");
+    check(sdMidiSetMes(handle, &message, 0xc0, 7) == SDE_ERR_NOTHING &&
+              message.m_Member[1] == 7,
+          "program");
+    check(sdMidiSetMes(handle, &message, 0xf0) == SDE_ERR_NOTHING &&
+              !memcmp(&message, &empty, sizeof(message)),
+          "system status");
+
+    /* A valid sample, an invalid sequence, and another sample. */
+    for (i = 1; i <= 3; i++) {
+        unit[8 * i] =
+            i == 2 ? SDE_DATA_TYPE_MIDI_SEQ_BANK : SDE_DATA_TYPE_SHOT_BANK;
+        unit[8 * i + 1] = i;
+        unit[8 * i + 4] = 128;
+        unit[8 * i + 5] = 32;
+    }
+    sdMemBlkCreate(&block);
+    sdMemBlkSetPrm(block, unit, sizeof(unit) - 1, NULL, NULL);
+    check(sdMultiUnitDownload(block) == SDE_ERR_PRM_ILLEGAL_VALUE &&
+              afx_mw_counts.uploads == before,
+          "preflight rejects a short bank");
+    sdMemBlkSetPrm(block, unit, sizeof(unit), NULL, NULL);
+    check(sdMultiUnitDownload(block) == SDE_ERR_DATA_ILLEGAL_TYPE &&
+              afx_mw_counts.uploads == before + 1,
+          "stop at the first bank failure");
+    unit[12] = unit[13] = UINT32_MAX;
+    unit[21] = 0;
+    sdMemBlkSetPrm(block, unit, 0, NULL, NULL);
+    check(sdMultiUnitDownload(block) == SDE_ERR_NOTHING &&
+              afx_mw_counts.uploads == before + 2,
+          "preserve absent banks");
+    sdMemBlkDestroy(block);
+}
+
 int main(void)
 {
     afx_asset_t asset = AFX_ASSET_INVALID;
@@ -449,7 +500,9 @@ int main(void)
     int channel;
     int i;
 
-    check(afx_init(firmware, sizeof(firmware)) == 0, "afx_init");
+    check(sdMidiOpenPort(NULL) == SDE_ERR_NO_INIT, "driver not started");
+    check(sdLibInit(NULL, 0, 0) == SDE_ERR_NOTHING, "sdLibInit");
+    sdk_calls();
     bank_build();
     sequences_build();
     check(afx_sample_bank_upload(bank, sizeof(bank), &asset) == 0,
@@ -460,7 +513,22 @@ int main(void)
     /* A and B, A again by A's flow, C; the sample out of the bank and the
      * noise play nothing */
     check(afx_sfx_counts.flows == 3, "three flows");
-    check(afx_sfx_counts.bad_splits == 2, "two bad splits");
+    check(afx_sfx_counts.bad_splits == 2 && afx_sfx_counts.partial_banks == 1,
+          "partial bank");
+    /* Keep only program 2's invalid sample and noise. A bank with only
+     * noise needs no sample flow, but one failed sample must fail the bank. */
+    put32(bank + LAYER0, 0);
+    put32(bank + LAYER1A, 0);
+    put32(bank + LAYER1B, 0);
+    check(afx_sfx_programs_attach(BANK_NUMBER + 1, bank, sizeof(bank), asset) !=
+              0,
+          "no playable splits");
+    put16(bank + SPLITS + 4 * 0x30, 0x400);
+    check(afx_sfx_programs_attach(BANK_NUMBER + 1, bank, sizeof(bank), asset) ==
+              0,
+          "noise needs no upload");
+    afx_sfx_programs_detach(BANK_NUMBER + 1);
+    bank_build();
 
     /* a note of A at its own pitch, at full level and the middle */
     midi(0, 0xb0, 0, BANK_NUMBER, 0);
@@ -536,14 +604,45 @@ int main(void)
     run(120);
     check(afx_sfx_counts.voices == 0, "B ends by itself");
 
+    midi(0, 0x90, 72, 127, 1);
+    for (i = 0; i < 20; i++) {
+        midi(0, 0xe0, 0, i & 1 ? 64 : 72, 0);
+        run(10);
+    }
+    check(afx_sfx_counts.voices == 0, "bends cannot renew a one-shot");
+    i = (int)afx_sfx_counts.dropped;
+    midi(0, 0x90, 48, 127, 1);
+    thd_sleep(101);
+    run(10);
+    check(!afx_sfx_counts.voices && afx_sfx_counts.dropped == (uint32_t)i + 1,
+          "a stale note never starts");
+
     /* every voice of priority 1, then two of priority 2, which take two of
      * them, and one of priority 0, which takes none */
+    afx_sfx_limit(58);
     for (i = 0; i < 64; i++) {
         midi(1, 0xb0 | i % 16, 0, BANK_NUMBER, 0);
         midi(1, 0x90 | i % 16, 40 + i / 16, 100, 1);
     }
     run(20);
-    check(afx_sfx_counts.voices == 64, "64 voices");
+    check(afx_sfx_counts.voices == 58, "six channels reserved for streams");
+    {
+        afx_stream_config_t config = {.channels = 2,
+                                      .rate_hz = 44100,
+                                      .format = AFX_STREAM_PCM16,
+                                      .ring_frames = 16384};
+        afx_stream_t *streams[3] = {0};
+        for (i = 0; i < 3; i++) {
+            check(afx_stream_open(&config, &streams[i]) == 0 &&
+                      afx_stream_start(streams[i]) == 0,
+                  "stereo stream beside 58 voices");
+        }
+        for (i = 0; i < 3; i++) {
+            if (streams[i]) {
+                afx_stream_close(streams[i]);
+            }
+        }
+    }
     steals = afx_sfx_counts.steals;
     midi(2, 0xb0, 0, BANK_NUMBER, 0);
     midi(2, 0xc0, 1, 0, 0);
@@ -637,7 +736,23 @@ int main(void)
         check(afx_sequences_attach(flows, flows_build(low, high)) == 1,
               "the flow attaches");
     }
-    check(afx_sequences_attach(flows, 4) == -1, "no flow file");
+    check(aicaflow_sound_flows(flows, 4) == -1 && afx_mw_counts.bad_files == 1,
+          "no flow file");
+    afx_sfx_limit(2);
+    afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER, SEQUENCE_NUMBER);
+    thd_sleep(1001);
+    afx_sfx_limit(58);
+    run(5);
+    check(!afx_sequences_playing(FLOW_PORT), "a stale sequence never starts");
+    {
+        afx_asset_t twin = AFX_ASSET_INVALID;
+        check(afx_sample_bank_upload(bank, sizeof(bank), &twin) == 0 &&
+                  afx_sfx_programs_attach(BANK_NUMBER + 1, bank, sizeof(bank),
+                                          twin) == 0,
+              "duplicate bank");
+        afx_sfx_programs_detach(BANK_NUMBER + 1);
+        check(afx_asset_free(twin) == 0, "release duplicate bank");
+    }
     check(afx_sequences_play(FLOW_PORT, SEQUENCE_BANK_NUMBER,
                              SEQUENCE_NUMBER) == 1,
           "the flow plays");
@@ -777,8 +892,7 @@ int main(void)
     midi(0, 0x90, 48, 127, 1);
     check(afx_sfx_counts.unplayed == (uint32_t)i + 1, "no bank, no note");
 
-    afx_sfx_shutdown();
-    afx_shutdown();
+    sdSysFinish();
     printf("sfx: %u notes, %u steals, %u dropped\n",
            (unsigned)afx_sfx_counts.notes, (unsigned)afx_sfx_counts.steals,
            (unsigned)afx_sfx_counts.dropped);

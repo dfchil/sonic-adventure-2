@@ -104,17 +104,6 @@ void sea_waves_clear(void)
 #endif
 
 #ifdef NONMATCHING
-/* The deck and the walker duel draw the same calm sea for each camera.
- * WORK_AREA belongs to the next draw as soon as we return. Keep one copy
- * of the stage's fixed grid here. Only the colors scroll. */
-#define SEA_VERTICES (11 * 11)
-static struct {
-    NJS_CNK_MODEL *model;
-    Sint32 *source;
-    Uint32 step;
-    Sint32 words[CHUNK_HEAD_WORDS + SEA_VERTICES * CHUNK_D8_WORDS + 1];
-} calm;
-
 static Uint32 sea_color(Uint32 from, Uint32 to, Float frac, Float crest)
 {
     /* Each channel starts as an exact integer. A zero weight or a zero
@@ -177,19 +166,6 @@ void sea_draw(void)
      * per-vertex-per-wave loop */
     Float inv_life[SEA_WAVES];
 
-    /* A wave can change between draws even while the clock stands still.
-     * Leave those draws and other grid sizes in the work area. */
-    if (count == 0 && CHUNK_VERTEX_COUNT(vlist) == SEA_VERTICES) {
-        buffer = calm.words;
-        if (calm.model == sea_object->model && calm.source == vlist &&
-            calm.step == game_state.steps) {
-            goto submit;
-        }
-        calm.model = sea_object->model;
-        calm.source = vlist;
-        calm.step = game_state.steps;
-        dst = buffer;
-    }
 #endif
 
     /* @hack redundant: the chunk's first word kept in word, which nothing
@@ -317,10 +293,6 @@ void sea_draw(void)
         }
     }
     *dst = *src;
-#ifdef NONMATCHING
-    /* Each camera still binds the texture and transforms the vertices. */
-submit:
-#endif
     model = sea_object->model;
     vlist = model->vlist;
     model->vlist = buffer;

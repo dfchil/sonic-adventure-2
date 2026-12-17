@@ -200,9 +200,12 @@ static struct polygon *near_polygons[NEAR_POLYGONS];
 /* the triangles polygon_sweep has touched */
 static int touch_polygon_count;
 static struct touch_polygon touch_polygons[POLYGON_CONTACTS];
+#ifdef NONMATCHING
+#else
 /* an object whose mesh collision_mesh_update makes again. no code sets it
  * but to null */
 static NJS_OBJECT *mesh_stale_object;
+#endif
 /* the corners of the triangle polygon_sweep last touched, moved a unit
  * along its normal, for touch_triangle to draw. polygon_sweep sets them
  * only while the debug display shows */
@@ -1719,7 +1722,10 @@ Bool collision_mesh_init(void)
     near_polygon_count = 0;
     touch_polygon_count = 0;
     collision_mesh_list = NULL;
+#ifdef NONMATCHING
+#else
     mesh_stale_object = NULL;
+#endif
     for (i = MESHES, mesh = mesh_pool; i > 0; i--, mesh++) {
         mesh->object = NULL;
     }
@@ -1760,7 +1766,7 @@ static struct mesh_find *mesh_find(NJS_OBJECT *object)
 
 static Bool mesh_reusable(const struct world_object *entry)
 {
-    return !(entry->flags & WORLD_MOVING) && entry->object != mesh_stale_object;
+    return !(entry->flags & WORLD_MOVING) && entry->object != NULL;
 }
 
 /* Only the first MESHES world entries can add meshes. The first
@@ -1798,9 +1804,7 @@ static int mesh_select(NJS_OBJECT **objects, Uint32 *flags)
         if (find != NULL && find->era == mesh_finds_era) {
             if (find->first == NULL) {
                 find->first = entry;
-                /* Queuing a stationary object clears its stale mark
-                 * before the free walk. Its old mesh will stay. */
-                if (!(entry->flags & WORLD_MOVING) && entry->object != NULL) {
+                if (mesh_reusable(entry)) {
                     pending--;
                 }
             }
@@ -1808,18 +1812,14 @@ static int mesh_select(NJS_OBJECT **objects, Uint32 *flags)
                 continue;
             }
         }
-        if (!(entry->flags & WORLD_MOVING) &&
-            entry->object == mesh_stale_object) {
-            mesh_stale_object = NULL;
+        if (entry->object == NULL) {
+            continue;
         }
         objects[wanted] = entry->object;
         flags[wanted++] = entry->flags;
     }
-    /* The game skips the free walk when the queue fills. We can
-     * also skip it if every resident stays. Two meshes of one
-     * object share a first match, leaving one pending. In that
-     * case let the ordinary walk decide. */
-    if (wanted == MESHES || pending == 0) {
+    /* A full queue still needs the slots held by departed objects. */
+    if (pending == 0) {
         return wanted;
     }
     for (; i < world_count; i++, entry++) {

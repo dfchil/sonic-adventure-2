@@ -10,6 +10,7 @@
 #include <engine/dc/aicaflow/sfx.h>
 
 #include <aicaflow/host.h>
+#include <aicaflow/codec.h>
 #include <machine.h>
 #include <platform_shim.h>
 
@@ -119,17 +120,22 @@ SDE_ERR afx_sdDrvInit(SDMEMBLK handle)
 SDE_ERR afx_sdSysSetSlotMax(Sint32 midi_slot_max, Sint32 shot_slot_max,
                             Sint32 pstm_slot_max)
 {
-    (void)midi_slot_max;
+    /* Notes and converted sequences share the MIDI pool. Leave the other
+     * channels to the game's three stereo streams. */
     (void)shot_slot_max;
     (void)pstm_slot_max;
+    afx_sfx_limit((uint32_t)midi_slot_max);
     return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdSysFinish(void)
 {
     if (started) {
+        afx_mw_drain();
         afx_sfx_shutdown();
         afx_shutdown();
+        memset(banks, 0, sizeof(banks));
+        ports_open = 0;
         afx_shinobi_exit();
         started = FALSE;
     }
@@ -167,6 +173,7 @@ void aicaflow_sound_frame(void)
 {
     if (started) {
         afx_shinobi_poll();
+        afx_fx_program_retry();
         afx_sfx_frame();
         afx_sequences_frame();
         afx_mw_server();
@@ -191,11 +198,19 @@ void aicaflow_sound_wait(void)
     aicaflow_sound_frame();
 }
 
-void aicaflow_sound_flows(const void *data, Sint32 size)
+int aicaflow_sound_flows(const void *data, Sint32 size)
 {
-    if (started && data != NULL && size > 0) {
-        (void)afx_sequences_attach(data, (uint32_t)size);
+    int attached =
+        started && size > 0 ? afx_sequences_attach(data, (uint32_t)size) : -1;
+    if (attached < 0) {
+        afx_mw_counts.bad_files++;
+    } else {
+        Uint32 requested = afx_read32((const uint8_t *)data + 4);
+        afx_mw_counts.requested += requested;
+        afx_mw_counts.attached += attached;
+        afx_mw_counts.failed += requested - attached;
     }
+    return attached;
 }
 
 SDE_ERR afx_sdMemBlkCreate(SDMEMBLK *handle)
@@ -331,15 +346,22 @@ SDE_ERR afx_sdMultiUnitDownload(SDMEMBLK handle)
     const struct memory_block *block = (const struct memory_block *)handle;
     const struct multi_unit_head *head;
     const struct multi_unit_bank *bank;
-    SDE_ERR result = SDE_ERR_NOTHING;
     Sint32 i;
 
     if (block == NULL) {
         return SDE_ERR_HANDLE_NULL;
     }
+    if (!started) {
+        return SDE_ERR_NO_INIT;
+    }
     head = block->data;
     if (head == NULL) {
         return SDE_ERR_PTR_NULL;
+    }
+    /* A direct SDK download may supply zero for an unknown length. */
+    if (block->size < 0 ||
+        (block->size && (size_t)block->size < sizeof(*head))) {
+        return SDE_ERR_PRM_ILLEGAL_VALUE;
     }
     if (head->type != SDE_DATA_TYPE_MULTI_UNIT) {
         return SDE_ERR_DATA_ILLEGAL_TYPE;
@@ -347,19 +369,38 @@ SDE_ERR afx_sdMultiUnitDownload(SDMEMBLK handle)
     if (head->ver != MULTI_UNIT_VER) {
         return SDE_ERR_DATA_ILLEGAL_VER;
     }
+    if (head->num < 0 ||
+        (block->size &&
+         (size_t)head->num >
+             ((size_t)block->size - sizeof(*head)) / sizeof(*bank))) {
+        return SDE_ERR_PRM_ILLEGAL_VALUE;
+    }
     bank = (const struct multi_unit_bank *)(head + 1);
+    for (i = 0; i < head->num; i++) {
+        Sint32 offset = bank[i].data_ofs;
+        Sint32 size = bank[i].data_size;
+        /* The SDK keeps the old bank on a nonpositive size. The JP disc
+         * commonly stores -1 for both the offset and the size. */
+        if (size <= 0) {
+            continue;
+        }
+        if (offset < 0 || (block->size && (offset > block->size ||
+                                           size > block->size - offset))) {
+            return SDE_ERR_PRM_ILLEGAL_VALUE;
+        }
+    }
     for (i = 0; i < head->num; i++, bank++) {
         if (bank->data_size > 0) {
             SDE_ERR error = bank_upload(bank->type, bank->bank,
                                         (const char *)head + bank->data_ofs,
                                         bank->data_size);
 
-            if (result == SDE_ERR_NOTHING) {
-                result = error;
+            if (error != SDE_ERR_NOTHING) {
+                return error;
             }
         }
     }
-    return result;
+    return SDE_ERR_NOTHING;
 }
 
 SDE_ERR afx_sdBankDownload(SDMEMBLK handle, const SDE_DATA_TYPE bank_type,
@@ -373,16 +414,33 @@ SDE_ERR afx_sdBankDownload(SDMEMBLK handle, const SDE_DATA_TYPE bank_type,
     return bank_upload(bank_type, bank_num, block->data, block->size);
 }
 
+static SDE_ERR port_error(SDMIDI handle)
+{
+    return !started         ? SDE_ERR_NO_INIT
+           : handle == NULL ? SDE_ERR_HANDLE_NULL
+                            : SDE_ERR_HANDLE_ILLEGAL_VALUE;
+}
+
 /* the number of the open port behind a handle, or -1 */
 static int port_of(SDMIDI handle)
 {
-    ptrdiff_t index = handle - handles;
-
-    return handle != NULL && index >= 0 && index < ports_open ? (int)index : -1;
+    int i;
+    for (i = 0; i < ports_open; i++) {
+        if (handle == &handles[i]) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 SDE_ERR afx_sdMidiOpenPort(SDMIDI *handle)
 {
+    if (!started) {
+        return SDE_ERR_NO_INIT;
+    }
+    if (!handle) {
+        return SDE_ERR_NOTHING;
+    }
     if (ports_open == SDD_MIDI_PORT_NUM) {
         *handle = NULL;
         return SDE_ERR_HANDLE_NO_ENOUGH;
@@ -400,7 +458,7 @@ SDE_ERR afx_sdMidiPlay(SDMIDI handle, const Sint8 bank_num,
 
     (void)priority;
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sfx_sequence_start(port, bank_num, data_num);
     (void)afx_sequences_play(port, bank_num, data_num);
@@ -413,7 +471,7 @@ SDE_ERR afx_sdMidiStop(SDMIDI handle)
     int port = port_of(handle);
 
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sfx_port_stop(port);
     afx_sequences_stop(port);
@@ -426,7 +484,7 @@ SDE_ERR afx_sdMidiPause(SDMIDI handle)
     int port = port_of(handle);
 
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sequences_pause(port, 1);
     return SDE_ERR_NOTHING;
@@ -437,7 +495,7 @@ SDE_ERR afx_sdMidiContinue(SDMIDI handle)
     int port = port_of(handle);
 
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sequences_pause(port, 0);
     return SDE_ERR_NOTHING;
@@ -446,6 +504,9 @@ SDE_ERR afx_sdMidiContinue(SDMIDI handle)
 SDE_ERR afx_sdMidiResetAllPrm(void)
 {
     int i;
+    if (!started) {
+        return SDE_ERR_NO_INIT;
+    }
 
     for (i = 0; i < SDD_MIDI_PORT_NUM; i++) {
         afx_sfx_port_effect(i, 0);
@@ -464,7 +525,10 @@ SDE_ERR afx_sdMidiGetStat(SDMIDI handle, SDS_MIDI_STAT *midi_stat)
     int port = port_of(handle);
 
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
+    }
+    if (!midi_stat) {
+        return SDE_ERR_PTR_NULL;
     }
     memset(midi_stat, 0, sizeof(*midi_stat));
     if (afx_sequences_playing(port)) {
@@ -477,23 +541,36 @@ SDE_ERR afx_sdMidiGetStat(SDMIDI handle, SDS_MIDI_STAT *midi_stat)
 }
 
 /* pack the message as sg_sd.h says: the second data byte, the first, the
- * port and channel, and the kind. a program change carries one data byte */
-SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr,
-                         const Uint8 status, ...)
+ * port and channel, and the kind. Use the promoted type before varargs. */
+SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr, int status,
+                         ...)
 {
-    ptrdiff_t index = handle - handles;
+    int index = port_of(handle);
     int first;
     int second = 0;
     va_list data;
 
+    if (index < 0) {
+        return port_error(handle);
+    }
+    if (!midi_mes_ptr) {
+        return SDE_ERR_PTR_NULL;
+    }
     memset(midi_mes_ptr, 0, sizeof(*midi_mes_ptr));
+    if (status >= MES_KIND) {
+        return SDE_ERR_NOTHING;
+    }
+    if (status < SDD_MIDI_MES_NOTE_OFF) {
+        return SDE_ERR_PRM_OVER_RANGE;
+    }
     va_start(data, status);
     first = va_arg(data, int);
-    if ((status & MES_KIND) != SDD_MIDI_MES_PRG_CHG) {
+    if ((status & MES_KIND) != SDD_MIDI_MES_PRG_CHG &&
+        (status & MES_KIND) != SDD_MIDI_MES_MONO_PRES) {
         second = va_arg(data, int);
     }
     va_end(data);
-    if (status < SDD_MIDI_MES_NOTE_OFF || first > 0x7f || second > 0x7f) {
+    if ((unsigned)first > 0x7f || (unsigned)second > 0x7f) {
         return SDE_ERR_PRM_OVER_RANGE;
     }
     midi_mes_ptr->m_Member[0] = (Uint8)second;
@@ -508,11 +585,15 @@ SDE_ERR afx_sdMidiSetMes(SDMIDI handle, SDS_MIDI_MES *midi_mes_ptr,
 SDE_ERR afx_sdMidiSendMes(SDMIDI handle, const SDS_MIDI_MES *midi_mes_ptr,
                           const Sint8 priority)
 {
-    const Uint8 *member = midi_mes_ptr->m_Member;
+    const Uint8 *member;
 
     if (port_of(handle) < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
+    if (!midi_mes_ptr) {
+        return SDE_ERR_PTR_NULL;
+    }
+    member = midi_mes_ptr->m_Member;
     afx_sfx_midi(
         member[2] >> 4,
         (Uint8)(SDD_MIDI_MES_NOTE_OFF | member[3] << 4 | (member[2] & 0x0f)),
@@ -526,7 +607,7 @@ SDE_ERR afx_sdMidiSetVol(SDMIDI handle, const Sint8 vol, const Sint32 fade_time)
 
     (void)fade_time;
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sequences_volume(port, vol);
     return SDE_ERR_NOTHING;
@@ -538,7 +619,7 @@ SDE_ERR afx_sdMidiSetPan(SDMIDI handle, const Sint8 pan, const Sint32 fade_time)
 
     (void)fade_time;
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sequences_pan(port, pan);
     return SDE_ERR_NOTHING;
@@ -551,7 +632,7 @@ SDE_ERR afx_sdMidiSetPitch(SDMIDI handle, const Sint16 pitch,
 
     (void)fade_time;
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sequences_pitch(port, pitch);
     return SDE_ERR_NOTHING;
@@ -562,7 +643,7 @@ SDE_ERR afx_sdMidiSetFxLev(SDMIDI handle, const Sint8 fx_lev)
     int port = port_of(handle);
 
     if (port < 0) {
-        return SDE_ERR_HANDLE_ILLEGAL_VALUE;
+        return port_error(handle);
     }
     afx_sfx_port_effect(port, fx_lev);
     afx_sequences_effect(port, fx_lev);
@@ -599,8 +680,8 @@ SDE_ERR afx_sdSndSetPanMode(const SDE_PAN_MODE pan_mode)
     return SDE_ERR_NOTHING;
 }
 
-/* the chip's master volume stays full: each voice, stream and effect
- * return falls by vol instead, 3 dB a step below 15 */
+/* The DSP receives the attenuated voices. Leave its returns and delay
+ * ring alone when the master changes. */
 SDE_ERR afx_sdSndSetMasterVol(const Sint8 vol)
 {
     int level = vol & MASTER_MOST;
@@ -611,6 +692,5 @@ SDE_ERR afx_sdSndSetMasterVol(const Sint8 vol)
     afx_sfx_master(level);
     afx_sequences_master(level);
     afx_mw_master(level);
-    afx_fx_program_master(level);
     return SDE_ERR_NOTHING;
 }

@@ -37,6 +37,7 @@ void mwPlyExecServer(void)
     /* in dc.mk's AICAFLOW builds, AICAflow starts and feeds the movie's
      * streams: a full-screen movie's loop calls this, and no frame_wait */
 #ifdef AICAFLOW_SOUND
+    afx_movie_drain();
     aicaflow_sound_frame();
 #endif
 #endif

@@ -61,8 +61,9 @@
 
 struct flow {
     afx_asset_t asset; /* or AFX_ASSET_INVALID for a free record */
-    afx_bank_id_t banks[AFX_MAX_FLOW_BANKS]; /* the banks it plays from */
+    afx_asset_t banks[AFX_MAX_FLOW_BANKS]; /* the banks it plays from */
     uint32_t bank_count;
+    uint32_t channels;
     int bank; /* its sequence bank */
     int number; /* and its sequence there */
 };
@@ -71,6 +72,7 @@ struct port {
     /* the flow the port plays or waits to start, or AFX_ASSET_INVALID */
     afx_asset_t flow;
     afx_instance_t instance; /* its instance, or 0 while it waits */
+    uint32_t channels;
     uint32_t wanted; /* when it began to wait, in milliseconds */
     int volume;
     int paused; /* sdMidiPause's, until sdMidiContinue or a play */
@@ -212,7 +214,17 @@ static int refused_for_now(int result)
 static void port_start(struct port *port)
 {
     afx_instance_t instance = 0;
-    int result = afx_instance_activate(port->flow, &instance);
+    int result;
+
+    if (passed(now_ms(), port->wanted + START_WAIT_MS)) {
+        afx_sfx_counts.dropped++;
+        port->flow = AFX_ASSET_INVALID;
+        return;
+    }
+    if (!afx_sfx_room(port->channels)) {
+        return;
+    }
+    result = afx_instance_activate(port->flow, &instance);
 
     if (result == 0) {
         port->instance = instance;
@@ -222,8 +234,14 @@ static void port_start(struct port *port)
         port->send_sent = GAIN_FULL;
         port_gain(port);
         port_lanes(port);
-    } else if (!refused_for_now(result) ||
-               passed(now_ms(), port->wanted + START_WAIT_MS)) {
+        if (port->gain < 0 || port->pan_sent != port->pan ||
+            port->pitch_sent != port->pitch ||
+            port->send_sent != lane_send(port->effect)) {
+            (void)afx_instance_stop(instance);
+            port->instance = 0;
+        }
+    } else if (!refused_for_now(result)) {
+        afx_sfx_counts.dropped++;
         port->flow = AFX_ASSET_INVALID;
     }
 }
@@ -250,6 +268,12 @@ static void port_resume(struct port *port)
 {
     afx_instance_status_t status;
     int32_t left;
+    int result;
+
+    if (passed(now_ms(), port->wanted + START_WAIT_MS)) {
+        afx_sequences_stop((int)(port - ports));
+        return;
+    }
 
     if (afx_instance_status(port->instance, &status) != 0 ||
         status.state != AFX_PAUSED) {
@@ -259,14 +283,18 @@ static void port_resume(struct port *port)
     if (left < 0) {
         left = 0;
     }
-    if (afx_instance_rebuild(port->instance, NULL, 0, status.position, 0,
-                             afx_status_timer_ticks() + (uint32_t)left,
-                             true) == 0) {
+    result =
+        afx_instance_rebuild(port->instance, NULL, 0, status.position, 0,
+                             afx_status_timer_ticks() + (uint32_t)left, true);
+    if (result == 0) {
         port->held = 0;
         port->gain = -1;
         port->pan_sent = LANE_UNSENT;
         port->pitch_sent = LANE_UNSENT;
         port->send_sent = LANE_UNSENT;
+    } else if (!refused_for_now(result) && result != -AFX_BAD_COMMAND) {
+        /* BAD_COMMAND also covers an unacknowledged pause in this driver. */
+        afx_sequences_stop((int)(port - ports));
     }
 }
 
@@ -374,7 +402,7 @@ static int flow_attach(int bank, int number, const uint8_t *data, uint32_t size)
         if (banks[slot] == NULL) {
             return -1;
         }
-        flow->banks[slot] = banks[slot]->id;
+        flow->banks[slot] = banks[slot]->asset;
     }
     if (is_song) {
         result = afx_song_load(banks, count, data, size, &flow->asset);
@@ -385,6 +413,8 @@ static int flow_attach(int bank, int number, const uint8_t *data, uint32_t size)
         flow->asset = AFX_ASSET_INVALID;
         return -1;
     }
+    flow->channels = is_song ? (song.voices ? song.voices : song.channels)
+                             : header.required_channels;
     flow->bank_count = count;
     flow->bank = bank;
     flow->number = number;
@@ -397,19 +427,30 @@ int afx_sequences_attach(const void *data, uint32_t size)
     uint32_t count;
     uint32_t i;
     int attached = 0;
+    uint32_t free_slots = 0;
 
     if (file == NULL || size < FILE_HEAD || afx_read32(file) != FILE_MAGIC) {
         return -1;
     }
     count = afx_read32(file + FILE_COUNT);
-    if (count > (size - FILE_HEAD) / RECORD) {
+    if (count > FLOWS || count > (size - FILE_HEAD) / RECORD) {
         return -1;
+    }
+    for (i = 0; i < FLOWS; i++) {
+        free_slots += flows[i].asset == AFX_ASSET_INVALID;
     }
     for (i = 0; i < count; i++) {
         const uint8_t *record = file + FILE_HEAD + i * RECORD;
         uint32_t offset = afx_read32(record + RECORD_OFFSET);
 
-        if (afx_read16(record + RECORD_ZERO) != 0 || offset % FLOW_ALIGN != 0 ||
+        if (flow_find(record[RECORD_BANK], record[RECORD_NUMBER]) == NULL) {
+            if (free_slots == 0) {
+                return -1;
+            }
+            free_slots--;
+        }
+        if (offset < FILE_HEAD + count * RECORD ||
+            afx_read16(record + RECORD_ZERO) != 0 || offset % FLOW_ALIGN != 0 ||
             !afx_range(offset, afx_read32(record + RECORD_BYTES), size)) {
             return -1;
         }
@@ -448,8 +489,7 @@ void afx_sequences_programs_detach(const afx_bank_t *bank)
         for (slot = 0;
              flow->asset != AFX_ASSET_INVALID && slot < flow->bank_count;
              slot++) {
-            if (flow->banks[slot].low == bank->id.low &&
-                flow->banks[slot].high == bank->id.high) {
+            if (flow->banks[slot] == bank->asset) {
                 flow_free(flow);
             }
         }
@@ -470,10 +510,23 @@ int afx_sequences_play(int number, int bank, int sequence)
     if (flow == NULL) {
         return 0;
     }
+    port->channels = flow->channels;
     port->flow = flow->asset;
     port->wanted = now_ms();
     port_start(port);
     return 1;
+}
+
+uint32_t afx_sequences_channels(void)
+{
+    uint32_t used = 0;
+    int i;
+    for (i = 0; i < SFX_PORTS; i++) {
+        if (ports[i].instance) {
+            used += ports[i].channels;
+        }
+    }
+    return used;
 }
 
 int afx_sequences_playing(int number)
@@ -497,13 +550,14 @@ void afx_sequences_pause(int number, int paused)
         return;
     }
     port = &ports[number];
+    if (port->paused && !paused) {
+        port->wanted = now_ms();
+    }
     port->paused = paused != 0;
     if (port->paused) {
         port_hold(port);
     } else if (port->held) {
         port_resume(port);
-    } else if (port->instance == 0) {
-        port->wanted = now_ms(); /* a waiting flow waits anew */
     }
 }
 

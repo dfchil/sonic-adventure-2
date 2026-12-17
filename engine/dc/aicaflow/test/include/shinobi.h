@@ -15,6 +15,7 @@ void *fake_syMalloc(size_t size);
 /* Shinobi's heap calls the layer makes. syRealloc's block must not be null,
  * as on the console */
 void *syMalloc(Uint32 size);
+void syFree(void *ptr);
 void *syRealloc(void *ptr, Uint32 size);
 
 #endif

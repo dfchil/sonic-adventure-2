@@ -50,7 +50,7 @@ class Pictures(unittest.TestCase):
         lines = '\n'.join(pictures.report(data))
         self.assertIn('render end pending', lines)
         self.assertIn('render  also writing', lines)
-        self.assertIn('picture 6  slot 0  complete  simulation 9  age 19', lines)
+        self.assertIn('picture 6  slot 0  complete  presentation step 9  age 19', lines)
         self.assertIn('6 blanks, 1 field skip, 1 countdown skip', lines)
         self.assertIn('1 selection from 4 display checks, 1 overflow, 1 recovery, 1 hold', lines)
 

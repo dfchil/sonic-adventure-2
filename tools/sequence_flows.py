@@ -19,13 +19,14 @@ converts with E_TEST.MLT beside it. The sequences the game plays of any
 other MLT play from its own banks, so it converts alone. The flows of one
 MLT go into one flow file beside it, its name with .SQF in place of .MLT or
 .PRS, in the layout engine/dc/aicaflow/sequences.h gives. An MLT without
-such a flow writes none.
+notes gets an empty table so a missing file always signals a load failure.
 
 The arguments are afx_mlt, prskit, the disc's SONIC2 directory and the
 directory that takes its flow files.
 """
 
 import argparse
+import hashlib
 from pathlib import Path
 import re
 import struct
@@ -40,6 +41,8 @@ MAGIC = b'SQF1'
 HEAD = 8
 RECORD = 12
 ALIGN = 32
+MAX_FLOWS = 128
+WORK_BYTES = 2 * 1024 * 1024
 EVENTS = 'EVENT'
 SHARED = 'E_TEST.MLT'
 # a PRS stream opens with a byte of flags, read from its lowest bit, one for
@@ -69,6 +72,8 @@ def aligned(offset):
 def pack(flows):
     """The flow file of flows, (bank, number, AFX or AFM bytes) each, by bank and number."""
     flows = sorted(flows)
+    if len(flows) > MAX_FLOWS:
+        raise ValueError('more than 128 sequences in one file')
     if len({(bank, number) for bank, number, _ in flows}) != len(flows):
         raise ValueError('two flows of one sequence')
     head = bytearray(MAGIC + struct.pack('<I', len(flows)))
@@ -77,6 +82,8 @@ def pack(flows):
     for bank, number, data in flows:
         if bank > MOST or number > MOST or not data:
             raise ValueError(f'sequence {number} of bank {bank}: not a flow the game can play')
+        if start + len(body) + aligned(len(data)) > WORK_BYTES:
+            raise ValueError('sequence file exceeds the 2 MiB work area')
         head += struct.pack('<BBHII', bank, number, 0, start + len(body), len(data))
         body += data + bytes(-len(data) % ALIGN)
     return bytes(head + bytes(start - len(head)) + body)
@@ -136,7 +143,7 @@ def played(afx_mlt, scratch, inputs, flagged):
 
 
 def convert(afx_mlt, prskit, source, output):
-    """Write output/STEM.SQF for each MLT of source, the disc's SONIC2, with a flow, and output/EVENT/STEM.SQF for each
+    """Write output/STEM.SQF for each MLT of source, the disc's SONIC2, and output/EVENT/STEM.SQF for each
     event's."""
     events = subdirectory(source, EVENTS)
     event_mlts = named(events, '.MLT')
@@ -144,8 +151,7 @@ def convert(afx_mlt, prskit, source, output):
         raise ValueError(f'{events}: holds no {SHARED}, which each event plays from')
 
     def write(flows, where):
-        if flows:
-            save(output / where, pack(flows))
+        save(output / where, pack(flows))
 
     with tempfile.TemporaryDirectory() as scratch:
         for name, path in sorted(named(source, '.PRS').items()):
@@ -159,6 +165,38 @@ def convert(afx_mlt, prskit, source, output):
             write(played(afx_mlt, scratch, inputs, EVENT_FLAGGED), f'{EVENTS}/{Path(name).stem}.SQF')
 
 
+def inventory(root):
+    """The lengths and SHA-256 hashes of a complete generation of disc additions."""
+    if not root.is_dir():
+        raise ValueError(f'{root}: missing sequence directory')
+    rows = []
+    for path in sorted(root.rglob('*')):
+        if path.is_file():
+            data = path.read_bytes()
+            rows.append(f'{path.relative_to(root).as_posix()} {len(data)} {hashlib.sha256(data).hexdigest()}\n')
+    return ''.join(rows).encode()
+
+
+def publish(afx_mlt, prskit, source, package):
+    """Only replace a previous conversion once all files and the inventory are ready."""
+    package.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=package.parent) as scratch:
+        ready = Path(scratch) / 'ready'
+        previous = Path(scratch) / 'previous'
+        root = ready / 'disc'
+        (root / 'SONIC2').mkdir(parents=True)
+        convert(afx_mlt, prskit, source, root / 'SONIC2')
+        save(ready / 'flows.txt', inventory(root))
+        if package.exists():
+            package.rename(previous)
+        try:
+            ready.rename(package)
+        except OSError:
+            if previous.exists():
+                previous.rename(package)
+            raise
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='sequence_flows', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -166,9 +204,11 @@ def main(argv=None):
     parser.add_argument('prskit', type=Path)
     parser.add_argument('source', type=Path, help="the disc's SONIC2 directory")
     parser.add_argument('output', type=Path, help='the directory that takes its flow files')
+    parser.add_argument('--package', action='store_true', help='publish a disc tree with its inventory')
     args = parser.parse_args(argv)
     try:
-        convert(args.afx_mlt, args.prskit, args.source, args.output)
+        action = publish if args.package else convert
+        action(args.afx_mlt, args.prskit, args.source, args.output)
     except (OSError, ValueError) as error:
         fail(error)
 

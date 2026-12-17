@@ -136,9 +136,9 @@ void afx_host_g2_write_32(uintptr_t address, uint32_t value)
 /* the bus's lock for a run of AICAflow's raw accesses, a command's words
  * among them (platform_shim.h), as KOS's g2_lock: every interrupt masked,
  * every DMA channel suspended and the bus's FIFO empty. the lock keeps no
- * channel's state: AICAflow never nests it, and in this program only
- * syG2Read and syG2Write suspend the channels, which they resume before they
- * return. the state is the interrupt mask */
+ * channel's state. AICAflow never nests it. Shinobi's syG2Read and
+ * syG2Write and Ninja's njSetVideoMode resume their channels before
+ * restoring interrupts. The state is the interrupt mask. */
 afx_host_g2_state_t afx_host_g2_lock(void)
 {
     afx_host_g2_state_t state = (afx_host_g2_state_t)get_imask();

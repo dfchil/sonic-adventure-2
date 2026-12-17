@@ -29,9 +29,7 @@ void afx_fx_program_clear(void);
 /* install the program set last again, where one is set: after the splash,
  * whose sound took the DSP */
 void afx_fx_program_restore(void);
-/* the master volume, level 0 to 15: each step below 15 takes the returns
- * 3 dB lower, as the chip's own master volume would, and 0 silences them.
- * the program set goes in again with the new returns */
-void afx_fx_program_master(int level);
+/* Retry a refused splash handoff from the foreground. */
+void afx_fx_program_retry(void);
 
 #endif

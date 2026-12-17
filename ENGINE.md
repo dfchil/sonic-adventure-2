@@ -110,13 +110,13 @@ The readout counts the last picture of a frame before [`frame_wait`](src/system/
 2. Dump the range between interrupts at two checkpoints on the same run. Run `python3 tools/pictures.py --since start.bin end.bin`. A request from before the interval can reach the display inside it.
 3. Run `python3 tools/pictures.py end.bin` for the longest hold run since boot and the last 32 foreground and 64 interrupt events. If a writer stopped mid-update, let it finish and dump again.
 
-To stop recording automatically, write **1** to the first 32-bit word for a late frame, **2** for a hold with a busy tile accelerator or renderer, or **3** for either. Between interrupts, write **4** to freeze or **0** to resume. Leave recording on between checkpoints.
+To stop recording automatically, write **1** to the first 32-bit word for a late frame, **2** for a hold with a busy tile accelerator or renderer, or **3** for either. Between interrupts, write **4** to freeze until the next boot. Leave recording on between checkpoints.
 
 Follow a picture by its request number. A slot can hold several pictures in one trace.
 
 | Event | Meaning |
 |---|---|
-| `step`, `result` | [The presenter](engine/dc/pace.c) counts simulation steps, then records a split or the first reason it kept the frame together. A split can finish late. |
+| `step`, `result` | [The presenter](engine/dc/pace.c) counts presentation steps, then records a split or the first reason it kept the frame together. A split can finish late. |
 | `request`, `flip` | Kamui assigns a number at `kmRender`. A flip ends the first or last picture of a frame. |
 | `lists`, `start`, `finish` | The last list arrives, rendering starts and the picture that was rendering at interrupt entry finishes. |
 | `blank`, `hold`, `select` | After field and countdown skips, each check either holds the old picture or selects a slot. Count only selections with a fresh render end. The report separates overflows and recoveries. |

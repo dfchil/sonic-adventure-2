@@ -206,6 +206,9 @@ static void simultaneous_ends(void)
     assert(FB_READ_START1 == DEVICE.fb_start[1]);
     assert(memcmp(&frozen, (const void *)&TRACE, sizeof(frozen)) == 0);
     TRACE.control = 0;
+    picture_blank(0);
+    assert(TRACE.blanks == frozen.blanks);
+    capture_ended = FALSE;
 }
 
 static void reset_slots(void)
@@ -254,6 +257,9 @@ static void holds(void)
     interrupt(VBLANK);
     assert(TRACE.recoveries == 1 && TRACE.selections == 1);
     picture_request(0);
+    DEVICE.ta_slot = 0;
+    DEVICE.ta_busy = 1;
+    DEVICE.slot_state[0] = KMI_FRAME_TA;
     NORMAL_STATUS = 0;
     ERROR_PENDING = ISP_OVERFLOW;
     assert(kmiInterruptHandlerSH() == 0);
@@ -340,7 +346,7 @@ static void interrupted_render(int timeout, int successor)
         interrupt(VBLANK);
         assert(TRACE.finishes == finished + 1 &&
                TRACE.selections == selected + 1);
-        assert(TRACE.recoveries == recovered + 1);
+        assert(TRACE.recoveries == recovered);
     }
 }
 
@@ -404,6 +410,7 @@ static void plans(void)
     fixture_held_frame(4000, 4000, 5000, 3);
     assert(TRACE.control == PICTURE_FROZEN && TRACE.results[PLAN_LATE] == 1);
     TRACE.control = 0;
+    capture_ended = FALSE;
     for (i = 0; i < ENGAGE_FRAMES; i++) {
         fixture_held_frame(4000, 4000, 5000, 2);
     }
@@ -427,6 +434,80 @@ static void plans(void)
     }
 }
 
+static void interrupt_owners(void)
+{
+    Uint32 done = TRACE.finishes;
+    Uint32 timeouts = kmiIntStatisticData.ta_timeouts;
+    Uint32 lists_before = TRACE.lists;
+    int i;
+
+    reset_slots();
+    ready(0);
+    interrupt(VBLANK);
+    ready(1);
+    DEVICE.render_timeout = 1;
+    interrupt(VBLANK);
+    interrupt(VBLANK);
+    interrupt(VBLANK | RENDER_END);
+    assert(DEVICE.render_slot == 1 && DEVICE.render_busy);
+    assert(DEVICE.slot_state[1] == KMI_FRAME_RENDERING &&
+           TRACE.finishes == done);
+    interrupt(RENDER_END);
+    assert(TRACE.finishes == done + 1);
+
+    reset_slots();
+    DEVICE.ta_slot = 0;
+    DEVICE.ta_busy = 1;
+    DEVICE.slot_state[0] = KMI_FRAME_TA;
+    DEVICE.lists_sent =
+        LIST_BIT(KM_OPAQUE_POLYGON) | LIST_BIT(KM_TRANS_POLYGON);
+    DEVICE.lists_done = 0;
+    kmiIntStatisticData.ta_wait = 0;
+    for (i = 0; i < DEVICE.vertex_timeout; i++) {
+        interrupt(VBLANK);
+    }
+    interrupt(VBLANK | OPAQUE_END | TRANS_END);
+    assert(!DEVICE.ta_busy && DEVICE.slot_state[0] == KMI_FRAME_TA_DONE);
+    assert(kmiIntStatisticData.ta_timeouts == timeouts);
+    interrupt(OPAQUE_END);
+    assert(TRACE.lists == lists_before + 1);
+    ERROR_PENDING = ISP_OVERFLOW;
+    NORMAL_STATUS = 0;
+    kmiInterruptHandlerSH();
+    assert(DEVICE.slot_state[0] == KMI_FRAME_TA_DONE);
+
+    reset_slots();
+    DEVICE.ta_busy = 1;
+    DEVICE.slot_state[0] = KMI_FRAME_TA;
+    DEVICE.vertex_timeout = 0;
+    DEVICE.lists_done = 0;
+    interrupt(VBLANK | OPAQUE_END);
+    assert(!DEVICE.ta_busy && kmiIntStatisticData.ta_timeouts == timeouts + 1);
+    DEVICE.slot_state[1] = KMI_FRAME_QUEUED;
+    interrupt(VBLANK | TRANS_END);
+    assert(DEVICE.ta_busy && DEVICE.ta_slot == 1 && DEVICE.lists_done == 0);
+
+    for (i = 0; i < 2; i++) {
+        DEVICE.slot_state[1] = KMI_FRAME_TA;
+        DEVICE.ta_busy = 1;
+        DEVICE.lists_sent = LIST_BIT(KM_OPAQUE_POLYGON);
+        DEVICE.lists_done = 0;
+        NORMAL_STATUS = i ? OPAQUE_END : 0;
+        ERROR_PENDING = ISP_OVERFLOW;
+        kmiInterruptHandlerSH();
+        if (!i) {
+            interrupt(OPAQUE_END);
+        }
+        assert(!DEVICE.ta_busy && DEVICE.slot_state[1] == KMI_FRAME_OVERFLOW);
+    }
+    picture_request(1);
+    picture_overflow(1);
+    picture_finish(1, 10);
+    done = TRACE.overflows;
+    interrupt(VBLANK);
+    assert(TRACE.overflows == done + 1);
+}
+
 int main(void)
 {
     pair();
@@ -437,6 +518,7 @@ int main(void)
     interrupted_render(0, TRUE);
     interrupted_render(0, FALSE);
     real_timeouts();
+    interrupt_owners();
     publications();
     return 0;
 }

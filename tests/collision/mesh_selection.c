@@ -45,7 +45,7 @@ int main(void)
     assert(frees == 0);
 
     /* a moves only on its second entry. b moves on its first, so both
-     * its meshes go. c is stale once. d has no mesh yet, even at its
+     * its meshes go. d has no mesh yet, even at its
      * second entry. */
     entries[1].flags = WORLD_MOVING | 1;
     entries[3].object = &a;
@@ -57,17 +57,15 @@ int main(void)
     entries[7].object = &d;
     entries[7].flags = 7;
     world_count = 8;
-    mesh_stale_object = &c;
-    assert(mesh_select(objects, flags) == 5);
+    assert(mesh_select(objects, flags) == 4);
     assert(frees == 2 && freed[0] == &meshes[1] && freed[1] == &meshes[2]);
     assert(objects[0] == &b && flags[0] == (WORLD_MOVING | 1));
-    assert(objects[1] == &c && flags[1] == 0 && mesh_stale_object == NULL);
-    assert(objects[2] == &a && flags[2] == (WORLD_MOVING | 3));
-    assert(objects[3] == &d && flags[3] == 6);
-    assert(objects[4] == &d && flags[4] == 7);
+    assert(objects[1] == &a && flags[1] == (WORLD_MOVING | 3));
+    assert(objects[2] == &d && flags[2] == 6);
+    assert(objects[3] == &d && flags[3] == 7);
 
     /* c first occurs past the queue's limit. it can keep a mesh there.
-     * neither entry can add one there or clear the stale mark. */
+     * neither entry can add one there. */
     meshes[0].next = &meshes[3];
     frees = 0;
     for (i = 0; i < MESHES; i++) {
@@ -79,20 +77,39 @@ int main(void)
     entries[MESHES + 1].flags = WORLD_MOVING;
     world_count = MESHES + 2;
     assert(mesh_select(objects, flags) == 0 && frees == 0);
-    mesh_stale_object = &c;
-    assert(mesh_select(objects, flags) == 0 && mesh_stale_object == &c);
-    assert(frees == 1 && freed[0] == &meshes[3]);
+    entries[MESHES].flags = WORLD_MOVING;
+    assert(mesh_select(objects, flags) == 0 && frees == 1 &&
+           freed[0] == &meshes[3]);
 
-    /* a full queue leaves every old mesh in place */
+    /* Switch a full pool to a disjoint world, then back again. */
+    {
+        static struct collision_mesh pool[MESHES - 1];
+        static NJS_OBJECT worlds[2][MESHES];
+        int frame;
+        world_count = MESHES;
+        collision_mesh_list = pool;
+        for (frame = 0; frame < 2; frame++) {
+            frees = 0;
+            for (i = 0; i < MESHES; i++) {
+                entries[i].object = &worlds[frame][i];
+                entries[i].flags = 0;
+                if (i < MESHES - 1) {
+                    pool[i].object = &worlds[1 - frame][i];
+                    pool[i].next = i + 1 < MESHES - 1 ? &pool[i + 1] : NULL;
+                }
+            }
+            assert(mesh_select(objects, flags) == MESHES &&
+                   frees == MESHES - 1);
+            for (i = 0; i < MESHES; i++) {
+                assert(objects[i] == &worlds[frame][i]);
+            }
+        }
+    }
+
+    /* Forgotten meshes have no owner. */
+    collision_mesh_list = meshes;
     meshes[0].next = NULL;
     frees = 0;
-    for (i = 0; i < MESHES; i++) {
-        entries[i].flags = WORLD_MOVING;
-    }
-    assert(mesh_select(objects, flags) == MESHES && frees == 0);
-
-    /* a forgotten mesh has a null object. queuing the stale object
-     * restores the null mark before the free loop tests that mesh. */
     meshes[0].object = NULL;
     entries[0].object = NULL;
     entries[0].flags = 0;

@@ -104,13 +104,12 @@ $(DC_AFX_MLT): $(DC_FLOWS)/afx.cmd $(DC_AFX_MLT_SOURCES) $(wildcard $(AICAFORGE)
 		$(AICAFORGE)/src/afx_compile_c.h $(AICAFLOW)/driver/format/include/aicaflow/*.h) $(CC_ID)
 	@$(call status,cc,$@)
 	$(Q)$(afx_mlt_cc)
-$(DC_FLOWS)/flows.txt: $(DC_FLOWS)/disc.txt $(DC_AFX_MLT) build/prskit tools/sequence_flows.py tools/config.py \
+$(DC_FLOWS)/package/flows.txt: $(DC_FLOWS)/disc.txt $(DC_AFX_MLT) build/prskit tools/sequence_flows.py tools/config.py \
 		tools/tool_process.py $(DC_IMAGE_RULES)
-	@$(call status,flows,$(DC_FLOWS)/disc/$(DC_FLOW_PLACE))
-	$(Q)rm -rf $(DC_FLOWS)/disc && mkdir -p $(DC_FLOWS)/disc/$(DC_FLOW_PLACE) && \
-		$(python_cmd) tools/sequence_flows.py $(DC_AFX_MLT) build/prskit $(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) \
-		$(DC_FLOWS)/disc/$(DC_FLOW_PLACE) && touch $@
-DC_DISC_FLOWS := $(DC_FLOWS)/flows.txt
+	@$(call status,flows,$(DC_FLOWS)/package)
+	$(Q)$(python_cmd) tools/sequence_flows.py --package $(DC_AFX_MLT) build/prskit \
+		$(call quoted,$(DISC_FILES)/$(DC_FLOW_PLACE)) $(DC_FLOWS)/package
+DC_DISC_FLOWS := $(DC_FLOWS)/package/flows.txt
 else
 DC_FLOWS_SKIPPED := the sequences play their controls alone: a .gdi's disc takes no file it lacks, and DISC_FILES gives \
 	their flows a disc
@@ -128,7 +127,7 @@ ifneq ($(DC_FLOWS_SKIPPED),)
 endif
 ifneq ($(strip $(DISC_FILES)),)
 	$(Q)$(python_cmd) tools/dc_extracted.py $(DC_MANIFEST) $(call quoted,$(DISC_FILES)) build/dc/disc$(if $(FOREIGN), \
-		--region $(FOREIGN))$(if $(DC_DISC_FLOWS), --additions $(DC_FLOWS)/disc)
+		--region $(FOREIGN))$(if $(DC_DISC_FLOWS), --additions $(DC_FLOWS)/package/disc --inventory $(DC_DISC_FLOWS))
 else
 	$(Q)$(python_cmd) tools/disc.py $(DC_MANIFEST) $(call quoted,$(or $(GDI),orig)) build/dc/disc$(if $(FOREIGN), --region $(FOREIGN))
 endif

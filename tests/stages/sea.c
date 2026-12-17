@@ -105,8 +105,8 @@ static void calm_views(void)
         }
         draw(source, 1);
         assert(blends == calls && !memcmp(drawn, expected, sizeof(drawn)));
-        draw(source, 0);
-        assert(blends == 0 && !memcmp(drawn, expected, sizeof(drawn)));
+        draw(source, 1);
+        assert(blends == calls && !memcmp(drawn, expected, sizeof(drawn)));
     }
 
     game_state.steps = 0;
@@ -152,7 +152,7 @@ int main(void)
     assert(WORD_FLOAT(drawn[3]) == -5.0F);
     assert((Uint32)drawn[5] == color_blend(0, CREST_COLOR, 0.75F));
     sea_waves_clear();
-    draw(source, 0);
+    draw(source, 1);
     assert(!memcmp(drawn, source, sizeof(drawn)));
     return 0;
 }

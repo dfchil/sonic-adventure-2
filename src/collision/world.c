@@ -1568,7 +1568,6 @@ static void world_land_list_drawn(void)
      * halved first, with offset.z = -clip */
     offset.z = -(clip * 0.5F);
     clip *= 0.5F;
-    njPushMatrix(&_nj_unit_matrix_);
 #ifdef NONMATCHING
     /* Two FSCAs turn the offset. Keep the linked SH-4 calculation's
      * three FMACs explicit. Splitting the loop can make GCC round
@@ -1586,8 +1585,8 @@ static void world_land_list_drawn(void)
         py = __builtin_fmaf(clip, rot_x.sin, camera->pos.y);
         pz = __builtin_fmaf(xz, rot_y.cos, z);
     }
-    njPopMatrixEx();
 #else
+    njPushMatrix(&_nj_unit_matrix_);
     /* @hack spelling: the camera read again for each turn and for camera,
      * not read once into camera ahead of the turns */
     njRotateY(NULL, camera_views[camera_current_index]->ang.y);

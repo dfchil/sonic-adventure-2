@@ -22,6 +22,7 @@
  * left out. it returns the flows uploaded, or -1 for data that isn't a flow
  * file */
 int afx_sequences_attach(const void *data, uint32_t size);
+uint32_t afx_sequences_channels(void);
 /* stop and free the flows of sequence bank number */
 void afx_sequences_bank_detach(int number);
 /* stop and free the flows that play from bank, so that it may go */
@@ -39,7 +40,8 @@ int afx_sequences_paused(int port);
  * a flow that waits to start waits for the resume. a play ends the pause */
 void afx_sequences_pause(int port, int paused);
 /* the port's volume, as sdMidiSetVol gives it: 0 plays the flow as it was
- * converted, and each step below it 0.375 dB lower */
+ * converted. One gain from the driver curve approximates the volume change
+ * for all notes, including notes with different authored levels */
 void afx_sequences_volume(int port, int volume);
 /* the port's pan, as sdMidiSetPan gives it: -128 to 127, 0 the middle.
  * manatee.drv adds it to each voice's MIDI pan of 0 to 127, which keeps the

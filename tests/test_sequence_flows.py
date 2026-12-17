@@ -112,9 +112,32 @@ class ConvertTests(TreeTest):
         for name in ('E_TEST.MLT', 'E0105.MLT', 'QUIET.MLT', 'E0105.PRS'):
             self.write(Path('SONIC2/EVENT') / name, b'SMLT')
         self.convert()
-        self.assertEqual(written(), ['EVENT/E0105.SQF', 'EVENT/E_TEST.SQF'])
+        self.assertEqual(written(), ['EVENT/E0105.SQF', 'EVENT/E_TEST.SQF', 'EVENT/QUIET.SQF'])
+        self.assertEqual(flows('out/EVENT/QUIET.SQF'), [])
         self.assertEqual(flows('out/EVENT/E0105.SQF'), [(4, 0, b'SMLT3')])
         self.assertEqual(flows('out/EVENT/E_TEST.SQF'), [(0, 50, b'SMLT2')])
+
+    def test_packed_size_and_count_fit_the_runtime(self):
+        sequence_flows.pack([(0, 0, bytes(2097152 - 32))])
+        with self.assertRaisesRegex(ValueError, 'work area'):
+            sequence_flows.pack([(0, 0, bytes(2097152 - 31))])
+        with self.assertRaisesRegex(ValueError, '128'):
+            sequence_flows.pack([(i // 100, i % 100, b'x') for i in range(129)])
+
+    def test_inventory_covers_deletion_truncation_and_replacement(self):
+        self.write('SONIC2/EVENT/E_TEST.MLT', b'SMLT')
+        package = Path('package')
+        root = package / 'disc'
+        for change in (None, b'', bytes(64)):
+            sequence_flows.publish(self.afx_mlt, self.prskit, Path('SONIC2'), package)
+            expected = (package / 'flows.txt').read_bytes()
+            self.assertEqual(sequence_flows.inventory(root), expected)
+            path = root / 'SONIC2/EVENT/E_TEST.SQF'
+            if change is None:
+                path.unlink()
+            else:
+                path.write_bytes(change)
+            self.assertNotEqual(sequence_flows.inventory(root), expected)
 
     def test_a_packed_mlt_unpacks_and_converts_alone(self):
         self.write('SONIC2/EVENT/E_TEST.MLT', b'SMLT')
@@ -125,7 +148,7 @@ class ConvertTests(TreeTest):
         self.write('SONIC2/SHORT.PRS', b'\x0fSML')
         self.write('SONIC2/QUIET.PRS', b'\x0fSMLT')
         self.convert()
-        self.assertEqual(written(), ['CHAO_SOUND_STD.SQF', 'EVENT/E_TEST.SQF', 'SE_AC_PH.SQF'])
+        self.assertEqual(written(), ['CHAO_SOUND_STD.SQF', 'EVENT/E_TEST.SQF', 'QUIET.SQF', 'SE_AC_PH.SQF'])
         # a song goes in as a flow does, and a bank afx_mlt writes stays out
         self.assertEqual(flows('out/SE_AC_PH.SQF'), [(4, 53, b'SMLT2'), (6, 1, b'SMLT2')])
         self.assertEqual(flows('out/CHAO_SOUND_STD.SQF'), [(4, 14, b'SMLT2')])

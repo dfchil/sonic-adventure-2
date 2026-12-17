@@ -79,7 +79,7 @@ static void check(int camera, Sint32 mask, Sint32 expected)
     pushes = 0;
     memset(shown, 0, sizeof(shown));
     world_land_list_drawn();
-    assert(pushes == 1 && depth == 0);
+    assert(pushes == 0 && depth == 0);
     assert(game_state.land_blocks[camera] == expected);
     assert(game_state.land_blocks[camera ^ 1] == other);
     for (i = 0; i < n && count < DRAWN_MAX; i++) {

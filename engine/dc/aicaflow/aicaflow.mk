@@ -51,7 +51,8 @@ all: $(OUT)/libaicaflow.a $(RESIDENT)
 # .cmd file: a change to either compiles the objects again, and so does a
 # change to the toolchain, whose stamp make dc keeps (dc.mk's GCC_ID)
 COMMAND := $(OUT)/command.txt
-COMMAND_TEXT = $(SH_ELF) $(FLAGS) $(GAS_CHECKS) $(abspath $(AICAFLOW))
+DEPFLAGS := -MMD -MP
+COMMAND_TEXT = $(SH_ELF) $(FLAGS) $(DEPFLAGS) $(GAS_CHECKS) $(abspath $(AICAFLOW))
 ifneq ($(file <$(COMMAND)),$(COMMAND_TEXT))
 $(shell mkdir -p $(OUT))
 $(file >$(COMMAND),$(COMMAND_TEXT))
@@ -59,11 +60,10 @@ endif
 REBUILD := $(COMMAND) $(wildcard build/tools/gcc.id)
 
 define compile
-$(OUT)/$(notdir $(1:.c=.o)): $1 $(REBUILD) $(wildcard $(LAYER)/*.h $(LAYER)/include/*.h $(AF)/*/include/aicaflow/*.h \
-		$(AF)/include/aicaflow/*.h $(AF)/sh4/src/*.h $(AF)/host/shim/*.h $(AF)/splash/src/*.h \
-		$(AF)/splash/generated/*.h)
-	$(SH_ELF)/bin/sh-elf-gcc $$(FLAGS) -frandom-seed=$(notdir $1) -c $$< -o $$@
+$(OUT)/$(notdir $(1:.c=.o)): $1 $(REBUILD)
+	$(SH_ELF)/bin/sh-elf-gcc $$(FLAGS) $(DEPFLAGS) -frandom-seed=$(notdir $1) -c $$< -o $$@
 endef
+-include $(foreach source,$(SOURCES) $(RESIDENT_SOURCES),$(OUT)/$(notdir $(source:.c=.d)))
 $(foreach source,$(SOURCES) $(RESIDENT_SOURCES),$(eval $(call compile,$(source))))
 $(OUT)/adx_sh4.o: $(ASSEMBLY) $(REBUILD)
 	$(SH_ELF)/bin/sh-elf-as $(GAS_CHECKS) --little -o $@ $<
@@ -97,7 +97,16 @@ CHECK_CC = $(LAYER_CC) -DAFX_VALIDATE_ASSETS=1 -Drealloc=afx_shinobi_realloc -Dm
 $(HOST):
 	mkdir -p $@
 
-check: | $(HOST)
+# Only the renderer paths exercised here need the rest of the SDK.
+comma := ,
+BRIDGE_LD := $(if $(filter Darwin,$(shell uname)),-Wl$(comma)-dead_strip,-Wl$(comma)--gc-sections)
+check_bridge: | $(HOST)
+	$(HOSTCC) $(HOSTFLAGS) -ffunction-sections -fdata-sections -DNONMATCHING -DAICAFLOW_SOUND \
+		-Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -I. $(AF_INCLUDES) -idirafter sdk/include \
+		$(LAYER)/test/check_bridge.c $(BRIDGE_LD) -o $(HOST)/check_bridge
+	$(HOST)/check_bridge
+
+check: check_bridge | $(HOST)
 	$(MAKE) -C $(AICAFLOW)/driver/host $(CHECKS:%=build/test/src/%.c)
 	cd $(HOST) && for source in $(abspath $(AF)/host/emu/aica.c $(AF)/host/src/firmware.c \
 			$(AF)/host/src/platform.c); do \
@@ -114,8 +123,9 @@ check: | $(HOST)
 			$(HOST)/fake_shinobi.o $(CHIP_OBJ) -lm -o $(HOST)/$$name && echo "== $$name" && $(HOST)/$$name || exit 1; done
 	# the effects (sfx.c) and the sequences' flows (sequences.c), whose check
 	# reads the software chip's voices
-	$(CHECK_CC) $(LAYER)/test/check_sfx.c $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/sfx.c \
-		$(LAYER)/sequences.c $(HOST)/fake_shinobi_steps.o $(CHIP_OBJ) -lm -o $(HOST)/check_sfx
+	$(CHECK_CC) -idirafter sdk/include $(LAYER)/test/check_sfx.c $(AF_SOURCES) $(LAYER)/aicaflow_shinobi.c $(LAYER)/sfx.c \
+		$(LAYER)/sequences.c $(LAYER)/aicaflow_sound.c $(LAYER)/mw_afx.c $(LAYER)/fx_program.c \
+		$(HOST)/fake_shinobi_steps.o $(CHIP_OBJ) -lm -o $(HOST)/check_sfx
 	echo "== check_sfx" && $(HOST)/check_sfx
 	# the effect programs (fx_program.c), whose scenes the check reads back
 	# from the software chip's DSP registers
@@ -133,4 +143,4 @@ check: | $(HOST)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all check clean
+.PHONY: all check check_bridge clean
