@@ -876,7 +876,7 @@ class Rules(unittest.TestCase):
                 yield path.relative_to(ROOT).as_posix(), path.read_text(encoding='utf-8', errors='replace')
 
     def test_the_matching_side_names_nothing_of_the_port(self):
-        header = uncommented((ROOT / 'engine/dc/port.h').read_text())
+        header = ''.join(uncommented((ROOT / f'engine/dc/{name}.h').read_text()) for name in ('port', 'draws'))
         names = set(re.findall(r'\b((?:port|wide|readout|present)_\w+|WIDE_\w+|TOGGLE\w*|READOUT\w*)\b', header))
         names |= {'frame_end', 'frame_begin', 'camera_draw_restart'}
         self.assertIn('port_wide_anchor', names)

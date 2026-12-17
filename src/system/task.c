@@ -7,6 +7,10 @@
 #include "collision/collision.h"
 #include "object/placement.h"
 #ifdef NONMATCHING
+#ifdef DREAMCAST
+/* readout_timing and readout_task_time, by which this side times the tasks */
+#include "engine/dc/port.h"
+#endif
 /* sound_detach_task, which this side's task_destroy calls */
 #include "sound/sound.h"
 #endif

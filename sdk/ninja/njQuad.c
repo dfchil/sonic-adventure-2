@@ -3,6 +3,10 @@
 #include <ninja.h>
 #include <nj_km.h>
 #include <sg_xpt.h>
+#ifdef NONMATCHING
+/* port_wide_x, by which this side squeezes under 16:9 */
+#include "engine/dc/port.h"
+#endif
 
 /* a 16-bit u or v is the high 16 bits of its float. a packed pair holds u in
  * its high half, and v UV16_SHIFT bits lower */

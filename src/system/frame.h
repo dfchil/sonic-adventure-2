@@ -6,6 +6,12 @@
 
 #include "system/pad.h"
 #include "system/task.h"
+#ifdef NONMATCHING
+#ifdef DREAMCAST
+/* port_pad, which this side's PAL_EXTRA_SERVE calls */
+#include "engine/dc/port.h"
+#endif
+#endif
 
 /* the vertical blanks to a frame, and those left in the running frame */
 extern int frame_interval;
@@ -50,8 +56,7 @@ void task_step_level_6(void);
 /* this side reads the port's chord after the serve, as frame_wait_step does
  * after its own. the server takes a button's press from the record port_pad
  * last hid it in, so the extra step's scan would otherwise find the held
- * chord's buttons pressed. a source that expands RUN_TASKS reaches port_pad
- * through ninja.h, which includes engine/dc/port.h under DREAMCAST */
+ * chord's buttons pressed */
 #define PAL_EXTRA_SERVE()                                                      \
     pdExecPeripheralServer();                                                  \
     port_pad()

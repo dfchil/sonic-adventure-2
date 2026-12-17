@@ -1,12 +1,13 @@
 /* the port's features, which make dc adds to the game: a timing readout,
  * 16:9, and 60 fps where the game holds 30. each is a toggle, off at boot,
  * that a chord on the first pad sets. the game and Ninja reach them here,
- * each call under NONMATCHING. ninja.h includes this header under DREAMCAST
- * and NONMATCHING, for the draws' macros below */
+ * each call under NONMATCHING. a source that names a declaration here includes
+ * this header itself: ninja.h includes draws.h alone, the draws 16:9 reroutes,
+ * so a change here compiles few sources again */
 #ifndef DC_PORT_H
 #define DC_PORT_H
 
-#include <ninja.h>
+#include <ninja.h> /* and draws.h through it */
 #include <sg_xpt.h>
 
 /* the toggles. TOGGLE_READOUT is on while the readout shows a page */
@@ -284,23 +285,5 @@ Int port_wide_squeezes(void);
  * of 0 or of the width, and corners lie at both. the first corner's x is at
  * x, and each next one stride floats on */
 Int port_wide_covers(const Float *x, Int count, Int stride);
-/* njDrawSprite2D under the squeeze: the cell's point lands where port_wide_x
- * puts p.x, and each corner's x scales about that point by WIDE_ASPECT.
- * sdk/ninja/njSprite.src holds the draw itself, which both builds assemble
- * as it stands and which draws every sprite outside the squeeze. so the
- * game's calls reach this by the macro */
-void wide_draw_sprite_2d(NJS_SPRITE *sp, Int n, Float pri, Uint32 attr);
-#define njDrawSprite2D(sp, n, pri, attr) wide_draw_sprite_2d(sp, n, pri, attr)
-/* njProjectScreen at an x aspect of 1, whatever the picture's.
- * sdk/ninja/njProjectScreen.c holds the projection itself, an inline body
- * the port runs as it stands. so the game's calls reach this by the macro */
-void wide_project_screen(NJS_MATRIX *m, NJS_POINT3 *p3, NJS_POINT2 *p2);
-#define njProjectScreen(m, p3, p2) wide_project_screen(m, p3, p2)
-/* njPtclDrawSprite scales a sprite's centre by the x aspect, and leaves it
- * out of the sprite's width. so the game's calls give the width the aspect
- * here, which is 1 but under 16:9. sdk/ninja/njPtclSprite.c holds the draw,
- * an inline body the port runs as it stands */
-#define njPtclDrawSprite(p, n, w, h)                                           \
-    njPtclDrawSprite(p, n, (w) * _nj_scr_aspect_x_, h)
 
 #endif

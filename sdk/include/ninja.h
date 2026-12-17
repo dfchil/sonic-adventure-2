@@ -2451,10 +2451,10 @@ extern struct tagKMVERTEXCONTEXT *_nj_current_ctx_;
 /* GCC's inline helpers on SH4ZAM. they come last, after every prototype they
  * take the place of */
 #include <ninja_zam.h>
-/* the port's features, and the macros that route two of the draws above
- * through its 16:9. the path runs from this directory, since a compile may
- * take no include directory but this one */
-#include "../../engine/dc/port.h"
+/* the macros that route three of the draws above through the port's 16:9. the
+ * path runs from this directory, since a compile may take no include directory
+ * but this one */
+#include "../../engine/dc/draws.h"
 #endif
 #endif
 

@@ -4,6 +4,10 @@
 #include <ninja.h>
 #include <nj_km.h>
 #include <sg_xpt.h>
+#ifdef NONMATCHING
+/* port_wide_x and its rules, by which this side squeezes under 16:9 */
+#include "engine/dc/port.h"
+#endif
 
 /* a vertex's 32 bytes as the strips send them. pcw is a KM_VERTEXPARAM_
  * value, z the depth and col the packed color. the strips leave offset

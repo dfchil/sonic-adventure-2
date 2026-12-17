@@ -5,6 +5,10 @@
 #include <kamui.h>
 #include <sg_mwrv2.h>
 #include <sg_xpt.h>
+#ifdef NONMATCHING
+/* port_wide_x, by which this side squeezes under 16:9 */
+#include "engine/dc/port.h"
+#endif
 
 #define SAMPLE_INSET 0.25F
 

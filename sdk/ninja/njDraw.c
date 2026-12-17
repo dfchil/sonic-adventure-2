@@ -7,6 +7,9 @@
 #include <nj_km.h>
 #include <sg_xpt.h>
 
+/* port_wide_x and its rules, by which these draws squeeze under 16:9 */
+#include "engine/dc/port.h"
+
 /* make dc builds the three draws from this C. it sends the vertices the
  * bodies under the #else send, and only x differs: under the port's 16:9 a
  * draw squeezes x (engine/dc/port.h). an untextured polygon that covers the
